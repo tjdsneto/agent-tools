@@ -570,6 +570,14 @@ def test_on_this_topic_stops_at_ten(conn, fake_registry):
     assert store.same_topic(conn, {"id": "ib-none", "topic_path": None}) == []
 
 
+def test_a_comment_with_no_option_answers_as_other(conn, http):
+    e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    status, location, _ = _post(http, f"/e/{e['id']}/answer", "comment=because+this")
+    assert status == 303 and location == f"/e/{e['id']}"
+    got = store.get_entry(conn, e["id"])
+    assert got["answer"]["value"] == "other" and got["answer"]["comment"] == "because this"
+
+
 def test_posting_other_with_a_comment_answers_and_a_blank_comment_does_not(conn, http):
     e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     status, _, page = _post(http, f"/e/{e['id']}/answer", "value=other&comment=%20%20")
@@ -588,7 +596,7 @@ def test_a_choice_page_offers_other_and_a_stored_other_is_not_duplicated(conn, h
     _, body = _get(http, f"/e/{e['id']}")
     assert 'value="other"' in body
     assert "None of these. The comment is the reply." in body
-    assert 'placeholder="Comment (required for Other)"' in body
+    assert 'placeholder="Comment (this alone is the reply)"' in body
     assert body.index('value="b"') < body.index('value="other"')
     assert body.index('value="other"') < body.index("</fieldset>")
     conn.execute(
@@ -620,7 +628,7 @@ def test_other_controls_do_not_gain_the_radio(conn, http):
         e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": control}, "ask"), script="cron")
         _, body = _get(http, f"/e/{e['id']}")
         assert 'value="other"' not in body
-        assert "Comment (required for Other)" not in body
+        assert "Comment (this alone is the reply)" not in body
 
 
 def test_the_receipt_says_other_and_shows_the_comment(conn, http):

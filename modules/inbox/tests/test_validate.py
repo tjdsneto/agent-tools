@@ -132,3 +132,9 @@ def test_other_answer_needs_a_comment_and_a_stored_other_does_not():
     stored = {"type": "choice", "options": [{"id": "other", "label": "Something else"}, {"id": "a", "label": "A"}]}
     assert validate_answer(stored, "other", None) == "other"
     assert validate_answer(ctl, "b", "a note") == "b"
+    for blank in (None, "", "  "):
+        assert validate_answer(ctl, blank, "because this") == "other"
+        with pytest.raises(ValidationError, match="value must be one of a, b"):
+            validate_answer(ctl, blank, "  ")
+    with pytest.raises(ValidationError, match="value must be one of other, a"):
+        validate_answer(stored, "", "a note")

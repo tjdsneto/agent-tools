@@ -1110,7 +1110,7 @@ def _entry_page(
         if control.get("type") == "approve":
             hint = "Comment (a reason is required to revise)"
         elif control.get("type") == "choice" and "other" not in ids:
-            hint = "Comment (required for Other)"
+            hint = "Comment (this alone is the reply)"
         else:
             hint = "Comment (optional)"
         # Outside the fieldset, so a held session can still be asked for the missing text.

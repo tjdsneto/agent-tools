@@ -28,7 +28,7 @@ On a choice question, after the asker's radios and inside the same fieldset, one
 
 It sits inside the fieldset, so a held or unreachable question disables it with the other radios. It is not added when an option id is already `other`.
 
-The comment field's placeholder on a page that shows this radio is `Comment (required for Other)`. A comment on any of the asker's options stays optional. The server is what enforces the requirement. No new JavaScript. The form still posts to `/e/<id>/answer`.
+The comment field's placeholder on a page that shows this radio is `Comment (this alone is the reply)`. Sending a comment with no option selected is the same answer as Other. A comment on any of the asker's options stays optional. The server is what enforces the requirement. No new JavaScript. The form still posts to `/e/<id>/answer`.
 
 A page that already has an option id `other` keeps today's placeholder, `Comment (optional)`.
 
