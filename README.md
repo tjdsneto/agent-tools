@@ -36,6 +36,12 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | visual-ask | Asks with a page to look at: mockups, diagrams, comparisons. Moving into the inbox ([#10](https://github.com/tjdsneto/agent-tools/issues/10)). | — | `visual-ask` | C Cu |
 | recover-pasted-files | Saves an image or file pasted into the chat as a real file. | — | `recover-pasted-files` | C |
 
+### Act — as the person, in their own apps
+
+| Tool | What it does | CLI | Skill | Works in |
+|---|---|---|---|---|
+| browser | Drives the already-running Chrome as the person, logged-in sessions included, over CDP. Installs the upstream browser-harness package; the `browser-harness` shim is the same command. | `agt browser` | `chrome-as-me` | C Cu |
+
 ### Keep going — across token limits, sleep and full context
 
 | Tool | What it does | CLI | Skill | Works in |
