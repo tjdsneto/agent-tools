@@ -74,14 +74,22 @@ case $maestro_rc in
   1) echo "warning: maestro's conduct changed the parts conversation overrides; run skills/conversation/scripts/check-maestro" ;;
   2) echo "warning: maestro's conduct not found; conversation's override has nothing to check" ;;
 esac
-# conversation replaced topic-awareness; drop the old links, but only ones that point into this repo.
-for root in "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.codex/skills"; do
-  link="$root/topic-awareness/SKILL.md"
-  if [ -L "$link" ] && [ "$(readlink "$link")" = "$ROOT/skills/topic-awareness/SKILL.md" ]; then
-    rm -f "$link"
-    rmdir "$root/topic-awareness" 2>/dev/null || true
-    echo "removed $root/topic-awareness (replaced by conversation)"
-  fi
+# Retired skills: drop their old links, but only ones that point into this repo.
+for pair in topic-awareness:conversation visual-ask:agent-inbox; do
+  old="${pair%%:*}"; new="${pair##*:}"
+  for root in "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.codex/skills"; do
+    removed=0
+    for link in "$root/$old"/*; do
+      if [ -L "$link" ] && [ "$(readlink "$link")" = "$ROOT/skills/$old/$(basename "$link")" ]; then
+        rm -f "$link"
+        removed=1
+      fi
+    done
+    if [ "$removed" = 1 ]; then
+      rmdir "$root/$old" 2>/dev/null || true
+      echo "removed $root/$old (replaced by $new)"
+    fi
+  done
 done
 
 if [ -d "$HOME/.hermes/skills" ]; then
