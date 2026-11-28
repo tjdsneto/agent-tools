@@ -138,3 +138,10 @@ def test_other_answer_needs_a_comment_and_a_stored_other_does_not():
             validate_answer(ctl, blank, "  ")
     with pytest.raises(ValidationError, match="value must be one of other, a"):
         validate_answer(stored, "", "a note")
+
+
+def test_bridge_is_kept_only_when_true():
+    assert validate_control({**CHOICE, "bridge": True})["bridge"] is True
+    assert "bridge" not in validate_control({**CHOICE, "bridge": False})
+    with pytest.raises(ValidationError, match="bridge"):
+        validate_control({**CHOICE, "bridge": "yes"})

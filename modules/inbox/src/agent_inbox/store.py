@@ -94,7 +94,25 @@ def _shape(row: dict, events: list[dict] | None = None) -> dict:
     if events is not None:
         entry["thread"] = [_shape_event(e) for e in events if e["type"] in ("followup", "reply")]
         entry["revisions"] = [_shape_event(e) for e in events if e["type"] == "revise"]
+        entry["html_version"] = max((e["seq"] for e in events if _sets_html(e)), default=0)
     return entry
+
+
+def _sets_html(event: dict) -> bool:
+    """A reply that carries a new page, or an update that replaced the entry's own."""
+    body = event["body"] or {}
+    if event["type"] == "reply":
+        return body.get("html") is not None
+    return event["type"] == "update" and "html" in (body.get("fields") or [])
+
+
+def current_html(entry: dict) -> str | None:
+    """The newest page: the reply that last carried one, else the entry's own html (which an update replaces)."""
+    version = entry.get("html_version") or 0
+    for event in entry.get("thread") or []:
+        if event["seq"] == version and event.get("html") is not None:
+            return event["html"]
+    return entry.get("html")
 
 
 def create_entry(

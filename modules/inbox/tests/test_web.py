@@ -655,3 +655,28 @@ def test_a_held_choice_disables_other_with_the_other_radios(conn, http):
     _, body = _get(http, f"/e/{e['id']}")
     assert "<fieldset disabled>" in body
     assert body.index('value="other"') < body.index("</fieldset>")
+
+
+def test_entry_frame_carries_its_version_and_choices(conn, http):
+    e = store.create_entry(
+        conn, "ask",
+        validate_request({"title": "Pick", "html": "<p>v1</p>", "control": {**CHOICE, "bridge": True}}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    body = _get(http, f"/e/{e['id']}")[1]
+    assert f"/h/{e['id']}?v=0" in body
+    assert 'data-choices="[&quot;a&quot;, &quot;b&quot;]"' in body
+    assert "Click a choice in the picture" in body
+    assert "e.source !== frame.contentWindow" in body and "catchUp()" in body
+    reply = store.add_reply(conn, e["id"], "v2 is up", html="<p>v2</p>")
+    body = _get(http, f"/e/{e['id']}")[1]
+    assert f"/h/{e['id']}?v={reply['seq']}" in body
+    assert "v2 is up<small>New version of the picture above.</small>" in body
+
+
+def test_a_reply_page_alone_shows_the_frame(conn, http):
+    e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    assert "<iframe" not in _get(http, f"/e/{e['id']}")[1]
+    store.add_reply(conn, e["id"], "a picture", html="<p>pic</p>")
+    body = _get(http, f"/e/{e['id']}")[1]
+    assert "<iframe" in body and "data-choices" not in body and "Reference only" in body

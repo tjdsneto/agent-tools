@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ from psycopg.types.json import Jsonb
 from agent_inbox import db, grouping, store, topic_graph, topics
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT, NOTIFY_CHANNEL
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
+from agent_inbox.frame import bridged
 
 HISTORY_STATES = ("answered", "delivered", "read", "expired", "withdrawn", "superseded", "undelivered", "archived")
 # Answered questions and read reports are done from the visitor's side; the
@@ -243,6 +245,7 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
 .msg {{ max-width: 85%; padding: 8px 12px; border-radius: 16px; background: var(--surf); }}
 .msg.me {{ align-self: flex-end; background: var(--me); border-bottom-right-radius: 4px; }}
 .msg.agent {{ align-self: flex-start; border-bottom-left-radius: 4px; }}
+.msg small {{ display: block; margin-top: 2px; color: var(--mute); font-size: 13px; }}
 .msg time {{ display: block; margin-top: 2px; color: var(--grey-i); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }}
 .msg.me time {{ color: var(--blue-i); }}
 .msg .when {{ display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; }}
@@ -406,10 +409,38 @@ document.querySelectorAll("[data-ticks]").forEach((el) => {
   try { before = sessionStorage.getItem(key); sessionStorage.setItem(key, now); } catch (e) {}
   if (before === "sent" && now === "delivered") el.classList.add("landed");
 });
+const frame = document.querySelector(".frame iframe");
+// A touched page keeps its fields, but the agent's picture and the conversation still catch up:
+// a newer picture has a new src, swapped into the same frame.
+async function catchUp() {
+  if (!frame && !document.querySelector(".thread")) return;
+  let page;
+  try { page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html"); } catch (e) { return; }
+  const src = page.querySelector(".frame iframe");
+  if (frame && src && src.getAttribute("src") !== frame.getAttribute("src")) frame.setAttribute("src", src.getAttribute("src"));
+  const now = document.querySelector(".thread"), next = page.querySelector(".thread");
+  const form = document.querySelector('form[action*="/answer"]');
+  if (next && now) now.replaceWith(next);
+  else if (next && form) form.after(next);
+}
+// A click on a choice inside the picture pre-selects that option and never sends: only the form answers.
+// Only this entry's frame may ask, and only for one of the options it was given.
+if (frame && frame.dataset.choices) {
+  const choices = JSON.parse(frame.dataset.choices);
+  addEventListener("message", (e) => {
+    if (e.source !== frame.contentWindow || !e.data || e.data.inbox !== "choice") return;
+    const value = String(e.data.value);
+    if (!choices.includes(value)) return;
+    const input = [...document.querySelectorAll('form input[name="value"]')].find((el) => el.value === value);
+    if (!input || input.closest("fieldset:disabled")) return;
+    input.checked = input.type === "radio" ? true : !input.checked;
+    dirty = true;
+  });
+}
 es.onmessage = () => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || (filt && filt.open)) { document.getElementById("stale").hidden = false; return; }
+  if (dirty || (filt && filt.open)) { document.getElementById("stale").hidden = false; catchUp(); return; }
   location.reload();
 };
 </script>
@@ -1016,7 +1047,8 @@ def _thread(entry: dict) -> str:
     def bubble(event: dict) -> str:
         when = f'<time>{_esc(_clock(event.get("at")))}</time>'
         if event.get("type") != "followup":
-            return f'<div class="msg agent">{_esc(event.get("text") or "")}<span class="when">{when}</span></div>'
+            page = "<small>New version of the picture above.</small>" if event.get("html") is not None else ""
+            return f'<div class="msg agent">{_esc(event.get("text") or "")}{page}<span class="when">{when}</span></div>'
         state = "delivered" if event["seq"] <= delivered else "sent"
         return (
             f'<div class="msg me" data-ticks="{_esc(entry["id"])}:f{event["seq"]}" data-state="{state}">'
@@ -1088,11 +1120,17 @@ def _entry_page(
     )
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md(entry["summary"])}</div>')
-    if entry.get("html"):
-        src = f"{(frame_origin or _frame_origin()).rstrip('/')}/h/{eid}"
+    if store.current_html(entry):
+        # The version in the address makes a newer page a new src, which a touched page swaps in place.
+        src = f"{(frame_origin or _frame_origin()).rstrip('/')}/h/{eid}?v={entry.get('html_version') or 0}"
+        choices, note = "", "Reference only. Answer below."
+        if bridged(entry):
+            ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
+            choices = f' data-choices="{_esc(json.dumps(ids))}"'
+            note = "Click a choice in the picture to pick it below. Nothing is sent until you send the answer."
         parts.append(
-            f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" src="{src}" title="Agent attachment"></iframe>'
-            "<p>Reference only. Answer below.</p></div>"
+            f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" src="{_esc(src)}"{choices} title="Agent attachment"></iframe>'
+            f"<p>{_esc(note)}</p></div>"
         )
     if entry.get("detail"):
         parts.append(f'<div class="md detail">{_md(entry["detail"])}</div>')
