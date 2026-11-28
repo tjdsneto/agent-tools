@@ -29,6 +29,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | conversation | How every session talks to the person: one intent per session, named topics, self-contained decision cards, one reply ending. Its core is injected at session start. | — | `conversation` | C Cu Cx |
+| probe | Bounded research, repro or fact-gathering the main intent still owns: dispatch a subagent, consume the result. Distinct from conversation forks (side quests). | — | `probe` | C Cu Cx |
 | inbox | Questions and reports that wait for an answer, reach the phone (web and Telegram), and wake the asking session with the answer. Hermes answers through the `inbox` skill. | `agt inbox` | `agent-inbox`, `inbox` | C Cu Cx H |
 | say | A macOS prompt for attention, a choice or short text; can speak. | `agt say` | `agent-say` | C Cu |
 | read | Reads text or a file aloud (Kokoro). | `agt read` | `agent-read` | C Cu |
@@ -40,7 +41,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | waker | Wakes registered long-running sessions when the token window resets; survives sleep and closed terminals. | `agt waker` | `session-waker` | C |
-| budget | `usage` is the combined JSON read of Claude, Cursor, and Codex account windows. | `agt budget` | `check-usage` | C Cu |
+| budget | Reads the account's 5-hour and weekly usage windows. | `agt budget` | `check-usage` | C Cu |
 | fresh-continuation | Banks a slim continuation and prints the command to resume in a fresh session. | — | `fresh-continuation` | C Cu |
 | chatgpt-handoff | Hands work to ChatGPT on the phone through Tray, and picks the answer back up. | — | `chatgpt-handoff`, `chatgpt-pickup` | C Cu (pickup: Cx) |
 

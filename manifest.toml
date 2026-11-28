@@ -59,6 +59,13 @@ skills = ["conversation"]
 works_in = "C Cu Cx"
 
 [[tool]]
+name = "probe"
+group = "talk"
+summary = "Bounded research, repro or fact-gathering the main intent still owns: dispatch a subagent, consume the result. Distinct from conversation forks (side quests)."
+skills = ["probe"]
+works_in = "C Cu Cx"
+
+[[tool]]
 name = "inbox"
 group = "talk"
 summary = "Questions and reports that wait for an answer, reach the phone (web and Telegram), and wake the asking session with the answer. Hermes answers through the `inbox` skill."
@@ -189,6 +196,9 @@ engines = ["claude"]
 engines = ["claude", "cursor"]
 
 [skill.conversation]
+engines = ["claude", "cursor", "codex"]
+
+[skill.probe]
 engines = ["claude", "cursor", "codex"]
 
 [skill.agent-inbox]

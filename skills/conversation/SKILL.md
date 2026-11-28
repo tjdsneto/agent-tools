@@ -62,6 +62,8 @@ Run it only when the work changes subject, not when it takes another step toward
 
 If the work would still make sense without the rest of the intent, it's a side quest. If it moves the intent forward, it's the main line.
 
+Bounded result-fetch the parent still owns (research, repro, a fact to consume) is a **probe**, not a side quest — load the `probe` skill and dispatch a subagent; do not run the drift ask for it.
+
 Ask in one line of plain chat text, with fork as the default. Then end your turn. Don't start the new thread, fork, park or open a topic until he answers. If the same prompt also asked for main-line work, do only that part. Do not use a blocking question tool.
 
 Copy the intent title from the hook line. Don't paraphrase it. That title is the fact he checks the call against. Follow it with one clause of why, which is your read and can be wrong. No second sentence.
