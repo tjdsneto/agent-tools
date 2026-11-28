@@ -79,13 +79,21 @@ Controls:
 Optional fields:
 
 - `summary` and `detail` render as Markdown. Raw HTML in them is shown as text.
-- `html` is an attachment shown in a sandboxed frame, as reference only. Pass a file with `--html-file`.
+- `html` is a picture shown in a sandboxed frame above the answer (see "Pictures"). Pass a file with `--html-file`.
 - `priority`: `normal` (default) waits in the inbox with no push. `urgent` pushes a Telegram card at once, day or night: Telegram is for emergencies, so use it only when something is broken or blocked and cannot wait for him to look. `low` is for posts nobody needs to see soon.
 - `source`: `{"kind", "ref", "url"}`, a link back to what the question is about.
 - `expires_at`: an ISO time with an offset, after which the question closes.
 - `topic`: a topic id (`tp-xxxx`, from `agt registry topics`). You rarely need it: with `--engine` and `--session-id` the inbox records your session's intent and topic by itself, and shows them on the entry. Any asker can pass it to file the question under that discussion, and it wins over your session's own topic. An unknown id is exit 1.
 
 Write for a phone, and for a page that is all he has. The title is the question. The summary is two or three sentences on what happened and why it matters. The thing he is judging — the prompt, the diff, the wording, the list — goes in `detail`, in full. A file path, a backup, an issue number, or a one-line note about a changelog is not that thing: he cannot open them from the inbox. Spell an id out so he knows what it is, and still include the part the decision turns on. Every option label stands on its own. Together, the summary and detail are the card's long form (what happened, why it matters, the material, the options, the recommendation, what happens next either way), as the `conversation` skill describes.
+
+## Pictures
+
+Add `html` when the decision is easier to judge by seeing it: an architecture, a layout, a mockup, a side-by-side, or a design to approve. It is a full page in a sandboxed frame (scripts run; it cannot reach the inbox, submit the form, or record the answer). The answer is still the control below it. Skip it for a fact or a one-line choice.
+
+A new version is a reply that carries the page: `agt inbox reply ib-xxxx --text "Moved the legend to the left." --html-file v2.html`. The frame always shows the newest version. If he has started typing an answer, the open page swaps the picture and the conversation in place and keeps what he typed. `agt inbox update` with `html` replaces the page the same way, without a message in the thread.
+
+**Click bridge.** Add `"bridge": true` to a `choice` or `multi` control, and mark elements in the page with `data-choice="<option id>"`. A click on one pre-selects that option below; it never sends. The page accepts the click only from this entry's frame and only for one of your option ids. Use it when the picture is the choice: a grid of variants, or "click the part that looks wrong" with each part an option. A mockup with labelled options (A, B, C) keeps a normal choice without the bridge: the labels are already the choice, and the radio buttons are clearer on a phone.
 
 ## After asking
 
@@ -106,7 +114,7 @@ If you exited, the inbox resumes you with that message (Claude Code comes back w
 
 Tiago can add a follow-up to an open question. It arrives the same way, as `"event": "followup"` with its `text` and `seq`. Answer an ordinary follow-up with a reply.
 
-A follow-up that says he cannot answer from the page, or that asks for the missing material or a simpler version, means the entry failed. Update this same entry (below). Put the missing material in `detail`, and rewrite `summary` when he asked for a simpler version. Do not point at a file, and do not open a second question. `revise` only changes the choices. A thread reply does not change the page he is looking at.
+A follow-up that says he cannot answer from the page, or that asks for the missing material or a simpler version, means the entry failed. Update this same entry (below). Put the missing material in `detail`, and rewrite `summary` when he asked for a simpler version. Do not point at a file, and do not open a second question. `revise` only changes the choices. A thread reply changes only the picture, and only when it carries `--html-file` (see "Pictures").
 
 ```bash
 agt inbox reply ib-xxxx --text "Yes, CI ran on the merge commit."
@@ -126,7 +134,7 @@ A good question is the same either way: one decision per question, the thing bei
 
 ## Update a question
 
-More info and Simplify on the question page send a follow-up and leave the question open. The page he is reading changes only when you update the entry. Send the new text as JSON on stdin. A field you omit stays as it is. Title, summary, and detail must be text; title is one line. Html is the sandboxed attachment, from the JSON or from `--html-file`.
+More info and Simplify on the question page send a follow-up and leave the question open. The page he is reading changes only when you update the entry. Send the new text as JSON on stdin. A field you omit stays as it is. Title, summary, and detail must be text; title is one line. Html is the picture, from the JSON or from `--html-file`.
 
 ```bash
 cat <<'JSON' | agt inbox update ib-xxxx

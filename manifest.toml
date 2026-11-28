@@ -68,7 +68,7 @@ works_in = "C Cu Cx"
 [[tool]]
 name = "inbox"
 group = "talk"
-summary = "Questions and reports that wait for an answer, reach the phone (web and Telegram), and wake the asking session with the answer. Hermes answers through the `inbox` skill."
+summary = "Questions and reports that wait for an answer, reach the phone (web and Telegram), and wake the asking session with the answer. A question can carry a picture to judge (mockup, diagram, side-by-side). Hermes answers through the `inbox` skill."
 cli = ["agt inbox"]
 skills = ["agent-inbox", "inbox"]
 works_in = "C Cu Cx H"
@@ -87,13 +87,6 @@ group = "talk"
 summary = "Reads text or a file aloud (Kokoro)."
 cli = ["agt read"]
 skills = ["agent-read"]
-works_in = "C Cu"
-
-[[tool]]
-name = "visual-ask"
-group = "talk"
-summary = "Asks with a page to look at: mockups, diagrams, comparisons. Moving into the inbox ([#10](https://github.com/tjdsneto/agent-tools/issues/10))."
-skills = ["visual-ask"]
 works_in = "C Cu"
 
 [[tool]]
@@ -211,9 +204,6 @@ engines = ["hermes"]
 engines = ["claude", "cursor"]
 
 [skill.agent-read]
-engines = ["claude", "cursor"]
-
-[skill.visual-ask]
 engines = ["claude", "cursor"]
 
 [skill.recover-pasted-files]

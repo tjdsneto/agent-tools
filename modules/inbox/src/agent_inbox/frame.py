@@ -20,8 +20,25 @@ def _ancestors() -> str:
     return " ".join(ancestors)
 
 
-def _document(html: str) -> bytes:
-    page = "<!doctype html>\n<meta charset=\"utf-8\">\n<base target=\"_blank\">\n" + (html or "")
+# The frame can only name a choice. The page around it checks the sender and the value,
+# and only pre-selects: the answer is still the form's to send.
+_BRIDGE = """<script>
+document.addEventListener("click", (e) => {
+  const el = e.target.closest && e.target.closest("[data-choice]");
+  if (el) parent.postMessage({ inbox: "choice", value: el.getAttribute("data-choice") }, "*");
+});
+</script>
+"""
+
+
+def bridged(entry: dict) -> bool:
+    control = entry.get("control") or {}
+    return bool(control.get("bridge")) and control.get("type") in ("choice", "multi") and entry.get("state") == "open"
+
+
+def _document(html: str, bridge: bool = False) -> bytes:
+    page = "<!doctype html>\n<meta charset=\"utf-8\">\n<base target=\"_blank\">\n"
+    page += (_BRIDGE if bridge else "") + (html or "")
     return page.encode()
 
 
@@ -40,7 +57,7 @@ class FrameHandler(BaseHTTPRequestHandler):
         except NotFoundError:
             self._bytes(404, b"not found")
             return
-        payload = _document(entry.get("html") or "")
+        payload = _document(store.current_html(entry) or "", bridged(entry))
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))

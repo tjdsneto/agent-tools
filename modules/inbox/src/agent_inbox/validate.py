@@ -56,7 +56,10 @@ def validate_control(control: Any) -> dict:
         options = _options(ctype, control.get("options"))
         if ctype == "choice" and sum(1 for o in options if o.get("default")) > 1:
             raise ValidationError("choice allows at most one default option")
-        return {"type": ctype, "options": options}
+        bridge = control.get("bridge", False)
+        if not isinstance(bridge, bool):
+            raise ValidationError("control.bridge must be true or false")
+        return {"type": ctype, "options": options, **({"bridge": True} if bridge else {})}
     if ctype == "text":
         size = control.get("size", "short")
         if size not in TEXT_SIZES:
