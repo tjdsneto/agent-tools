@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BIN="$ROOT/.venv/bin/browser-harness"
+if [ ! -x "$BIN" ]; then
+  echo "browser-harness: no virtualenv at $ROOT/.venv; run ./install.sh from agent-tools, or:" >&2
+  echo "  python3 -m venv $ROOT/.venv && $ROOT/.venv/bin/pip install -r $ROOT/requirements.txt" >&2
+  exit 127
+fi
+exec "$BIN" "$@"

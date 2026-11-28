@@ -27,7 +27,7 @@ link_bin agt "$ROOT/agt/agt"
 for s in agent-registry session-waker claude-budget session-report active-sessions \
          rename-session list-sessions rename-claude-sessions session-context session-review \
          session-waker-deregister session-locate play-stop-sound tool-registry \
-         agent-say agent-read agent-inbox; do
+         agent-say agent-read agent-inbox browser-harness; do
   link_bin "$s" "$ROOT/shims/$s"
 done
 
@@ -102,7 +102,7 @@ else
 fi
 
 # Ensure module venvs exist (idempotent).
-for mod in registry say read inbox; do
+for mod in registry say read inbox browser; do
   if [ -f "$ROOT/modules/$mod/requirements.txt" ] && [ ! -x "$ROOT/modules/$mod/.venv/bin/python" ]; then
     python3 -m venv "$ROOT/modules/$mod/.venv"
     "$ROOT/modules/$mod/.venv/bin/pip" install -r "$ROOT/modules/$mod/requirements.txt"

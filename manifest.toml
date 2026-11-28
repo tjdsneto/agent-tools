@@ -19,6 +19,10 @@ tagline = "what's running and what each session is on"
 title = "Talk"
 tagline = "between the person and their sessions"
 
+[group.act]
+title = "Act"
+tagline = "as the person, in their own apps"
+
 [group.keep-going]
 title = "Keep going"
 tagline = "across token limits, sleep and full context"
@@ -95,6 +99,16 @@ group = "talk"
 summary = "Saves an image or file pasted into the chat as a real file."
 skills = ["recover-pasted-files"]
 works_in = "C"
+
+# --- Act
+
+[[tool]]
+name = "browser"
+group = "act"
+summary = "Drives the already-running Chrome as the person, logged-in sessions included, over CDP. Installs the upstream browser-harness package; the `browser-harness` shim is the same command."
+cli = ["agt browser"]
+skills = ["chrome-as-me"]
+works_in = "C Cu"
 
 # --- Keep going
 
@@ -208,6 +222,9 @@ engines = ["claude", "cursor"]
 
 [skill.recover-pasted-files]
 engines = ["claude"]
+
+[skill.chrome-as-me]
+engines = ["claude", "cursor"]
 
 [skill.session-waker]
 engines = ["claude", "cursor"]
