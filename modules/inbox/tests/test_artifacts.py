@@ -197,6 +197,41 @@ def test_cli_attaches_and_embeds(inbox_db, monkeypatch, capsys, tmp_path):
     assert sorted(a["name"] for a in got["artifacts"]) == ["demo", "shot.png"]
 
 
+def ask(conn, html):
+    e = store.create_entry(
+        conn, "ask", validate_request({"title": "t", "html": html, "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    conn.commit()
+    return e
+
+
+class _OpenPipe(io.StringIO):
+    """A stdin a harness left open: reading it would wait forever."""
+
+    def isatty(self):
+        return False
+
+    def read(self, *args):
+        raise AssertionError("stdin was read")
+
+
+def test_cli_update_with_artifacts_does_not_read_stdin(inbox_db, conn, monkeypatch, capsys, tmp_path):
+    e = ask(conn, "{{artifact:shot.png}}")
+    monkeypatch.setattr("sys.stdin", _OpenPipe())
+    assert main(["update", e["id"], "--attach", str(media(tmp_path, "shot.png", PNG))]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["artifacts"] == ["shot.png"]
+
+
+def test_cli_update_with_artifacts_takes_fields_from_file(inbox_db, conn, monkeypatch, capsys, tmp_path):
+    e = ask(conn, "old")
+    req = tmp_path / "req.json"
+    req.write_text(json.dumps({"summary": "now with a shot"}))
+    monkeypatch.setattr("sys.stdin", _OpenPipe())
+    assert main(["update", e["id"], "--file", str(req), "--attach", str(media(tmp_path, "shot.png", PNG))]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["fields"] == ["summary"]
+
+
 def test_request_json_cannot_name_a_path(conn, tmp_path):
     secret = media(tmp_path, "shot.png", PNG)
     req = validate_request(

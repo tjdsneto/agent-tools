@@ -142,7 +142,7 @@ def _read_request(args: argparse.Namespace, stdin: bool = True) -> Any:
     if args.file:
         raw = Path(args.file).read_text()
     else:
-        raw = sys.stdin.read() if stdin or not sys.stdin.isatty() else ""
+        raw = sys.stdin.read() if stdin else ""
     data = json.loads(raw) if raw.strip() else {}
     if args.html_file and isinstance(data, dict):
         data["html"] = Path(args.html_file).read_text()

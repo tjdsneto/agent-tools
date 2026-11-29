@@ -55,7 +55,7 @@ Controls: `choice` (2–6 options; the page adds Other, which needs a `--comment
 
 ## Artifacts
 
-Screenshots, recordings and sound go with the entry, not inside `html`. `--attach [NAME=]PATH` stores a file's bytes in the inbox when the command runs, so the page keeps working after the file or the worktree is gone. `--embed NAME=URL` adds a YouTube or Vimeo video as a player, with no upload. Both repeat, and work on `ask`, `post`, `update` and `reply`; an `update` with only artifacts needs no JSON.
+Screenshots, recordings and sound go with the entry, not inside `html`. `--attach [NAME=]PATH` stores a file's bytes in the inbox when the command runs, so the page keeps working after the file or the worktree is gone. `--embed NAME=URL` adds a YouTube or Vimeo video as a player, with no upload. Both repeat, and work on `ask`, `post`, `update` and `reply`; an `update` with artifacts does not read stdin (a harness that leaves stdin open would hang it), so give its fields with `--file` or `--html-file`.
 
     printf '%s' '{"title":"Login fixed","html":"<p>Before and after:</p><img src=\"artifact:before.png\"> {{artifact:after.png}} {{artifact:walkthrough}}"}' \
       | agt inbox post --script ana --attach shots/before.png --attach after.png=/tmp/run/2.png --embed walkthrough=https://youtu.be/dQw4w9WgXcQ
