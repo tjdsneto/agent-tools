@@ -6,6 +6,7 @@ from importlib import resources
 import psycopg
 from psycopg.rows import dict_row
 
+from agent_inbox.artifacts import TABLE as ARTIFACTS_TABLE
 from agent_inbox.constants import DEFAULT_DSN
 from agent_inbox.errors import StoreError
 
@@ -49,6 +50,7 @@ MIGRATIONS = (
         "SELECT 1 FROM pg_constraint WHERE conrelid = 'events'::regclass AND contype = 'c' "
         "AND pg_get_constraintdef(oid) LIKE '%update%'",
     ),
+    (ARTIFACTS_TABLE, "SELECT 1 WHERE to_regclass('artifacts') IS NOT NULL"),
 )
 OPS = """
 CREATE TABLE IF NOT EXISTS ops (

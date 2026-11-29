@@ -8,7 +8,7 @@ from typing import Callable
 import psycopg
 from psycopg.types.json import Jsonb
 
-from agent_inbox import db, reach, store
+from agent_inbox import artifacts, db, reach, store
 from agent_inbox.constants import NOTIFY_CHANNEL
 from agent_inbox.dispatch import dispatch_entry
 
@@ -112,6 +112,7 @@ def sweep(conn: psycopg.Connection) -> None:
     push_answerable(conn, freed)
     push_pending(conn)
     purge_html(conn)
+    artifacts.purge(conn)
 
 
 def purge_html(conn: psycopg.Connection) -> int:

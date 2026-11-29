@@ -114,14 +114,15 @@ def _expires(raw: Any) -> datetime | None:
 UPDATE_FIELDS = ("title", "summary", "detail", "html")
 
 
-def validate_update(raw: Any) -> dict:
-    """Fields to replace on an open question. Omitted fields stay as they are."""
+def validate_update(raw: Any, *, allow_empty: bool = False) -> dict:
+    """Fields to replace on an open question. Omitted fields stay as they are.
+    allow_empty: the update carries artifacts, so no text field is needed."""
     if not isinstance(raw, dict):
         raise ValidationError("request must be a JSON object")
     extra = set(raw) - set(UPDATE_FIELDS)
     if extra:
         raise ValidationError(f"update takes only {', '.join(UPDATE_FIELDS)}")
-    if not any(key in raw for key in UPDATE_FIELDS):
+    if not allow_empty and not any(key in raw for key in UPDATE_FIELDS):
         raise ValidationError("update needs title, summary, detail, or html")
     out: dict[str, str] = {}
     if "title" in raw:
