@@ -1,6 +1,6 @@
 ---
 name: agent-inbox
-description: Use whenever you need a decision, approval or answer from Tiago, or want to leave him a report. Ask through `agt inbox` and ask the same question in the chat; whichever way he answers, record it so both sides agree. The inbox delivers its answers back to this session, even after it exits.
+description: Use whenever you need a decision, approval or answer from Tiago, or want to leave him a report. Every question and report must stand alone on its page (the material to decide or read is in the entry, not only pointed at). Ask through `agt inbox` and ask the same question in the chat; whichever way he answers, record it so both sides agree. The inbox delivers its answers back to this session, even after it exits.
 ---
 
 # agent-inbox
@@ -12,6 +12,12 @@ The inbox is where agents leave Tiago questions and reports. He answers on its w
 - Every question that needs Tiago's decision goes through the inbox, whether or not he is watching this chat. He may answer from his phone instead. The one exception is the `conversation` skill's drift ask (fork / park / keep here), which stays a plain chat line.
 - Use a post for a result he should read later: a run summary, what you found, what is blocked.
 - Do not ask about something you can decide yourself or look up.
+
+## Self-contained entries (questions and reports)
+
+Every ask and every post stands alone on its page. He opens it on a phone hours later, with no chat scrollback and no repo open. Name a path, an issue, a PR, or a file when that helps orient him — but the thing he must decide or read is in the entry itself (`summary` and `detail`), not only pointed at. A link, a path, an id, or "see the changelog / the backup / the issue" without that material is not enough.
+
+For a question, that material is what the decision turns on (the prompt, the diff, the wording, the list, the options and what each costs). For a report, it is what he would need to understand the result without opening anything else (what ran, what failed and the actual output, what is blocked and why). Spell ids out next to their names. Option labels stand on their own.
 
 ## Ask in both places
 
@@ -85,7 +91,7 @@ Optional fields:
 - `expires_at`: an ISO time with an offset, after which the question closes.
 - `topic`: a topic id (`tp-xxxx`, from `agt registry topics`). You rarely need it: with `--engine` and `--session-id` the inbox records your session's intent and topic by itself, and shows them on the entry. Any asker can pass it to file the question under that discussion, and it wins over your session's own topic. An unknown id is exit 1.
 
-Write for a phone, and for a page that is all he has. The title is the question. The summary is two or three sentences on what happened and why it matters. The thing he is judging — the prompt, the diff, the wording, the list — goes in `detail`, in full. A file path, a backup, an issue number, or a one-line note about a changelog is not that thing: he cannot open them from the inbox. Spell an id out so he knows what it is, and still include the part the decision turns on. Every option label stands on its own. Together, the summary and detail are the card's long form (what happened, why it matters, the material, the options, the recommendation, what happens next either way), as the `conversation` skill describes.
+Apply "Self-contained entries" above. The title is the question. The summary is two or three sentences on what happened and why it matters. The thing he is judging goes in `detail`, in full — naming a path or issue is fine; leaving the judged text only there is not. Together, the summary and detail are the card's long form (what happened, why it matters, the material, the options, the recommendation, what happens next either way), as the `conversation` skill describes.
 
 ## Pictures
 
@@ -130,7 +136,7 @@ An unattended agent runs with no chat and must never be woken by the inbox: for 
 - **The task cannot go on without the answer:** add `--wait`. Exit 0 with `"event": "answer"` is the answer. Exit 0 with `"event": "followup"` is a follow-up: if it asks for the missing material or a simpler version, `agt inbox update` (see "Update a question"), otherwise `agt inbox reply`, then `agt inbox wait <id> --after <seq>`. Exit 4 means the question closed (expired, withdrawn or superseded). Exit 5 is the timeout: the question stays open. Write the entry id in your report and end; whoever launched you resumes you once `agt inbox get <id>` shows `answered`.
 - **The task can go on without it:** ask without `--wait`, write the entry id in your report and carry on. A later run reads the answer, and any follow-up left in the thread, with `agt inbox get <id>`.
 
-A good question is the same either way: one decision per question, the thing being judged in the entry (see "Write for a phone" above), the options with their ids, your recommendation marked `recommended`, and the reason in the summary.
+A good question is the same either way: one decision per question, the thing being judged in the entry (see "Self-contained entries"), the options with their ids, your recommendation marked `recommended`, and the reason in the summary.
 
 ## Update a question
 
@@ -157,8 +163,10 @@ agt inbox get ib-xxxx                       # current state and answer, as JSON
 
 A post is information, with no answer. It takes the same `title`, `summary`, `detail`, `html` and `priority` (default `low`), and no control. Only an `urgent` post reaches Telegram.
 
+Apply "Self-contained entries" the same way as for a question. The title names what happened. The summary is two or three sentences he can skim. `detail` holds what he would need to read the report without leaving the page: the result, the failure output, the blocked reason — not only a pointer to a log or issue. A decided-and-veto post includes the decision and why, so a veto does not need the chat.
+
 ```bash
-echo '{"title": "Nightly run: 3 tasks done, 1 blocked", "summary": "..."}' \
+echo '{"title": "Nightly run: 3 tasks done, 1 blocked", "summary": "...", "detail": "..."}' \
   | agt inbox post --engine claude --session-id "$CLAUDE_CODE_SESSION_ID"
 echo '{"title": "Backup finished", "summary": "..."}' | agt inbox post --script nightly-backup   # a script with no session
 ```
