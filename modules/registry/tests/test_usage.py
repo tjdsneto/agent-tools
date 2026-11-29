@@ -739,3 +739,95 @@ def test_claude_files_refreshes_added_transcripts_without_sliding_expiry(tmp_pat
     assert usage.claude_session_title("session", projects_root=root) == "New title"
     assert set(usage._claude_files(root, "session")) == {old, new}
     assert len(listings) == 2
+
+
+def _codex_events(*payloads):
+    return "".join(json.dumps({"type": "event_msg", "payload": p}) + "\n" for p in payloads)
+
+
+def _rate_limits(primary_pct, secondary_pct, primary_reset=1795823954, secondary_reset=1795874271):
+    return {"type": "token_count", "info": None, "rate_limits": {
+        "limit_id": "codex",
+        "primary": {"used_percent": primary_pct, "window_minutes": 300, "resets_at": primary_reset},
+        "secondary": {"used_percent": secondary_pct, "window_minutes": 10080, "resets_at": secondary_reset},
+    }}
+
+
+# Redacted from a real rollout of 2026-11-27: the weekly window was full, and the
+# message's "try again at Nov 28th, 2026 10:57 AM" (UTC-3) is secondary.resets_at.
+_PREMIUM = {"type": "token_count", "rate_limits": {"limit_id": "premium", "primary": None, "secondary": None}}
+_LIMITED = {"type": "task_complete", "error": {
+    "message": "You've hit your usage limit. ... try again at Nov 28th, 2026 10:57 AM.",
+    "codex_error_info": "usage_limit_exceeded",
+}}
+
+
+def _codex_rollout(tmp_path, body, sid="thread-1"):
+    root = tmp_path / "sessions" / "2026" / "11" / "27"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / f"rollout-2026-11-27T16-16-16-{sid}.jsonl").write_text(body, encoding="utf-8")
+    return tmp_path / "sessions"
+
+
+def test_codex_rate_limit_reads_the_reset_of_the_full_window(tmp_path):
+    from agent_registry.usage import codex_rate_limit
+    body = _codex_events({"type": "task_started"}, _rate_limits(63.0, 100.0), _PREMIUM, _LIMITED)
+    sessions = _codex_rollout(tmp_path, body)
+    assert codex_rate_limit("thread-1", sessions, now=lambda: 1795807017) == {
+        "reason": "rate_limit", "reset": 1795874271,
+    }
+
+
+def test_codex_rate_limit_takes_the_later_reset_when_both_windows_are_full(tmp_path):
+    from agent_registry.usage import codex_rate_limit
+    body = _codex_events({"type": "task_started"}, _rate_limits(100.0, 100.0), _LIMITED)
+    sessions = _codex_rollout(tmp_path, body)
+    assert codex_rate_limit("thread-1", sessions, now=lambda: 1795807017)["reset"] == 1795874271
+
+
+def test_codex_rate_limit_expired_does_not_hold(tmp_path):
+    from agent_registry.usage import codex_rate_limit
+    sessions = _codex_rollout(tmp_path, _codex_events({"type": "task_started"}, _rate_limits(63.0, 100.0), _LIMITED))
+    assert codex_rate_limit("thread-1", sessions, now=lambda: 1795874271) is None
+
+
+def test_codex_rate_limit_missing_evidence_does_not_hold(tmp_path):
+    from agent_registry.usage import codex_rate_limit
+    ok_turn = {"type": "task_complete", "last_agent_message": "done"}
+    later_success = _codex_events(_rate_limits(63.0, 100.0), _LIMITED, {"type": "task_started"}, _rate_limits(1.0, 2.0), ok_turn)
+    running = _codex_events(_rate_limits(63.0, 100.0), _LIMITED, {"type": "task_started"})
+    no_full_window = _codex_events({"type": "task_started"}, _rate_limits(63.0, 99.0), _LIMITED)
+    no_snapshot = _codex_events({"type": "task_started"}, _PREMIUM, _LIMITED)
+    for sid, body in [("ok", later_success), ("run", running), ("partial", no_full_window), ("none", no_snapshot)]:
+        sessions = _codex_rollout(tmp_path, body, sid=sid)
+        assert codex_rate_limit(sid, sessions, now=lambda: 1795807017) is None, sid
+    assert codex_rate_limit("absent", sessions, now=lambda: 1795807017) is None
+
+
+def test_codex_rate_limit_malformed_evidence_does_not_hold(tmp_path):
+    from agent_registry.usage import codex_rate_limit
+    bad_reset = _rate_limits(63.0, 100.0, secondary_reset="1795874271")
+    bool_pct = _rate_limits(63.0, True)
+    cases = {
+        "str-reset": _codex_events({"type": "task_started"}, bad_reset, _LIMITED),
+        "bool-pct": _codex_events({"type": "task_started"}, bool_pct, _LIMITED),
+        "str-error": _codex_events(_rate_limits(63.0, 100.0), {"type": "task_complete", "error": "usage_limit_exceeded"}),
+        "garbage": "{not json\n" + json.dumps([1, 2]) + "\n" + _codex_events({"type": "token_count", "rate_limits": "x"}, _LIMITED),
+    }
+    for sid, body in cases.items():
+        sessions = _codex_rollout(tmp_path, body, sid=sid)
+        assert codex_rate_limit(sid, sessions, now=lambda: 1795807017) is None, sid
+
+
+def test_resolve_reports_a_codex_limit(tmp_path, tmp_registry):
+    from agent_registry.transport import resolve_session
+    meta = json.dumps({"type": "session_meta", "payload": {"session_id": "thread-1", "cwd": "/work"}}) + "\n"
+    body = meta + _codex_events({"type": "task_started"}, _rate_limits(63.0, 100.0, secondary_reset=4102444800), _LIMITED)
+    sessions = _codex_rollout(tmp_path, body)
+    index = tmp_path / "session_index.jsonl"
+    index.write_text("")
+    view = resolve_session(
+        "thread-1", sessions_dir=tmp_path / "no-claude", codex_index=index,
+        codex_sessions=sessions, cursor_chats=tmp_path / "no-cursor", codex_live=lambda sid: False,
+    )
+    assert view["limit"] == {"reason": "rate_limit", "reset": 4102444800}

@@ -18,7 +18,7 @@ import time
 import uuid
 from pathlib import Path
 
-from agent_registry import launch, store
+from agent_registry import launch, store, usage
 from agent_registry.constants import WAKE_ENV
 from agent_registry.models import normalize_text, parse_pid
 from agent_registry.ops import ValidationError
@@ -306,6 +306,7 @@ def resolve_session(
         "directory": directory,
         "alive": alive,
         "source": source,
+        "limit": usage.codex_rate_limit(session_id, codex_sessions) if agent_type == "codex" else None,
     }
 
 
