@@ -134,12 +134,6 @@ The dispatcher wakes on `NOTIFY` and calls `agt registry wake <session_id> --mes
 - **Cursor** has no way to take a message into a live chat. Its delivery is always a separate headless run, shown as "delivered (headless)".
 - An exited Claude session resumes with `--dangerously-skip-permissions`, as waker already does. The resumed agent acts on the answer unattended. Accepted risk.
 - Before a resume, the dispatcher checks token availability. With no tokens, delivery is held and retried at the reset.
-
-### Codex limit scope
-
-Two places know about Codex limits. `agt budget` (`modules/waker/budget-usage.py`) asks a fresh `codex app-server` for the account's windows: a 5-hour primary and a weekly secondary, each with a percent and a reset. Each Codex session file logs the same windows, as they stood, with every token count (`rate_limits`, `limit_id: codex`), and logs `codex_error_info: usage_limit_exceeded` on the turn that hit the limit, with the reset only as prose.
-
-The inbox holds on the session file only. The windows are account-wide, but the session file is the one record tied to the account that session ran on; the budget reader reads whichever login `codex` has now, which may be another account, and it starts a Codex process on each read. So the inbox attributes a limit to a session only when that session's own last turn failed on it, and takes the reset from the full window (100 percent) logged before the failure, the later one when both are full. A session that never hit the limit is not held even when the account is near it: the wake then fails and counts as an attempt, as before.
 - On failure: retry up to 3 times, then mark `undelivered` and show it in the UI. The answer stays readable with `agt inbox get <id>`.
 
 Message shape (answers and follow-ups alike):
@@ -150,6 +144,12 @@ Comment: keep the menu bar thin
 {"entry":"ib-7k3q","event":"answer","value":"b","comment":"…","via":"web","at":"…"}
 Full entry: agt inbox get ib-7k3q
 ```
+
+### Codex limit scope
+
+Two places know about Codex limits. `agt budget` (`modules/waker/budget-usage.py`) asks a fresh `codex app-server` for the account's windows: a 5-hour primary and a weekly secondary, each with a percent and a reset. Each Codex session file logs the same windows, as they stood, with every token count (`rate_limits`, `limit_id: codex`), and logs `codex_error_info: usage_limit_exceeded` on the turn that hit the limit, with the reset only as prose.
+
+The inbox holds on the session file only. The windows are account-wide, but the session file is the one record tied to the account that session ran on; the budget reader reads whichever login `codex` has now, which may be another account, and it starts a Codex process on each read. So the inbox attributes a limit to a session only when that session's own last turn failed on it, and takes the reset from the full window (100 percent) logged before the failure, the later one when both are full. A session that never hit the limit is not held even when the account is near it: the wake then fails and counts as an attempt, as before.
 
 ## Follow-up conversation
 
