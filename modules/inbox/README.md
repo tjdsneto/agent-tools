@@ -53,6 +53,17 @@ Answer and manage:
 
 Controls: `choice` (2–6 options; the page adds Other, which needs a `--comment`, and a comment with no option selected is that same reply), `multi`, `text` (`size`: short|long), `approve` (approve, or revise with a required `--comment`). An answer value of `other` means the comment on the entry is the reply. Do not use `other` as an option id. The topic log records the value and not the comment.
 
+## Artifacts
+
+Screenshots, recordings and sound go with the entry, not inside `html`. `--attach [NAME=]PATH` stores a file's bytes in the inbox when the command runs, so the page keeps working after the file or the worktree is gone. `--embed NAME=URL` adds a YouTube or Vimeo video as a player, with no upload. Both repeat, and work on `ask`, `post`, `update` and `reply`; an `update` with only artifacts needs no JSON.
+
+    printf '%s' '{"title":"Login fixed","html":"<p>Before and after:</p><img src=\"artifact:before.png\"> {{artifact:after.png}} {{artifact:walkthrough}}"}' \
+      | agt inbox post --script ana --attach shots/before.png --attach after.png=/tmp/run/2.png --embed walkthrough=https://youtu.be/dQw4w9WgXcQ
+
+In the page, `src="artifact:NAME"` (also `href`, `poster`) becomes the stored file's address, and `{{artifact:NAME}}` becomes the right element: an image, a video or audio player with controls, or the embed's player with a link to open it on the site (a sandboxed frame can stop some players playing inline). An entry with artifacts and no `html` shows them all in order. A name that is not attached shows as `[missing artifact: NAME]`. Attaching a name again replaces that file.
+
+Allowed: png, jpg, gif, webp, mp4, m4v, mov, webm, mp3, m4a, wav, ogg, oga, opus. The file's first bytes must match its type, so a renamed text file is refused. At most 50 MB a file and 100 MB an entry; host anything bigger and embed it. A refused file is a usage error (exit 1) that names the file and the limit, and nothing is created. Only paths given to `--attach` are read: a path in the request JSON is ignored, and the frame serves an artifact by entry and name only, never from disk. Artifacts are deleted with the `html`, 90 days after the entry closes.
+
 ## Exit codes
 
 | Code | Meaning |

@@ -74,6 +74,7 @@ Info entries cover anything an agent or script wants Tiago to see without a ques
 | `summary` | Markdown. Layer 2: the argument and evidence. |
 | `detail` | Markdown. Layer 3: files, diffs, links. |
 | `html` | Optional, at most 2 MB. Layer 2 visual reference. |
+| artifacts | Optional files (image, video, audio) and YouTube/Vimeo embeds the `html` names as `artifact:NAME`. Stored in their own table. |
 | `control` | `ask` only. See Controls. |
 | `source` | Optional opaque `{kind, ref, url}`, for display and grouping only. |
 | `expires_at` | Optional. |
@@ -195,6 +196,7 @@ Telegram is for emergencies: only `urgent` entries push, so there are no quiet h
 - This is the repo's first non-stdlib runtime dependency: the `psycopg` driver.
 - Nightly `pg_dump` to `~/.local/share/agent-inbox/backups/`, keeping the last 14.
 - Retention: entries, threads and answers are kept forever. The HTML part is deleted 90 days after an entry closes.
+- Artifacts (attached images, video, audio, and embeds; added 2026-11-29) follow the HTML: deleted 90 days after their entry closes, by the same sweep.
 - The laptop is treated as always on.
 
 ## CLI
@@ -242,6 +244,8 @@ Exit codes and JSON output follow the conventions of `agt registry` and `agt say
 | options per `choice` | 2–6 |
 | HTML size cap | 2 MB |
 | HTML retention after close | 90 days |
+| artifact size cap | 50 MB a file, 100 MB an entry |
+| artifact retention after close | 90 days |
 | delivery retries | 3 |
 | Telegram pushes | `urgent` only |
 | backups kept | 14 nightly |
