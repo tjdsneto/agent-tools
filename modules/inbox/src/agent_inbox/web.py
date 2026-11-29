@@ -1458,7 +1458,7 @@ class InboxHandler(BaseHTTPRequestHandler):
             for entry_id in form.get("id") or []:
                 try:
                     if action == "withdraw":
-                        store.withdraw(conn, entry_id)
+                        store.withdraw(conn, entry_id, note_later=True)
                     elif action == "dismiss":
                         dismiss(conn, entry_id)
                     else:

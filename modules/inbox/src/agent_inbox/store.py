@@ -330,9 +330,10 @@ def _set_state(conn: psycopg.Connection, row: dict, to: str, **extra: Any) -> No
     _event(conn, row["id"], "state", None, {"from": row["state"], "to": to})
 
 
-def note_closed(row: dict, state: str) -> None:
-    """An ask left open without an answer; tell its topic, so it stops counting as waiting."""
-    topics.note(
+def note_closed(row: dict, state: str, *, later: bool = False) -> None:
+    """An ask left open without an answer; tell its topic, so it stops counting as waiting.
+    `later` queues the note off the caller's thread (topics.note_later)."""
+    (topics.note_later if later else topics.note)(
         "closed", row["id"], row.get("topic_path"), engine=row.get("engine"), session_id=row.get("session_id"),
         state=state,
     )
@@ -412,7 +413,7 @@ def revise(conn: psycopg.Connection, entry_id: str, control: Any) -> dict:
     return {"entry": entry_id, "event": "revise", "seq": seq}
 
 
-def withdraw(conn: psycopg.Connection, entry_id: str) -> dict:
+def withdraw(conn: psycopg.Connection, entry_id: str, *, note_later: bool = False) -> dict:
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
         if row["kind"] != "ask":
@@ -420,7 +421,7 @@ def withdraw(conn: psycopg.Connection, entry_id: str) -> dict:
         if row["state"] != "open":
             raise ConflictError(_closed_message(row))
         _set_state(conn, row, "withdrawn")
-    note_closed(row, "withdrawn")
+    note_closed(row, "withdrawn", later=note_later)
     return {"entry": entry_id, "state": "withdrawn"}
 
 
