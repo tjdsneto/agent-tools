@@ -10,7 +10,7 @@ from pathlib import Path
 # directory on sys.path[0], so the import needs `src/`, which contains the package.
 if __name__ == "__main__" and __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent_registry import archive, client, doctor, process_parent, topic_cli
+from agent_registry import archive, client, doctor, launch, process_parent, topic_cli
 from agent_registry.constants import (
     DASHBOARD_DEFAULT_PORT,
     EXIT_IO,
@@ -222,6 +222,16 @@ def _parent_from_process(agent_type: str, session_id: str, own_pid: int | None) 
     return process_parent.match_parent(pids, rows, session_id, own_pid)
 
 
+def _codex_launch_pid(agent_type: str) -> int | None:
+    """The codex process this ensure runs under. The daemon is outside that tree, so it is found here."""
+    if agent_type != "codex":
+        return None
+    try:
+        return launch.find_codex_pid(os.getpid())
+    except Exception:
+        return None
+
+
 def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
     cmd = args.cmd
     if cmd == "register":
@@ -274,6 +284,8 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
         parent = args.parent_session or _parent_from_process(
             args.agent_type, args.session_id, getattr(args, "pid", None)
         )
+        # The hook runs inside the agent's process tree, so a session wake started carries WAKE_ENV.
+        record_launch = os.environ.get(WAKE_ENV) != "1"
         return "ensure", {
             "agent_type": args.agent_type,
             "session_id": args.session_id,
@@ -282,8 +294,8 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "model": args.model,
             "title": args.title,
             "no_replace": args.no_replace,
-            # The hook runs inside the agent's process tree, so a session wake started carries WAKE_ENV.
-            "record_launch": os.environ.get(WAKE_ENV) != "1",
+            "record_launch": record_launch,
+            "launch_pid": _codex_launch_pid(args.agent_type) if record_launch else None,
             **_address(args),
         }
     if cmd == "heartbeat":

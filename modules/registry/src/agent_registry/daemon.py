@@ -123,6 +123,7 @@ def _prepare_command(op: str, params: Any):
             "pid": params.get("pid"),
             "peer_status": params.get("peer_status"),
             "record_launch": bool(params.get("record_launch")),
+            "launch_pid": params.get("launch_pid"),
         }
 
         def run() -> tuple[int, Any, str | None]:

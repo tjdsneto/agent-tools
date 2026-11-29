@@ -1,8 +1,9 @@
-"""Permission flags a Claude session was launched with, kept for a later resume.
+"""Permission flags a Claude or Codex session was launched with, kept for a later resume.
 
 A resumed run gets only the flags of the new command. Without this record a resume
-cannot keep the limits the session started with (for example a narrowed --allowedTools).
-The record lives in its own file because SessionEnd deletes the sidecar.
+cannot keep the limits the session started with (for example a narrowed --allowedTools,
+or a read-only Codex sandbox). The record lives in its own file because SessionEnd
+deletes the sidecar.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from agent_registry.models import now_iso
+from agent_registry.process_parent import ancestor_pids
 from agent_registry.session_state import data_dir
 
 # Flags that take no value.
@@ -86,17 +88,114 @@ def permission_args(argv: list[str]) -> list[str]:
     return out
 
 
-def path(session_id: str) -> Path:
-    return data_dir() / "launch" / "claude" / f"{session_id.strip().replace('/', '_')}.json"
+# `codex exec resume` takes neither --sandbox nor --ask-for-approval, so both are
+# replayed as the config keys they set.
+CODEX_BYPASS = "--dangerously-bypass-approvals-and-sandbox"
+CODEX_SWITCHES = {CODEX_BYPASS: CODEX_BYPASS, "--yolo": CODEX_BYPASS}
+CODEX_AS_CONFIG = {
+    "-s": "sandbox_mode", "--sandbox": "sandbox_mode",
+    "-a": "approval_policy", "--ask-for-approval": "approval_policy",
+}
+# -c overrides replayed as given, by their key's first segment.
+CODEX_CONFIG_KEYS = frozenset({
+    "sandbox_mode", "approval_policy", "sandbox_workspace_write", "sandbox_permissions",
+})
+# Every other Codex option that takes a value, so its value is not read as a subcommand.
+CODEX_VALUED = frozenset({
+    "-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env",
+    "-i", "--image", "-m", "--model", "--local-provider", "-p", "--profile", "-C", "--cd",
+    "--add-dir", "--thread-source", "--cyber-access-program", "--output-schema",
+    "-o", "--output-last-message", "--color",
+    *CODEX_AS_CONFIG,
+})
+# Subcommands that are not a session of their own. A hook under one of these (the
+# app server behind the desktop app and IDE extensions) has no launch flags to read.
+CODEX_NOT_A_SESSION = frozenset({
+    "agents", "login", "logout", "mcp", "mcp-server", "plugin", "app-server",
+    "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug",
+    "apply", "a", "queue", "archive", "delete", "migrate-rollouts", "migrate-nfs-db",
+    "unarchive", "cloud", "exec-server", "features", "help",
+})
 
 
-def record(session_id: str, pid: int, *, argv_of=None) -> list[str] | None:
-    """Save the permission flags of the session's process. None when its argv is unreadable."""
+def _codex_option(arg: str, argv: list[str], i: int) -> tuple[str, str | None, int]:
+    """(name, value, next index) of the option at argv[i]. value is None for a switch."""
+    if arg.startswith("--"):
+        name, eq, inline = arg.partition("=")
+        if eq:
+            return name, inline, i + 1
+    elif len(arg) > 2 and arg[:2] in CODEX_VALUED:
+        return arg[:2], arg[2:].removeprefix("="), i + 1
+    else:
+        name = arg
+    if name in CODEX_VALUED:
+        return name, (argv[i + 1] if i + 1 < len(argv) else None), i + 2
+    return name, None, i + 1
+
+
+def codex_args(argv: list[str]) -> list[str] | None:
+    """The permission settings in a Codex argv, as flags `codex exec resume` accepts.
+
+    None when the process is not a session launch (for example `codex app-server`).
+    """
+    overrides: list[str] = []
+    settings: dict[str, str] = {}
+    bypass = False
+    first_positional = True
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--":
+            break
+        if not arg.startswith("-") or arg == "-":
+            if first_positional and arg in CODEX_NOT_A_SESSION:
+                return None
+            first_positional = False
+            i += 1
+            continue
+        name, value, i = _codex_option(arg, argv, i)
+        if name in CODEX_SWITCHES:
+            bypass = True
+        elif name in CODEX_AS_CONFIG and value:
+            settings[CODEX_AS_CONFIG[name]] = value
+        elif name in ("-c", "--config") and value:
+            if value.partition("=")[0].strip().split(".")[0] in CODEX_CONFIG_KEYS:
+                overrides += ["-c", value]
+    out = list(overrides)
+    # After the -c overrides: a later -c wins, as --sandbox beats -c sandbox_mode.
+    for key, value in settings.items():
+        out += ["-c", f'{key}="{value}"']
+    if bypass:
+        out.append(CODEX_BYPASS)
+    return out
+
+
+def find_codex_pid(start: int, *, ancestors_of=None, argv_of=None) -> int | None:
+    """The nearest `codex` process above start. The hook runs under it."""
+    argv_of = argv_of or process_argv
+    for pid in (ancestors_of or ancestor_pids)(start):
+        argv = argv_of(pid)
+        if argv and Path(argv[0]).name == "codex":
+            return pid
+    return None
+
+
+def path(session_id: str, agent_type: str = "claude") -> Path:
+    return data_dir() / "launch" / agent_type / f"{session_id.strip().replace('/', '_')}.json"
+
+
+def record(session_id: str, pid: int, *, argv_of=None, agent_type: str = "claude") -> list[str] | None:
+    """Save the permission flags of the session's process.
+
+    None, and nothing saved, when its argv is unreadable or it is not a session launch.
+    """
     argv = (argv_of or process_argv)(pid)
     if not argv:
         return None
-    args = permission_args(argv[1:])
-    target = path(session_id)
+    args = codex_args(argv[1:]) if agent_type == "codex" else permission_args(argv[1:])
+    if args is None:
+        return None
+    target = path(session_id, agent_type)
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".tmp-", suffix=".json")
     try:
@@ -110,10 +209,10 @@ def record(session_id: str, pid: int, *, argv_of=None) -> list[str] | None:
     return args
 
 
-def load(session_id: str) -> list[str] | None:
+def load(session_id: str, agent_type: str = "claude") -> list[str] | None:
     """Saved flags ([] when it launched with none), or None when nothing was recorded."""
     try:
-        data = json.loads(path(session_id).read_text(encoding="utf-8"))
+        data = json.loads(path(session_id, agent_type).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     args = data.get("args")
