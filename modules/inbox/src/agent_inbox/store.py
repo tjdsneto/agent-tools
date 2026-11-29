@@ -281,13 +281,16 @@ def answer(
     comment: str | None = None,
     via: str = "cli",
 ) -> dict:
-    """First answer wins: the row lock makes a concurrent second answer see the first and conflict."""
+    """First answer wins: the row lock makes a concurrent second answer see the first and conflict.
+
+    An undelivered question is still answerable: the asker never got the first answer.
+    """
     _check_via(via)
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
-        if row["state"] != "open":
+        if row["state"] not in ("open", "undelivered"):
             raise ConflictError(_closed_message(row))
         # A chat answer is recorded by the asker itself: it is running and already
         # has the answer, so there is no reachability to check and nothing to deliver.
@@ -302,7 +305,9 @@ def answer(
         payload = {"value": clean, "comment": (comment or "").strip() or None, "via": via, "at": _now_iso()}
         state = "delivered" if via == "chat" else "answered"
         conn.execute(
-            "UPDATE entries SET state = %s, answer = %s, updated_at = now() WHERE id = %s",
+            "UPDATE entries SET state = %s, answer = %s, updated_at = now(),"
+            " delivery = CASE WHEN delivery IS NULL THEN NULL ELSE delivery || '{\"failures\": 0}' END"
+            " WHERE id = %s",
             (state, Jsonb(payload), entry_id),
         )
         _event(conn, entry_id, "answer", via, payload)

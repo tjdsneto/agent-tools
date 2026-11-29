@@ -61,30 +61,45 @@ def start_wake(entry_id: str, session_id: str, message: str) -> dict:
     can take many minutes. Serve must not block on it, and must not start it twice.
     """
     stem = _work_dir() / f"{entry_id}-{uuid.uuid4().hex[:8]}"
-    msg, out = stem.with_suffix(".msg"), stem.with_suffix(".out")
+    msg, out, err = (stem.with_suffix(s) for s in (".msg", ".out", ".err"))
     msg.write_text(message)
-    with out.open("w") as fh:
+    with out.open("w") as fh, err.open("w") as eh:
         proc = subprocess.Popen(
             ["agt", "registry", "wake", session_id, "--message", str(msg)],
-            stdout=fh, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+            stdout=fh, stderr=eh, stdin=subprocess.DEVNULL,
             start_new_session=True,
         )
     _children[proc.pid] = proc
-    return {"pid": proc.pid, "msg": str(msg), "out": str(out), "started_at": store._now_iso()}
+    return {"pid": proc.pid, "msg": str(msg), "out": str(out), "err": str(err), "started_at": store._now_iso()}
+
+
+def _read(path: str | None) -> str:
+    if not path:
+        return ""
+    try:
+        return Path(path).read_text()
+    except OSError:
+        return ""
 
 
 def wake_result(inflight: dict) -> dict:
-    """Read a finished wake's JSON result and remove its files."""
+    """Read a finished wake's JSON result and remove its files.
+
+    No JSON means the wake never reported; its stderr says why.
+    """
+    text, err = _read(inflight["out"]), _read(inflight.get("err"))
+    for key in ("msg", "out", "err"):
+        if inflight.get(key):
+            Path(inflight[key]).unlink(missing_ok=True)
     try:
-        text = Path(inflight["out"]).read_text()
-    except OSError:
-        text = ""
-    for key in ("msg", "out"):
-        Path(inflight[key]).unlink(missing_ok=True)
-    try:
-        return json.loads(text) if text.strip() else {"result": "undelivered", "mode": None}
+        if text.strip():
+            return json.loads(text)
     except json.JSONDecodeError:
-        return {"result": "undelivered", "mode": None}
+        pass
+    failed = {"result": "undelivered", "mode": None}
+    if err.strip():
+        failed["error"] = err.strip()[-500:]
+    return failed
 
 
 def _save(conn, entry_id: str, delivery: dict, *, state: str | None = None) -> None:
@@ -106,19 +121,27 @@ def _record(conn, entry_id: str, delivery: dict, inflight: dict, result: dict) -
     delivery["attempts"] = delivery["attempts"] + 1
     # Failures since the last success: an entry's answer and each follow-up get their own retries.
     delivery["failures"] = 0 if ok else delivery.get("failures", 0) + 1
-    delivery["results"] = [
-        *delivery["results"],
-        {"at": store._now_iso(), "result": result.get("result"), "mode": result.get("mode")},
-    ]
+    row = {"at": store._now_iso(), "result": result.get("result"), "mode": result.get("mode")}
+    if result.get("error"):
+        row["error"] = result["error"]
+    delivery["results"] = [*delivery["results"], row]
     if ok:
         if event["event"] == "followup":
             delivery["delivered_seq"] = event["seq"]
         delivery["headless"] = bool(inflight.get("headless"))
         _save(conn, entry_id, delivery, state="delivered" if event["event"] == "answer" else None)
         return "delivered"
-    state = "undelivered" if delivery["failures"] >= MAX_ATTEMPTS else None
-    _save(conn, entry_id, delivery, state=state)
-    return "undelivered" if state else "retry"
+    if delivery["failures"] < MAX_ATTEMPTS:
+        _save(conn, entry_id, delivery)
+        return "retry"
+    if event["event"] == "followup":
+        # Only this follow-up is given up; the entry stays as it was, and the next event starts fresh.
+        delivery["failed_seqs"] = [*delivery.get("failed_seqs", []), event["seq"]]
+        delivery["failures"] = 0
+        _save(conn, entry_id, delivery)
+        return "undelivered"
+    _save(conn, entry_id, delivery, state="undelivered")
+    return "undelivered"
 
 
 def dispatch_entry(conn: psycopg.Connection, entry_id: str) -> str | None:
@@ -166,7 +189,7 @@ def dispatch_entry(conn: psycopg.Connection, entry_id: str) -> str | None:
 def _pending(entry: dict, delivery: dict) -> dict | None:
     if entry["state"] == "answered" and entry.get("answer"):
         return {"event": "answer", **entry["answer"]}
-    after = delivery.get("delivered_seq") or 0
+    after = max([delivery.get("delivered_seq") or 0, *delivery.get("failed_seqs", [])])
     for item in entry.get("thread") or []:
         if item["type"] == "followup" and item["seq"] > after:
             return {"event": "followup", "seq": item["seq"], "text": item.get("text"), "via": item.get("via")}

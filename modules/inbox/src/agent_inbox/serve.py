@@ -89,6 +89,7 @@ def sweep(conn: psycopg.Connection) -> None:
                 SELECT 1 FROM events ev
                 WHERE ev.entry_id = entries.id AND ev.type = 'followup'
                   AND ev.seq > COALESCE((entries.delivery ->> 'delivered_seq')::bigint, 0)
+                  AND NOT COALESCE(entries.delivery -> 'failed_seqs', '[]'::jsonb) @> to_jsonb(ev.seq)
             )
         )
         ORDER BY updated_at
