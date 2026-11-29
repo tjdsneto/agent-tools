@@ -28,6 +28,26 @@ def test_an_unchanged_log_is_not_read_again(tmp_registry, monkeypatch):
     assert [e["event"] for e in after[1][2]] == ["intent", "topic"]
 
 
+def test_open_questions_reads_only_a_changed_log(tmp_registry, monkeypatch):
+    tid = topics.set_intent("claude", "a", "A")["topic"]["id"]
+    topics.adopt("claude", "b", tid)
+    topics.add_note("asked", tid, "ib-1", title="Q", agent_type="claude", session_id="a")
+    topics.add_note("asked", tid, "ib-2", title="Q", agent_type="claude", session_id="b")
+    reads = []
+    real = topics.read_events
+    monkeypatch.setattr(topics, "read_events", lambda t, s: reads.append(s) or real(t, s))
+    assert topics.open_questions(tid) == ["ib-1", "ib-2"]  # warms the cache
+    reads.clear()
+    assert topics.open_questions(tid) == ["ib-1", "ib-2"]
+    assert reads == []
+    topics.add_note("answered", tid, "ib-2", value="x", via="web", agent_type="claude", session_id="b")
+    reads.clear()  # add_note read the logs itself
+    assert topics.open_questions(tid) == ["ib-1"]
+    assert reads == ["b"]
+    (topics.topics_dir() / topics.CACHE_NAME).unlink()
+    assert topics.open_questions(tid) == ["ib-1"]  # a full read agrees
+
+
 def test_new_and_removed_logs_are_followed(tmp_registry):
     topics.set_intent("claude", "a", "A")
     topics.cached_logs()

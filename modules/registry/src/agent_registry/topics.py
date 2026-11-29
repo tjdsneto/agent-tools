@@ -552,10 +552,11 @@ def add_note(
 
 
 def open_questions(topic_id: str) -> list[str]:
-    """Entries asked under the topic, in any log, with no answered or closed note yet."""
+    """Entries asked under the topic, in any log, with no answered or closed note yet. The hook
+    line counts these on every prompt, so an unchanged log is served from cached_logs."""
     asked: list[str] = []
     settled: set[str] = set()
-    for _agent_type, _session_id, events in _all_logs():
+    for _agent_type, _session_id, events in cached_logs():
         for ev in events:
             if ev["topic"]["id"] != topic_id:
                 continue
