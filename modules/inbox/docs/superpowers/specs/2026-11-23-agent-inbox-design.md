@@ -120,7 +120,7 @@ Each question shows whether its session can hear a message now:
 |---|---|---|
 | 🟢 live | The session is running and can take a message. | allowed |
 | 🔵 resumable | The session has exited and can be resumed. | allowed |
-| 🟡 held | The session has no tokens: the Claude window is saturated (`claude-budget`). Codex and Cursor have no token reader (the registry's rate-limit detection reads Claude transcripts only), so they count as held only when their last wake came back held. Shows "answerable at ~HH:MM" when the reset time is known. | disabled |
+| 🟡 held | The session has no tokens: the Claude window is saturated (`claude-budget`). A Codex session is held while its newest turn ended with `usage_limit_exceeded` and the reset logged with it is still ahead (see "Codex limit scope" below). Cursor has no token reader, so it counts as held only when its last wake came back held. Shows "answerable at ~HH:MM" when the reset time is known. | disabled |
 | 🔴 unreachable | No transport, the session is gone, or delivery gave up. | disabled; dismiss only |
 
 When the window resets, entries that were 🟡 become answerable again, and and when any of them is urgent, one push says so ("Urgent and waiting: 3 from agent-tools").
@@ -144,6 +144,12 @@ Comment: keep the menu bar thin
 {"entry":"ib-7k3q","event":"answer","value":"b","comment":"…","via":"web","at":"…"}
 Full entry: agt inbox get ib-7k3q
 ```
+
+### Codex limit scope
+
+Two places know about Codex limits. `agt budget` (`modules/waker/budget-usage.py`) asks a fresh `codex app-server` for the account's windows: a 5-hour primary and a weekly secondary, each with a percent and a reset. Each Codex session file logs the same windows, as they stood, with every token count (`rate_limits`, `limit_id: codex`), and logs `codex_error_info: usage_limit_exceeded` on the turn that hit the limit, with the reset only as prose.
+
+The inbox holds on the session file only. The windows are account-wide, but the session file is the one record tied to the account that session ran on; the budget reader reads whichever login `codex` has now, which may be another account, and it starts a Codex process on each read. So the inbox attributes a limit to a session only when that session's own last turn failed on it, and takes the reset from the full window (100 percent) logged before the failure, the later one when both are full. A session that never hit the limit is not held even when the account is near it: the wake then fails and counts as an attempt, as before.
 
 ## Follow-up conversation
 

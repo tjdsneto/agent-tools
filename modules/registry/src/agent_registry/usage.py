@@ -319,6 +319,76 @@ def codex_tokens(
     return _cached("codex", session_id, lambda: _latest_codex(session_id, root))
 
 
+_CODEX_LIMIT_ERRORS = frozenset({"usage_limit_exceeded"})
+_CODEX_TURN_END = frozenset({"task_complete", "turn_complete"})
+
+
+def codex_rate_limit(
+    session_id: str, sessions_root: Path | None = None, now: Any = time.time
+) -> dict[str, Any] | None:
+    """``{"reason": "rate_limit", "reset": <epoch>}`` while a Codex session is out of usage.
+
+    Evidence is the session's own: its newest finished turn failed with
+    ``usage_limit_exceeded``. The reset is the latest ``resets_at`` among the
+    account windows at 100 percent in the token count logged before that
+    failure. The windows are account-wide, but only this session is known to
+    run on that account, so nothing here speaks for other sessions. Expired,
+    missing or malformed evidence returns None, so it never holds an answer.
+    """
+    root = Path(sessions_root) if sessions_root is not None else Path.home() / ".codex" / "sessions"
+    files = _codex_files(root, session_id)
+    if not files:
+        return None
+    reset = _codex_limit_reset(files[-1])
+    if reset is None or reset <= now():
+        return None
+    return {"reason": "rate_limit", "reset": reset}
+
+
+def _codex_limit_reset(path: Path) -> int | None:
+    limited = False
+    try:
+        for raw in _reversed_lines(path):
+            obj = _parse_json_object(raw)
+            payload = obj.get("payload") if obj else None
+            if not isinstance(payload, dict):
+                continue
+            kind = payload.get("type")
+            if kind == "task_started":
+                return None
+            if limited:
+                if kind == "token_count":
+                    reset = _full_window_reset(payload.get("rate_limits"))
+                    if reset is not None:
+                        return reset
+                continue
+            if kind in _CODEX_TURN_END:
+                error = payload.get("error")
+                if not isinstance(error, dict) or error.get("codex_error_info") not in _CODEX_LIMIT_ERRORS:
+                    return None
+                limited = True
+    except OSError:
+        return None
+    return None
+
+
+def _full_window_reset(limits: Any) -> int | None:
+    if not isinstance(limits, dict):
+        return None
+    resets = []
+    for name in ("primary", "secondary"):
+        window = limits.get(name)
+        if not isinstance(window, dict):
+            continue
+        used, reset = window.get("used_percent"), window.get("resets_at")
+        if isinstance(used, bool) or not isinstance(used, (int, float)) or used < 100:
+            continue
+        if isinstance(reset, bool) or not isinstance(reset, int) or reset <= 0:
+            continue
+        resets.append(reset)
+    return max(resets) if resets else None
+
+
 def tokens_for(session: dict[str, Any]) -> dict[str, Any] | None:
     agent_type = session.get("agent_type")
     session_id = session.get("session_id")

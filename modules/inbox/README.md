@@ -83,7 +83,7 @@ A browser on this machine can open the localhost URL directly. A request that ca
 
 ## Delivery
 
-`agt inbox serve` starts at login as `com.tjdsneto.agent-inbox`. While `waiter_pid` is a live process, that process's return is the delivery and the dispatcher does not wake the session. A dead waiter falls through to `agt registry wake`. Three failed wakes move the entry to `undelivered`. A held Claude session waits until `claude-budget` drops below 88 percent. An answer is refused while the session is held or unreachable.
+`agt inbox serve` starts at login as `com.tjdsneto.agent-inbox`. While `waiter_pid` is a live process, that process's return is the delivery and the dispatcher does not wake the session. A dead waiter falls through to `agt registry wake`. Three failed wakes move the entry to `undelivered`. A held Claude session waits until `claude-budget` drops below 88 percent. A Codex session is held when its newest turn ended with Codex's usage-limit error, until the reset of the full window logged in its own session file (`agt registry resolve` returns it as `limit`); a past, missing or unreadable reset does not hold it. The held answer costs no wake attempt and is sent on the first sweep after the reset. An answer is refused while the session is held or unreachable.
 
 Open questions show 🟢 live, 🔵 resumable, 🟡 held (with the reset time when known) or 🔴 unreachable, and the answer form is disabled for the last two. Serve re-checks each open question every 5 minutes, every minute while held, and writes only on a change. Urgent questions that leave held are announced in one push.
 
