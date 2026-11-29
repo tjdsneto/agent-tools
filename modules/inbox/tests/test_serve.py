@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+from psycopg.types.json import Jsonb
+
 from agent_inbox import serve, store
 from agent_inbox.validate import validate_request
 
@@ -61,6 +63,20 @@ def test_sweep_skips_entries_with_nothing_to_deliver(conn, monkeypatch):
     monkeypatch.setattr("agent_inbox.serve.dispatch_entry", lambda c, i: seen.append(i))
     serve.sweep(conn)
     assert sorted(seen) == sorted([answered["id"], followed["id"]])
+
+
+def test_sweep_skips_a_given_up_follow_up(conn, monkeypatch):
+    req = validate_request({"title": "t", "control": CHOICE}, "ask")
+    e = store.create_entry(conn, "ask", req, engine="claude", session_id="s-1")
+    seq = store.add_followup(conn, e["id"], "why?", via="web")["seq"]
+    conn.execute("UPDATE entries SET delivery = %s WHERE id = %s", (Jsonb({"failed_seqs": [seq]}), e["id"]))
+    seen = []
+    monkeypatch.setattr("agent_inbox.serve.dispatch_entry", lambda c, i: seen.append(i))
+    serve.sweep(conn)
+    assert seen == []
+    store.add_followup(conn, e["id"], "and now?", via="web")
+    serve.sweep(conn)
+    assert seen == [e["id"]]
 
 
 def test_a_follow_up_on_an_agent_post_is_swept(conn, monkeypatch):

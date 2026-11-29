@@ -525,6 +525,34 @@ def test_cli_resolve_and_wake(tmp_registry, tmp_path, capsys, monkeypatch, inpro
     assert main(["resolve", "missing"]) == EXIT_NOT_FOUND
 
 
+def test_dialer_submitted_output_is_landed(tmp_registry, tmp_path, monkeypatch):
+    """`claude -p` prints only the dialer's last line; on 2026-11-29 that was this, six times."""
+    monkeypatch.setenv("AGENT_REGISTRY_WAKE_SETTLE_SECONDS", "0")
+    lifecycle.ensure("claude", "uuid-1", "/proj", peer_name="exact-name", pid=3)
+
+    out = wake(
+        "uuid-1", "continue", alive_check=lambda pid: True, projects_dir=tmp_path,
+        runner=lambda argv, cwd: ("wake_result: submitted\n", 0),
+    )
+    assert out["mode"] == "nudge"
+    assert out["result"] == "landed"
+
+
+def test_cli_wake_outlasts_the_command_timeout(tmp_registry, tmp_path, capsys, monkeypatch, inproc_daemon):
+    """A dialer turn runs past the client's command timeout; the wake must wait for it."""
+    import time
+
+    monkeypatch.setattr("agent_registry.client._COMMAND_TIMEOUT", 0.2)
+    monkeypatch.setattr(
+        "agent_registry.transport.wake",
+        lambda sid, message: time.sleep(0.6) or {"session_id": sid, "mode": "nudge", "result": "landed"},
+    )
+    msg = tmp_path / "msg.txt"
+    msg.write_text("continue please")
+    assert main(["wake", "uuid-1", "--message", str(msg)]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["result"] == "landed"
+
+
 def test_resolve_an_exited_claude_session_from_its_transcript(tmp_registry, tmp_path):
     sessions = tmp_path / "sessions"
     sessions.mkdir()

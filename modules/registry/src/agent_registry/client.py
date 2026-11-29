@@ -32,6 +32,9 @@ _OURS = {"ok": True, "service": DAEMON_SERVICE}
 _POLL_SECONDS = 0.1
 _MIN_SOCKET_TIMEOUT = 0.1
 _STOP_WAIT_SECONDS = 2.0
+_COMMAND_TIMEOUT = 30.0
+# A wake runs a whole dialer turn (often past 30s) or a resumed session's turn (minutes).
+_OP_TIMEOUTS = {"wake": 3600.0}
 # Empty map: do not honor HTTP_PROXY, HTTPS_PROXY, or ALL_PROXY for loopback.
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -359,7 +362,7 @@ def _post_command(port: int, op: str, params: dict) -> dict[str, Any]:
         method="POST",
     )
     try:
-        with _OPENER.open(req, timeout=30) as resp:
+        with _OPENER.open(req, timeout=_OP_TIMEOUTS.get(op, _COMMAND_TIMEOUT)) as resp:
             body = json.loads(resp.read().decode("utf-8"))
     except (
         OSError,

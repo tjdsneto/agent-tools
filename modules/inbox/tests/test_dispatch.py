@@ -140,7 +140,7 @@ def test_start_wake_returns_before_a_slow_wake_finishes(tmp_path, monkeypatch):
         time.sleep(0.1)
     assert not dispatch.pid_alive(inflight["pid"])
     assert dispatch.wake_result(inflight) == {"result": "landed", "mode": "resume"}
-    assert not os.path.exists(inflight["msg"]) and not os.path.exists(inflight["out"])
+    assert not any(os.path.exists(inflight[key]) for key in ("msg", "out", "err"))
 
 
 def test_retries_count_from_the_last_success(conn, monkeypatch):
@@ -161,6 +161,50 @@ def test_retries_count_from_the_last_success(conn, monkeypatch):
     outcome["result"] = "undelivered"
     assert _deliver(conn, e["id"]) == "retry"
     assert store.get_entry(conn, e["id"])["state"] == "open"
+
+
+def test_a_failed_follow_up_leaves_the_ask_answerable(conn, monkeypatch, capsys):
+    from agent_inbox.cli import main
+
+    e = _ask(conn)
+    monkeypatch.setattr("agent_inbox.dispatch.reach_for", lambda entry: _Reach("live"))
+    monkeypatch.setattr("agent_inbox.dispatch.pid_alive", lambda pid: False)
+    started = _fake_wake(monkeypatch, {"result": "undelivered", "mode": "nudge"})
+    seq = store.add_followup(conn, e["id"], "why b?", via="web")["seq"]
+    outcomes = [_deliver(conn, e["id"]) for _ in range(3)]
+    assert outcomes == ["retry", "retry", "undelivered"]
+    got = store.get_entry(conn, e["id"])
+    assert got["state"] == "open"
+    assert got["delivery"]["failed_seqs"] == [seq] and got["delivery"]["failures"] == 0
+    assert dispatch_entry(conn, e["id"]) is None
+    assert len(started) == 3
+    assert main(["answer", e["id"], "--value", "b", "--via", "chat"]) == 0
+    assert store.get_entry(conn, e["id"])["state"] == "delivered"
+
+
+def test_an_undelivered_answer_takes_a_later_answer(conn, monkeypatch):
+    e = _ask(conn)
+    store.answer(conn, e["id"], "a", via="web")
+    monkeypatch.setattr("agent_inbox.dispatch.reach_for", lambda entry: _Reach("live"))
+    monkeypatch.setattr("agent_inbox.dispatch.pid_alive", lambda pid: False)
+    _fake_wake(monkeypatch, {"result": "undelivered", "mode": "nudge"})
+    for _ in range(3):
+        _deliver(conn, e["id"])
+    assert store.get_entry(conn, e["id"])["state"] == "undelivered"
+    store.answer(conn, e["id"], "b", via="cli")
+    got = store.get_entry(conn, e["id"])
+    assert got["state"] == "answered" and got["answer"]["value"] == "b"
+    assert got["delivery"]["failures"] == 0
+    assert _deliver(conn, e["id"]) == "retry"
+
+
+def test_a_wake_with_no_result_keeps_its_stderr(tmp_path):
+    out, err = tmp_path / "w.out", tmp_path / "w.err"
+    out.write_text("")
+    err.write_text("agent-registry: timed out\n")
+    got = dispatch.wake_result({"msg": str(tmp_path / "w.msg"), "out": str(out), "err": str(err)})
+    assert got == {"result": "undelivered", "mode": None, "error": "agent-registry: timed out"}
+    assert not out.exists() and not err.exists()
 
 
 def test_a_follow_up_on_an_agent_post_is_delivered(conn, monkeypatch):

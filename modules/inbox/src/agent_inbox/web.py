@@ -1043,13 +1043,14 @@ def _thread(entry: dict) -> str:
     if not events:
         return ""
     delivered = (entry.get("delivery") or {}).get("delivered_seq") or 0
+    failed = set((entry.get("delivery") or {}).get("failed_seqs") or [])
 
     def bubble(event: dict) -> str:
         when = f'<time>{_esc(_clock(event.get("at")))}</time>'
         if event.get("type") != "followup":
             page = "<small>New version of the picture above.</small>" if event.get("html") is not None else ""
             return f'<div class="msg agent">{_esc(event.get("text") or "")}{page}<span class="when">{when}</span></div>'
-        state = "delivered" if event["seq"] <= delivered else "sent"
+        state = "delivered" if event["seq"] <= delivered and event["seq"] not in failed else "sent"
         return (
             f'<div class="msg me" data-ticks="{_esc(entry["id"])}:f{event["seq"]}" data-state="{state}">'
             f'{_esc(event.get("text") or "")}<span class="when">{when}{_ticks(state)}</span></div>'

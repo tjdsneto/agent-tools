@@ -3,6 +3,7 @@ import threading
 from http.client import HTTPConnection
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from agent_inbox import store
 from agent_inbox.validate import validate_request
@@ -258,6 +259,16 @@ def test_follow_up_bubbles_tick_by_delivered_seq(conn, http):
     conn.execute("UPDATE entries SET delivery = delivery || jsonb_build_object('delivered_seq', %s::int) WHERE id = %s", (seq, e["id"]))
     _, body = _get(http, f"/e/{e['id']}")
     assert body.count('class="msg me"') == 2
+    assert body.count('aria-label="Delivered"') == 1 and body.count('aria-label="Sent"') == 1
+
+
+def test_a_given_up_follow_up_never_shows_delivered(conn, http):
+    e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    first = store.add_followup(conn, e["id"], "one", via="web")["seq"]
+    second = store.add_followup(conn, e["id"], "two", via="web")["seq"]
+    delivery = {"delivered_seq": second, "failed_seqs": [first]}
+    conn.execute("UPDATE entries SET delivery = %s WHERE id = %s", (Jsonb(delivery), e["id"]))
+    _, body = _get(http, f"/e/{e['id']}")
     assert body.count('aria-label="Delivered"') == 1 and body.count('aria-label="Sent"') == 1
 
 
