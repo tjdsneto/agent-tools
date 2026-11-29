@@ -18,7 +18,26 @@ class Reach:
     headless: bool = False
 
 
-def classify(view: dict | None, *, budget: tuple[int | None, str | None] | None, last: str | None) -> Reach:
+def _local_minute(epoch: int) -> str:
+    return datetime.fromtimestamp(epoch).strftime("%Y-%m-%dT%H:%M:00")
+
+
+def _limit_reset(view: dict, now: float) -> int | None:
+    """Epoch of the registry's rate-limit reset for this session, while still ahead."""
+    limit = view.get("limit")
+    reset = limit.get("reset") if isinstance(limit, dict) else None
+    if isinstance(reset, bool) or not isinstance(reset, int) or reset <= now:
+        return None
+    return reset
+
+
+def classify(
+    view: dict | None,
+    *,
+    budget: tuple[int | None, str | None] | None,
+    last: str | None,
+    now: Callable[[], float] = time.time,
+) -> Reach:
     if not view or not view.get("agent_type"):
         return Reach("unreachable")
     agent = view["agent_type"]
@@ -26,6 +45,9 @@ def classify(view: dict | None, *, budget: tuple[int | None, str | None] | None,
         return Reach("unreachable", agent)
     if agent == "claude" and budget and budget[0] is not None and budget[0] >= HELD_PCT:
         return Reach("held", agent, reachable_at=budget[1])
+    reset = _limit_reset(view, now()) if agent == "codex" else None
+    if reset is not None:
+        return Reach("held", agent, reachable_at=_local_minute(reset))
     if agent != "claude" and last == "held":
         return Reach("held", agent)
     if agent == "cursor":
@@ -58,7 +80,7 @@ def parse_snapshot(text: str) -> tuple[int | None, str | None]:
     raw_pct = values.get("session_pct", "").strip()
     raw_reset = values.get("session_reset", "").strip()
     pct = int(raw_pct) if raw_pct.isdigit() else None
-    when = datetime.fromtimestamp(int(raw_reset)).strftime("%Y-%m-%dT%H:%M:00") if raw_reset.isdigit() else None
+    when = _local_minute(int(raw_reset)) if raw_reset.isdigit() else None
     return pct, when
 
 

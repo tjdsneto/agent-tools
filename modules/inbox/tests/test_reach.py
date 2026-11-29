@@ -61,3 +61,23 @@ def test_budget_is_read_once_per_ttl(monkeypatch):
     clock[0] += reach.BUDGET_TTL + 1
     reach.claude_budget(now=lambda: clock[0])
     assert len(calls) == 2
+
+
+def test_codex_limit_holds_until_its_reset():
+    from datetime import datetime
+    reset = int(datetime(2026, 11, 28, 10, 57).timestamp())
+    view = {"alive": False, "agent_type": "codex", "limit": {"reason": "rate_limit", "reset": reset}}
+    got = classify(view, budget=None, last=None, now=lambda: reset - 60)
+    assert got.status == "held" and got.reachable_at == "2026-11-28T10:57:00"
+    assert classify(view, budget=None, last=None, now=lambda: reset).status == "resumable"
+
+
+def test_missing_or_malformed_codex_limit_does_not_hold():
+    for limit in (None, {}, {"reset": None}, {"reset": "1795874271"}, {"reset": True}, "rate_limit"):
+        view = {"alive": False, "agent_type": "codex", "limit": limit}
+        assert classify(view, budget=None, last=None, now=lambda: 0).status == "resumable", limit
+
+
+def test_a_limit_on_another_engine_is_not_read_as_codex():
+    view = {"alive": False, "agent_type": "cursor", "limit": {"reset": 4102444800}}
+    assert classify(view, budget=None, last=None, now=lambda: 0).status == "resumable"

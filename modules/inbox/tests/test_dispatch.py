@@ -100,6 +100,39 @@ def test_held_does_not_burn_an_attempt(conn, monkeypatch):
     assert got["delivery"]["reachability"] == "held"
 
 
+def test_a_codex_limit_holds_without_a_wake_then_retries_at_reset(conn, monkeypatch):
+    from agent_inbox.reach import classify
+
+    e = store.create_entry(
+        conn, "ask", validate_request({"title": "Which split?", "control": CHOICE}, "ask"),
+        engine="codex", session_id="thread-1",
+    )
+    store.answer(conn, e["id"], "a", via="cli")
+    reset = 1795874271
+    clock = [reset - 3600]
+    view = {"alive": False, "agent_type": "codex", "limit": {"reason": "rate_limit", "reset": reset}}
+    monkeypatch.setattr(
+        "agent_inbox.dispatch.reach_for",
+        lambda entry: classify(view, budget=None, last=None, now=lambda: clock[0]),
+    )
+    monkeypatch.setattr("agent_inbox.dispatch.pid_alive", lambda pid: False)
+    started = _fake_wake(monkeypatch, {"result": "landed", "mode": "resume"})
+    for _ in range(5):
+        assert dispatch_entry(conn, e["id"]) == "held"
+        clock[0] += 600
+    got = store.get_entry(conn, e["id"])
+    assert started == []
+    assert got["state"] == "answered"
+    assert got["delivery"]["attempts"] == 0 and got["delivery"]["results"] == []
+    assert got["delivery"]["reachability"] == "held" and got["delivery"]["reachable_at"]
+    clock[0] = reset
+    assert _deliver(conn, e["id"]) == "delivered"
+    got = store.get_entry(conn, e["id"])
+    assert len(started) == 1
+    assert got["state"] == "delivered" and got["delivery"]["attempts"] == 1
+    assert got["delivery"]["reachability"] == "resumable"
+
+
 def test_a_running_wake_is_never_started_twice(conn, monkeypatch):
     e = _ask(conn)
     store.answer(conn, e["id"], "a", via="cli")
