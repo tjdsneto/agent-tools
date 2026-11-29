@@ -4,7 +4,7 @@ import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from agent_inbox import db, store
+from agent_inbox import artifacts, db, store
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT
 from agent_inbox.errors import NotFoundError
 
@@ -47,7 +47,12 @@ class FrameHandler(BaseHTTPRequestHandler):
         return
 
     def do_GET(self) -> None:
-        match = re.fullmatch(r"/h/([^/]+)", self.path.split("?", 1)[0])
+        path = self.path.split("?", 1)[0]
+        file = re.fullmatch(r"/h/([^/]+)/a/([^/]+)", path)
+        if file:
+            self._artifact(file.group(1), file.group(2))
+            return
+        match = re.fullmatch(r"/h/([^/]+)", path)
         if not match:
             self._bytes(404, b"not found")
             return
@@ -57,7 +62,8 @@ class FrameHandler(BaseHTTPRequestHandler):
         except NotFoundError:
             self._bytes(404, b"not found")
             return
-        payload = _document(store.current_html(entry) or "", bridged(entry))
+        page = artifacts.render(store.current_html(entry) or "", entry["id"], entry.get("artifacts") or [])
+        payload = _document(page, bridged(entry))
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
@@ -69,12 +75,66 @@ class FrameHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def _artifact(self, entry_id: str, name: str) -> None:
+        """A stored file, by entry and name only: no path on disk is ever read here."""
+        with db.connect() as conn:
+            found = artifacts.meta(conn, entry_id, name)
+            if found is None:
+                self._bytes(404, b"not found")
+                return
+            size, etag = found["size"], f'"{found["sha256"]}"'
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.end_headers()
+                return
+            span = _range(self.headers.get("Range"), size)
+            if span == "bad":
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end = span or (0, size - 1)
+            payload = artifacts.read_range(conn, entry_id, name, start, end - start + 1) if size else b""
+        self.send_response(206 if span else 200)
+        self.send_header("Content-Type", found["mime"])
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Accept-Ranges", "bytes")
+        if span:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "private, no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+        self.end_headers()
+        self.wfile.write(payload)
+
     def _bytes(self, status: int, payload: bytes) -> None:
         self.send_response(status)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
+
+
+def _range(header: str | None, size: int) -> tuple[int, int] | str | None:
+    """One byte range from a Range header: None for the whole file, "bad" when it cannot be served."""
+    if not header:
+        return None
+    m = re.fullmatch(r"\s*bytes=(\d*)-(\d*)\s*", header)
+    if not m or (not m.group(1) and not m.group(2)):
+        return None
+    if not m.group(1):
+        suffix = int(m.group(2))
+        if suffix == 0 or size == 0:
+            return "bad"
+        return max(size - suffix, 0), size - 1
+    start = int(m.group(1))
+    end = int(m.group(2)) if m.group(2) else size - 1
+    if start >= size or end < start:
+        return "bad"
+    return start, min(end, size - 1)
 
 
 def make_server(host: str = "127.0.0.1", port: int | None = None) -> ThreadingHTTPServer:

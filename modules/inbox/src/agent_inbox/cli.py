@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agent_inbox import db, poll, store, waiting
+from agent_inbox import artifacts, db, poll, store, waiting
 from agent_inbox.constants import (
     ENGINES,
     EXIT_CONFLICT,
@@ -35,6 +35,18 @@ class _Parser(argparse.ArgumentParser):
 def _add_request_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--file", help="request JSON path (default: stdin)")
     p.add_argument("--html-file", help="HTML part, overrides `html` in the request")
+    _add_artifact_args(p)
+
+
+def _add_artifact_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--attach", action="append", metavar="[NAME=]PATH",
+        help="store an image, video or audio file with the entry; the page shows it as artifact:NAME (repeat)",
+    )
+    p.add_argument(
+        "--embed", action="append", metavar="NAME=URL",
+        help="a YouTube or Vimeo video, shown as a player at artifact:NAME (repeat)",
+    )
 
 
 def _add_asker_args(p: argparse.ArgumentParser) -> None:
@@ -105,6 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
     rep.add_argument("id")
     rep.add_argument("--text", required=True)
     rep.add_argument("--html-file")
+    _add_artifact_args(rep)
 
     upd = sub.add_parser("update")
     upd.add_argument("id")
@@ -125,12 +138,20 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _read_request(args: argparse.Namespace) -> Any:
-    raw = Path(args.file).read_text() if args.file else sys.stdin.read()
+def _read_request(args: argparse.Namespace, stdin: bool = True) -> Any:
+    if args.file:
+        raw = Path(args.file).read_text()
+    else:
+        raw = sys.stdin.read() if stdin or not sys.stdin.isatty() else ""
     data = json.loads(raw) if raw.strip() else {}
     if args.html_file and isinstance(data, dict):
         data["html"] = Path(args.html_file).read_text()
     return data
+
+
+def _files(args: argparse.Namespace) -> list[dict]:
+    """Only files named on the command line are read: the request JSON cannot point at a path."""
+    return artifacts.to_items(args.attach, args.embed)
 
 
 def _asker(args: argparse.Namespace) -> dict:
@@ -171,7 +192,8 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         if cmd == "ask":
             req = validate_request(_read_request(args), "ask")
             entry = store.create_entry(
-                conn, "ask", req, mode="wait" if args.wait else "resume", script=args.script, **_asker(args),
+                conn, "ask", req, mode="wait" if args.wait else "resume", script=args.script,
+                files=_files(args), **_asker(args),
             )
             url = entry_url(entry["id"])
             if not args.wait:
@@ -180,7 +202,7 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             print(json.dumps({"entry": entry["id"], "url": url}), file=sys.stderr, flush=True)
         elif cmd == "post":
             req = validate_request(_read_request(args), "post")
-            entry = store.create_entry(conn, "post", req, script=args.script, **_asker(args))
+            entry = store.create_entry(conn, "post", req, script=args.script, files=_files(args), **_asker(args))
             return {"entry": entry["id"], "state": entry["state"], "url": entry_url(entry["id"])}, EXIT_OK
         elif cmd == "get":
             return store.get_entry(conn, args.id), EXIT_OK
@@ -197,9 +219,11 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             return store.add_followup(conn, args.id, args.text, via=args.via), EXIT_OK
         elif cmd == "reply":
             html = Path(args.html_file).read_text() if args.html_file else None
-            return store.add_reply(conn, args.id, args.text, html=html), EXIT_OK
+            return store.add_reply(conn, args.id, args.text, html=html, files=_files(args)), EXIT_OK
         elif cmd == "update":
-            return store.update_entry(conn, args.id, validate_update(_read_request(args))), EXIT_OK
+            files = _files(args)
+            fields = validate_update(_read_request(args, stdin=not files), allow_empty=bool(files))
+            return store.update_entry(conn, args.id, fields, files=files), EXIT_OK
         elif cmd == "revise":
             raw = args.control if args.control is not None else Path(args.control_file).read_text()
             return store.revise(conn, args.id, json.loads(raw)), EXIT_OK

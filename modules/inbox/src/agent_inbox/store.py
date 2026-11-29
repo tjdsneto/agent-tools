@@ -8,7 +8,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from agent_inbox import topics
+from agent_inbox import artifacts, topics
 from agent_inbox.constants import ASK_LIVE_STATES, CLOSED_STATES, HTML_MAX_BYTES, VIAS
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.ids import new_id
@@ -68,7 +68,7 @@ def _shape_event(ev: dict) -> dict:
     return out
 
 
-def _shape(row: dict, events: list[dict] | None = None) -> dict:
+def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None = None) -> dict:
     entry = {
         "id": row["id"],
         "kind": row["kind"],
@@ -95,12 +95,16 @@ def _shape(row: dict, events: list[dict] | None = None) -> dict:
         entry["thread"] = [_shape_event(e) for e in events if e["type"] in ("followup", "reply")]
         entry["revisions"] = [_shape_event(e) for e in events if e["type"] == "revise"]
         entry["html_version"] = max((e["seq"] for e in events if _sets_html(e)), default=0)
+    if files is not None:
+        entry["artifacts"] = files
     return entry
 
 
 def _sets_html(event: dict) -> bool:
-    """A reply that carries a new page, or an update that replaced the entry's own."""
+    """A reply that carries a new page, an update that replaced the entry's own, or new artifacts."""
     body = event["body"] or {}
+    if body.get("artifacts"):
+        return True
     if event["type"] == "reply":
         return body.get("html") is not None
     return event["type"] == "update" and "html" in (body.get("fields") or [])
@@ -126,8 +130,10 @@ def create_entry(
     cwd: str | None = None,
     script: str | None = None,
     mode: str | None = None,
+    files: list[dict] | None = None,
 ) -> dict:
-    """Insert a validated request (see validate.validate_request) and return the full entry."""
+    """Insert a validated request (see validate.validate_request) and return the full entry.
+    files are artifacts already read (artifacts.to_items), stored with the entry or not at all."""
     if kind == "ask":
         # A script asker has no session: it is never woken and reads its answer with `get`.
         if not script and (not engine or not session_id):
@@ -151,18 +157,10 @@ def create_entry(
     }
     for _ in range(ID_ATTEMPTS):
         params["id"] = new_id()
-        row = conn.execute(
-            """
-            INSERT INTO entries (id, kind, engine, model, session_id, cwd, project, script, priority, mode,
-                                 title, summary, detail, html, control, source, expires_at, state, topic_path)
-            VALUES (%(id)s, %(kind)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
-                    %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
-                    %(source)s, %(expires_at)s, %(state)s, %(topic_path)s)
-            ON CONFLICT (id) DO NOTHING
-            RETURNING id
-            """,
-            params,
-        ).fetchone()
+        with conn.transaction():
+            row = _insert_entry(conn, params)
+            if row:
+                artifacts.save(conn, row["id"], files or [])
         if row:
             entry = get_entry(conn, row["id"])
             # The connection autocommits, so the insert is committed before the note names it.
@@ -174,10 +172,25 @@ def create_entry(
     raise StoreError("could not allocate an entry id")
 
 
+def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
+    return conn.execute(
+        """
+        INSERT INTO entries (id, kind, engine, model, session_id, cwd, project, script, priority, mode,
+                             title, summary, detail, html, control, source, expires_at, state, topic_path)
+        VALUES (%(id)s, %(kind)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
+                %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
+                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s)
+        ON CONFLICT (id) DO NOTHING
+        RETURNING id
+        """,
+        params,
+    ).fetchone()
+
+
 def get_entry(conn: psycopg.Connection, entry_id: str) -> dict:
     row = _row(conn, entry_id)
     events = conn.execute("SELECT * FROM events WHERE entry_id = %s ORDER BY seq", (entry_id,)).fetchall()
-    return _shape(row, events)
+    return _shape(row, events, artifacts.listing(conn, entry_id))
 
 
 def list_entries(
@@ -334,7 +347,9 @@ def add_followup(conn: psycopg.Connection, entry_id: str, text: str, *, via: str
     return {"entry": entry_id, "event": "followup", "seq": seq}
 
 
-def add_reply(conn: psycopg.Connection, entry_id: str, text: str, *, html: str | None = None) -> dict:
+def add_reply(
+    conn: psycopg.Connection, entry_id: str, text: str, *, html: str | None = None, files: list[dict] | None = None,
+) -> dict:
     if not text.strip():
         raise ValidationError("reply text is empty")
     if html is not None and len(html.encode()) > HTML_MAX_BYTES:
@@ -346,26 +361,32 @@ def add_reply(conn: psycopg.Connection, entry_id: str, text: str, *, html: str |
         body: dict[str, Any] = {"text": text}
         if html is not None:
             body["html"] = html
+        if files:
+            body["artifacts"] = artifacts.save(conn, entry_id, files)
         seq = _event(conn, entry_id, "reply", "agent", body)
     return {"entry": entry_id, "event": "reply", "seq": seq}
 
 
-def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any) -> dict:
-    """Replace the text of an open question. Omitted fields stay as they are."""
-    fields = validate_update(raw)
+def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: list[dict] | None = None) -> dict:
+    """Replace the text of an open question, or add artifacts to it. Omitted fields stay as they are."""
+    fields = validate_update(raw, allow_empty=bool(files))
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
         if row["state"] != "open":
             raise ConflictError(_closed_message(row))
-        assignments = ", ".join(f"{key} = %s" for key in fields)
-        conn.execute(
-            f"UPDATE entries SET {assignments}, updated_at = now() WHERE id = %s",
-            (*fields.values(), entry_id),
-        )
-        seq = _event(conn, entry_id, "update", "agent", {"fields": sorted(fields)})
-    return {"entry": entry_id, "event": "update", "seq": seq, "fields": sorted(fields)}
+        if fields:
+            assignments = ", ".join(f"{key} = %s" for key in fields)
+            conn.execute(
+                f"UPDATE entries SET {assignments}, updated_at = now() WHERE id = %s",
+                (*fields.values(), entry_id),
+            )
+        body: dict[str, Any] = {"fields": sorted(fields)}
+        if files:
+            body["artifacts"] = artifacts.save(conn, entry_id, files)
+        seq = _event(conn, entry_id, "update", "agent", body)
+    return {"entry": entry_id, "event": "update", "seq": seq, **body}
 
 
 def revise(conn: psycopg.Connection, entry_id: str, control: Any) -> dict:

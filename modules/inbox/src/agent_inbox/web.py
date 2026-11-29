@@ -1120,7 +1120,7 @@ def _entry_page(
     )
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md(entry["summary"])}</div>')
-    if store.current_html(entry):
+    if store.current_html(entry) or entry.get("artifacts"):
         # The version in the address makes a newer page a new src, which a touched page swaps in place.
         src = f"{(frame_origin or _frame_origin()).rstrip('/')}/h/{eid}?v={entry.get('html_version') or 0}"
         choices, note = "", "Reference only. Answer below."
