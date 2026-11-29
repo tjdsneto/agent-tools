@@ -27,7 +27,7 @@ def expire_due(conn: psycopg.Connection) -> int:
             (row["id"], Jsonb({"from": "open", "to": "expired"})),
         )
     for row in rows:
-        store.note_closed(row, "expired")
+        store.note_closed(row, "expired", later=True)
     return len(rows)
 
 

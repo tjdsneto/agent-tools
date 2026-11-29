@@ -5,7 +5,7 @@ import os
 import psycopg
 import pytest
 
-from agent_inbox import db
+from agent_inbox import db, topics
 from agent_inbox.reach import Reach
 
 
@@ -47,7 +47,8 @@ def fake_registry(monkeypatch):
     """Tests never shell out to the agent registry."""
     fake = FakeRegistry()
     monkeypatch.setattr("agent_inbox.topics.registry", fake)
-    return fake
+    yield fake
+    topics.drain()  # before monkeypatch restores the real registry for a queued note
 
 TEST_DSN = os.environ.get("AGENT_INBOX_TEST_DSN", "host=localhost port=5433 dbname=agent_inbox_test")
 

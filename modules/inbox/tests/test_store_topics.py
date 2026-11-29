@@ -1,3 +1,6 @@
+import threading
+import time
+
 import psycopg
 import pytest
 
@@ -102,8 +105,38 @@ def test_expiry_notes_closed(conn, fake_registry):
     fake_registry.replies["topic-path"] = PATH
     q = ask(conn, expires_at="2020-01-01T00:00:00+00:00")
     assert serve.expire_due(conn) == 1
+    topics.drain()
     assert fake_registry.notes()[-1] == [
         "closed", "--topic=tp-plan", f"--entry={q['id']}", "--state=expired", "--type=claude", "--session-id=s-1",
+    ]
+
+
+def blocking_notes(fake_registry):
+    """Every topic-note hangs until the returned gate opens, like a registry stuck at its timeout."""
+    gate = threading.Event()
+    fake_registry.replies["topic-note"] = lambda *args: gate.wait(10)
+    return gate
+
+
+def test_an_expiry_pass_does_not_wait_on_the_registry_per_entry(conn, fake_registry):
+    fake_registry.replies["topic-path"] = PATH
+    ids = [ask(conn, expires_at="2020-01-01T00:00:00+00:00")["id"] for _ in range(3)]
+    gate = blocking_notes(fake_registry)
+    started = time.monotonic()
+    assert serve.expire_due(conn) == 3
+    assert time.monotonic() - started < 2 and not gate.is_set()
+    gate.set()
+    topics.drain()
+    assert sorted(n[2] for n in fake_registry.notes() if n[0] == "closed") == sorted(f"--entry={i}" for i in ids)
+    assert all("--state=expired" in n for n in fake_registry.notes() if n[0] == "closed")
+
+
+def test_a_single_withdraw_notes_once_before_it_returns(conn, fake_registry):
+    fake_registry.replies["topic-path"] = PATH
+    q = ask(conn)
+    store.withdraw(conn, q["id"])
+    assert [n for n in fake_registry.notes() if n[0] == "closed"] == [
+        ["closed", "--topic=tp-plan", f"--entry={q['id']}", "--state=withdrawn", "--type=claude", "--session-id=s-1"],
     ]
 
 

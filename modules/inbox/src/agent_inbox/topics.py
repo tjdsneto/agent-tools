@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 from typing import Any
 
 from agent_inbox import topic_graph
@@ -100,6 +102,40 @@ def note(
     if engine and session_id:
         args += [f"--type={engine}", f"--session-id={session_id}"]
     registry(*args)
+
+
+_later: queue.Queue = queue.Queue()
+_later_lock = threading.Lock()
+_later_thread: threading.Thread | None = None
+
+
+def _write_later() -> None:
+    while True:
+        kind, entry_id, path, engine, session_id, fields = _later.get()
+        try:
+            note(kind, entry_id, path, engine=engine, session_id=session_id, **fields)
+        finally:
+            _later.task_done()
+
+
+def note_later(
+    kind: str, entry_id: str, path: Any, *, engine: str | None = None, session_id: str | None = None,
+    **fields: Any,
+) -> None:
+    """note(), written by one background thread in the order queued, so a batch or a sweep
+    never waits on the registry once per entry. Only for a long-lived process: a CLI that
+    exits right after would drop the queue."""
+    global _later_thread
+    _later.put((kind, entry_id, path, engine, session_id, fields))
+    with _later_lock:
+        if _later_thread is None or not _later_thread.is_alive():
+            _later_thread = threading.Thread(target=_write_later, name="registry-notes", daemon=True)
+            _later_thread.start()
+
+
+def drain() -> None:
+    """Wait until every queued note is written."""
+    _later.join()
 
 
 def graph() -> list[dict] | None:

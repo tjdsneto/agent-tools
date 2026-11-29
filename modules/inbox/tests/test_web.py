@@ -1,11 +1,12 @@
 import os
 import threading
+import time
 from http.client import HTTPConnection
 
 import pytest
 from psycopg.types.json import Jsonb
 
-from agent_inbox import store
+from agent_inbox import store, topics
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
 
@@ -498,6 +499,21 @@ def test_a_refused_batch_still_offers_the_intent_filter(conn, http, fake_registr
     status, _, body = _post(http, "/batch", "action=withdraw")
     assert status == 409 and "nothing selected" in body
     assert '<select name="intent">' in body and "Topic awareness</option>" in body
+
+
+def test_a_batch_withdraw_does_not_wait_on_the_registry_per_entry(conn, http, fake_registry):
+    ids = [_with_path(conn, fake_registry, [ROOT, PLAN], title=f"Q{n}")["id"] for n in range(3)]
+    gate = threading.Event()
+    fake_registry.replies["topic-note"] = lambda *args: gate.wait(10)
+    started = time.monotonic()
+    status, _, _ = _post(http, "/batch", "action=withdraw&" + "&".join(f"id={i}" for i in ids))
+    assert status == 303
+    assert time.monotonic() - started < 2 and not gate.is_set()
+    assert all(store.get_entry(conn, i)["state"] == "withdrawn" for i in ids)
+    gate.set()
+    topics.drain()
+    closed = [n for n in fake_registry.notes() if n[0] == "closed"]
+    assert sorted(n[2] for n in closed) == sorted(f"--entry={i}" for i in ids)
 
 
 def test_a_row_reads_its_title_before_its_topic_path(conn, http, fake_registry):
