@@ -10,7 +10,7 @@ from agent_inbox.cli import main
 from agent_inbox.constants import EXIT_OK, EXIT_USAGE
 from agent_inbox.errors import ValidationError
 from agent_inbox.frame import make_server
-from agent_inbox.validate import validate_request
+from agent_inbox.validate import validate_request, validate_update
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 
@@ -232,6 +232,38 @@ def test_update_with_artifacts_only_is_a_new_page(conn, tmp_path):
     entry = store.get_entry(conn, e["id"])
     assert entry["html_version"] == result["seq"]
     assert f'<img src="/h/{e["id"]}/a/shot.png' in fetch(f"/h/{e['id']}")[2].decode()
+
+
+def test_artifact_only_reply_keeps_the_reply_page(conn, tmp_path):
+    e = post(conn, "ORIGINAL", None)
+    store.add_reply(conn, e["id"], "v2", html="REPLY PAGE {{artifact:shot.png}}")
+    more = store.add_reply(conn, e["id"], "more", files=artifacts.to_items([str(media(tmp_path, "shot.png", PNG))], None))
+    entry = store.get_entry(conn, e["id"])
+    assert entry["html_version"] == more["seq"]
+    assert store.current_html(entry).startswith("REPLY PAGE")
+    assert f'REPLY PAGE <img src="/h/{e["id"]}/a/shot.png' in fetch(f"/h/{e['id']}")[2].decode()
+
+
+def test_artifact_only_update_keeps_the_reply_page(conn, tmp_path):
+    e = store.create_entry(
+        conn, "ask", validate_request({"title": "t", "html": "ORIGINAL", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    store.add_reply(conn, e["id"], "v2", html="REPLY PAGE")
+    result = store.update_entry(conn, e["id"], {}, files=artifacts.to_items([str(media(tmp_path, "shot.png", PNG))], None))
+    entry = store.get_entry(conn, e["id"])
+    assert entry["html_version"] == result["seq"]
+    assert store.current_html(entry) == "REPLY PAGE"
+
+
+def test_update_with_html_after_a_reply_page_wins(conn):
+    e = store.create_entry(
+        conn, "ask", validate_request({"title": "t", "html": "ORIGINAL", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    store.add_reply(conn, e["id"], "v2", html="REPLY PAGE")
+    store.update_entry(conn, e["id"], validate_update({"html": "UPDATED"}))
+    assert store.current_html(store.get_entry(conn, e["id"])) == "UPDATED"
 
 
 def test_update_needs_text_or_artifacts(conn):

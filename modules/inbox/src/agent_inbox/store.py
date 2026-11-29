@@ -95,24 +95,29 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         entry["thread"] = [_shape_event(e) for e in events if e["type"] in ("followup", "reply")]
         entry["revisions"] = [_shape_event(e) for e in events if e["type"] == "revise"]
         entry["html_version"] = max((e["seq"] for e in events if _sets_html(e)), default=0)
+        entry["page_version"] = max((e["seq"] for e in events if _carries_page(e)), default=0)
     if files is not None:
         entry["artifacts"] = files
     return entry
 
 
-def _sets_html(event: dict) -> bool:
-    """A reply that carries a new page, an update that replaced the entry's own, or new artifacts."""
+def _carries_page(event: dict) -> bool:
+    """A reply that carries a new page, or an update that replaced the entry's own."""
     body = event["body"] or {}
-    if body.get("artifacts"):
-        return True
     if event["type"] == "reply":
         return body.get("html") is not None
     return event["type"] == "update" and "html" in (body.get("fields") or [])
 
 
+def _sets_html(event: dict) -> bool:
+    """Anything that changes what the frame shows: a new page, or new artifacts."""
+    return bool((event["body"] or {}).get("artifacts")) or _carries_page(event)
+
+
 def current_html(entry: dict) -> str | None:
-    """The newest page: the reply that last carried one, else the entry's own html (which an update replaces)."""
-    version = entry.get("html_version") or 0
+    """The newest page: the reply that last carried one, else the entry's own html (which an update replaces).
+    New artifacts bump html_version so an open page reloads, but they do not change which page that is."""
+    version = entry.get("page_version") or 0
     for event in entry.get("thread") or []:
         if event["seq"] == version and event.get("html") is not None:
             return event["html"]
