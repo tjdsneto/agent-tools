@@ -110,17 +110,20 @@ def ensure(
     peer_status: str | None = None,
     replace: bool = True,
     record_launch: bool = False,
+    launch_pid: int | None = None,
 ) -> dict:
     """Register if needed; always refresh sidecar. Default replace=True for resume/crash.
 
     When replace=False, an existing sidecar must reference a live registry row; stale or
     missing registry_id raises UnknownRegistryIdError instead of re-registering.
     Optional model/title are recorded on register and refreshed when provided.
-    record_launch saves a Claude process's permission flags for a later resume.
+    record_launch saves the process's permission flags for a later resume: pid for
+    Claude, launch_pid (the codex process the hook found above itself) for Codex.
     """
-    if record_launch and agent_type == "claude" and pid:
+    source = {"claude": pid, "codex": launch_pid}.get(agent_type)
+    if record_launch and source:
         try:
-            launch.record(session_id, ops.require_pid(pid))
+            launch.record(session_id, ops.require_pid(source), agent_type=agent_type)
         except Exception:
             pass
     model = normalize_text(model)

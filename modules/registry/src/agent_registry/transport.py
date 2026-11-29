@@ -468,12 +468,17 @@ def codex_resume_argv(
     message: str,
     codex: str = "codex",
     reply_path: str | None = None,
+    permissions: list[str] | None = None,
 ) -> list[str]:
-    """Resume a thread that is off the daemon.
+    """Resume a thread that is off the daemon, with the permissions it launched with.
 
-    The last message is the only text that counts. Codex echoes the prompt
-    in its event stream, and that echo contains the token below.
+    permissions None means none were recorded: full permissions, or Codex's
+    defaults when bypass_unknown() is off. The last message is the only text
+    that counts. Codex echoes the prompt in its event stream, and that echo
+    contains the token below.
     """
+    if permissions is None:
+        permissions = [launch.CODEX_BYPASS] if bypass_unknown() else []
     prompt = (
         "If you are already awake and this wake would only duplicate work, "
         "print exactly this line and do nothing else:\n"
@@ -486,6 +491,7 @@ def codex_resume_argv(
         codex,
         "exec",
         "resume",
+        *permissions,
         "--skip-git-repo-check",
         "--output-last-message",
         reply_path or os.devnull,
@@ -603,7 +609,12 @@ def wake(
         os.close(fd)
         reply = Path(name)
         try:
-            argv = codex_resume_argv(session_id, message, reply_path=str(reply))
+            argv = codex_resume_argv(
+                session_id,
+                message,
+                reply_path=str(reply),
+                permissions=launch.load(session_id, "codex"),
+            )
             stdout, code = run(argv, view.get("directory"))
             result = _codex_resume_result(reply, code)
         finally:
