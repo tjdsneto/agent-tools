@@ -206,7 +206,7 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .md th, .md td {{ border: 1px solid var(--line); padding: 6px 10px; text-align: left; }}
 .detail {{ margin: 0 0 20px; }}
 .frame {{ margin: 0 0 20px; }}
-.frame iframe {{ display: block; width: 100%; min-height: 280px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }}
+.frame iframe {{ display: block; width: 100%; min-height: 280px; border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }}
 .frame p {{ margin: 6px 0 0; color: var(--mute); font-size: 14px; }}
 .source {{ margin: 0 0 20px; }}
 fieldset {{ border: 0; margin: 0; padding: 0; min-width: 0; }}
@@ -417,18 +417,29 @@ async function catchUp() {
   let page;
   try { page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html"); } catch (e) { return; }
   const src = page.querySelector(".frame iframe");
-  if (frame && src && src.getAttribute("src") !== frame.getAttribute("src")) frame.setAttribute("src", src.getAttribute("src"));
+  if (frame && src && src.getAttribute("src") !== frame.getAttribute("src")) {
+    frame.style.height = "";
+    frame.setAttribute("src", src.getAttribute("src"));
+  }
   const now = document.querySelector(".thread"), next = page.querySelector(".thread");
   const form = document.querySelector('form[action*="/answer"]');
   if (next && now) now.replaceWith(next);
   else if (next && form) form.after(next);
 }
-// A click on a choice inside the picture pre-selects that option and never sends: only the form answers.
-// Only this entry's frame may ask, and only for one of the options it was given.
-if (frame && frame.dataset.choices) {
-  const choices = JSON.parse(frame.dataset.choices);
+if (frame) {
   addEventListener("message", (e) => {
-    if (e.source !== frame.contentWindow || !e.data || e.data.inbox !== "choice") return;
+    if (e.source !== frame.contentWindow || !e.data) return;
+    // The frame reports its content height; grow the iframe so the page scrolls, not the picture.
+    if (e.data.inbox === "height") {
+      const h = Number(e.data.value);
+      if (!Number.isFinite(h) || h <= 0) return;
+      frame.style.height = Math.max(280, Math.ceil(h)) + "px";
+      return;
+    }
+    // A click on a choice inside the picture pre-selects that option and never sends: only the form answers.
+    // Only this entry's frame may ask, and only for one of the options it was given.
+    if (e.data.inbox !== "choice" || !frame.dataset.choices) return;
+    const choices = JSON.parse(frame.dataset.choices);
     const value = String(e.data.value);
     if (!choices.includes(value)) return;
     const input = [...document.querySelectorAll('form input[name="value"]')].find((el) => el.value === value);

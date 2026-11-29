@@ -552,6 +552,7 @@ Softly rounded rectangles for anything you type into or press (10px), slightly s
 
 ### Agent frame
 - A full-width sandboxed iframe, 280px minimum, hairline border, 12px radius, always white inside, captioned "Reference only. Answer below." in 14px Grey Meta.
+- The frame reports its content height to the entry page; the iframe grows to fit, so only the page scrolls — never an inner scrollbar on the picture.
 
 ### Stale-page toast
 - **Character:** the signature interaction. The page reloads itself on every store change, unless the person has typed into any field; then it offers the reload instead of wiping the answer.

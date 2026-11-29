@@ -74,7 +74,13 @@ def test_bridge_script_only_when_asked_and_open(conn):
         conn, "ask", validate_request({"title": "t", "html": "<p>x</p>", "control": {**CHOICE, "bridge": True}}, "ask"),
         engine="claude", session_id="s-1",
     )
-    assert "postMessage" not in get_frame(conn, f"/h/{plain['id']}")[2]
-    assert 'postMessage({ inbox: "choice"' in get_frame(conn, f"/h/{bridged['id']}")[2]
+    plain_body = get_frame(conn, f"/h/{plain['id']}")[2]
+    assert 'postMessage({ inbox: "height"' in plain_body
+    assert 'postMessage({ inbox: "choice"' not in plain_body
+    bridged_body = get_frame(conn, f"/h/{bridged['id']}")[2]
+    assert 'postMessage({ inbox: "height"' in bridged_body
+    assert 'postMessage({ inbox: "choice"' in bridged_body
     store.answer(conn, bridged["id"], "a", via="cli")
-    assert "postMessage" not in get_frame(conn, f"/h/{bridged['id']}")[2]
+    closed = get_frame(conn, f"/h/{bridged['id']}")[2]
+    assert 'postMessage({ inbox: "height"' in closed
+    assert 'postMessage({ inbox: "choice"' not in closed

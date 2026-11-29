@@ -20,6 +20,37 @@ def _ancestors() -> str:
     return " ".join(ancestors)
 
 
+# The frame reports its content height so the entry page can grow the iframe and
+# drop the inner scrollbar. A sandboxed frame without same-origin can't be measured
+# from outside, so this is the only way. Measure from element boxes, not scrollHeight:
+# once the parent grows the iframe, scrollHeight can match the viewport and ratchet up.
+_HEIGHT = """<script>
+(function () {
+  let last = 0;
+  const report = () => {
+    const body = document.body;
+    if (!body) return;
+    let bottom = 0;
+    for (const el of body.children) {
+      const r = el.getBoundingClientRect();
+      if (r.height) bottom = Math.max(bottom, r.bottom);
+    }
+    const style = getComputedStyle(body);
+    const h = Math.ceil(bottom + (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.marginBottom) || 0));
+    if (!Number.isFinite(h) || h <= 0 || h === last) return;
+    last = h;
+    parent.postMessage({ inbox: "height", value: h }, "*");
+  };
+  addEventListener("load", report);
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(report).observe(document.body);
+  if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(report).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+  }
+  report();
+})();
+</script>
+"""
+
 # The frame can only name a choice. The page around it checks the sender and the value,
 # and only pre-selects: the answer is still the form's to send.
 _BRIDGE = """<script>
@@ -38,7 +69,7 @@ def bridged(entry: dict) -> bool:
 
 def _document(html: str, bridge: bool = False) -> bytes:
     page = "<!doctype html>\n<meta charset=\"utf-8\">\n<base target=\"_blank\">\n"
-    page += (_BRIDGE if bridge else "") + (html or "")
+    page += _HEIGHT + (_BRIDGE if bridge else "") + (html or "")
     return page.encode()
 
 
