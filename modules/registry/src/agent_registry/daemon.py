@@ -599,6 +599,10 @@ class DaemonHandler(DashboardHandler):
 
     def _serve_live(self) -> None:
         try:
+            ops.evict_dead_pids()
+        except Exception:
+            traceback.print_exc()
+        try:
             views = ops.live_views()
         except CorruptRegistryError:
             self._json(
@@ -777,7 +781,7 @@ class DaemonHandler(DashboardHandler):
             if current == name:
                 continue
             try:
-                ops.update(session.registry_id, title=name)
+                ops.update(session.registry_id, title=name, touch_ping=False)
                 changed = True
             except Exception:
                 continue
@@ -800,7 +804,7 @@ class DaemonHandler(DashboardHandler):
             if current == model:
                 continue
             try:
-                ops.update(session.registry_id, model=model)
+                ops.update(session.registry_id, model=model, touch_ping=False)
                 changed = True
             except Exception:
                 continue
@@ -959,6 +963,10 @@ def _watch_registry() -> None:
 
 def _evict_loop() -> None:
     while not _stop_background.is_set():
+        try:
+            ops.evict_dead_pids()
+        except Exception:
+            traceback.print_exc()
         try:
             ops.evict_stale()
         except Exception:
