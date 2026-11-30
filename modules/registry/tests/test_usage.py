@@ -675,6 +675,10 @@ def test_live_titles_claude_row_from_intent_until_harness_title(tmp_registry, mo
         lambda session_id, projects_root=None: harness.get(session_id),
     )
     monkeypatch.setattr(
+        "agent_registry.usage.claude_session_first_prompt",
+        lambda session_id, projects_root=None: None,
+    )
+    monkeypatch.setattr(
         "agent_registry.usage.claude_session_model",
         lambda session_id, projects_root=None: None,
     )
@@ -692,6 +696,177 @@ def test_live_titles_claude_row_from_intent_until_harness_title(tmp_registry, mo
         assert _live_rows(httpd)["intent-only"]["title"] == "Board title fallback"
         sess = next(s for s in store.load().sessions if s.session_id == "intent-only")
         assert sess.title == "Board title fallback"
+    finally:
+        stop_server(httpd)
+
+
+def test_claude_session_first_prompt_prefers_slash_over_meta(tmp_path):
+    from agent_registry.usage import FIRST_PROMPT_TITLE_MAX, claude_session_first_prompt
+
+    projects = tmp_path / "projects" / "demo"
+    projects.mkdir(parents=True)
+    sid = "slash-usage"
+    (projects / f"{sid}.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "user",
+                        "isMeta": True,
+                        "message": {
+                            "role": "user",
+                            "content": (
+                                "<local-command-caveat>The command below was run "
+                                "directly in Claude Code.</local-command-caveat>"
+                            ),
+                        },
+                        "sessionId": sid,
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "user",
+                        "message": {
+                            "role": "user",
+                            "content": (
+                                "<command-name>/usage</command-name>\n"
+                                "<command-message>usage</command-message>\n"
+                                "<command-args></command-args>"
+                            ),
+                        },
+                        "sessionId": sid,
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert (
+        claude_session_first_prompt(sid, projects_root=tmp_path / "projects") == "/usage"
+    )
+
+    long_sid = "long-prompt"
+    long_text = "x" * (FIRST_PROMPT_TITLE_MAX + 40)
+    (projects / f"{long_sid}.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "message": {"role": "user", "content": long_text},
+                "sessionId": long_sid,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    capped = claude_session_first_prompt(long_sid, projects_root=tmp_path / "projects")
+    assert capped == "x" * FIRST_PROMPT_TITLE_MAX
+    assert len(capped) == FIRST_PROMPT_TITLE_MAX
+
+
+def test_live_titles_claude_row_from_first_prompt_until_harness_title(
+    tmp_registry, monkeypatch, tmp_path
+):
+    from agent_registry import ops, store
+    from agent_registry.usage import claude_session_first_prompt as read_first_prompt
+
+    projects = tmp_path / "projects" / "demo"
+    projects.mkdir(parents=True)
+    sid = "prompt-only"
+    (projects / f"{sid}.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": (
+                        "<command-name>/usage</command-name>\n"
+                        "<command-message>usage</command-message>"
+                    ),
+                },
+                "sessionId": sid,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert read_first_prompt(sid, projects_root=tmp_path / "projects") == "/usage"
+
+    harness: dict[str, str] = {}
+    monkeypatch.setattr("agent_registry.usage.open_cursor_chats", lambda: {})
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_title",
+        lambda session_id, projects_root=None: harness.get(session_id),
+    )
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_first_prompt",
+        lambda session_id, projects_root=None: (
+            read_first_prompt(session_id, projects_root=tmp_path / "projects")
+            if session_id == sid
+            else None
+        ),
+    )
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_model",
+        lambda session_id, projects_root=None: None,
+    )
+    monkeypatch.setattr("agent_registry.summarize.generate_summary", _no_model_title)
+    monkeypatch.setattr("agent_registry.summarize.call_ollama", _no_model_title)
+    ops.register(agent_type="claude", session_id=sid, directory="/demo", pid=None)
+    httpd = serve_in_thread("127.0.0.1", 0)
+    try:
+        assert _live_rows(httpd)[sid]["title"] == "/usage"
+        sess = next(s for s in store.load().sessions if s.session_id == sid)
+        assert sess.title == "/usage"
+
+        harness[sid] = "Real harness title"
+        assert _live_rows(httpd)[sid]["title"] == "Real harness title"
+        sess = next(s for s in store.load().sessions if s.session_id == sid)
+        assert sess.title == "Real harness title"
+    finally:
+        stop_server(httpd)
+
+
+def test_live_first_prompt_does_not_overwrite_intent_or_harness(
+    tmp_registry, monkeypatch
+):
+    from agent_registry import ops, store, topics
+
+    prompts = {"with-intent": "/usage", "with-harness": "/usage"}
+    monkeypatch.setattr("agent_registry.usage.open_cursor_chats", lambda: {})
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_title",
+        lambda session_id, projects_root=None: (
+            "Harness already" if session_id == "with-harness" else None
+        ),
+    )
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_first_prompt",
+        lambda session_id, projects_root=None: prompts.get(session_id),
+    )
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_model",
+        lambda session_id, projects_root=None: None,
+    )
+    monkeypatch.setattr("agent_registry.summarize.generate_summary", _no_model_title)
+    monkeypatch.setattr("agent_registry.summarize.call_ollama", _no_model_title)
+    ops.register(agent_type="claude", session_id="with-intent", directory="/demo", pid=None)
+    ops.register(
+        agent_type="claude",
+        session_id="with-harness",
+        directory="/demo",
+        pid=None,
+        title="Harness already",
+    )
+    topics.set_intent("claude", "with-intent", "Intent standing in")
+    httpd = serve_in_thread("127.0.0.1", 0)
+    try:
+        rows = _live_rows(httpd)
+        assert rows["with-intent"]["title"] == "Intent standing in"
+        assert rows["with-harness"]["title"] == "Harness already"
+        by_id = {s.session_id: s for s in store.load().sessions}
+        assert by_id["with-intent"].title == "Intent standing in"
+        assert by_id["with-harness"].title == "Harness already"
     finally:
         stop_server(httpd)
 
@@ -728,6 +903,10 @@ def test_live_leaves_row_untitled_without_any_title_source(tmp_registry, monkeyp
     )
     monkeypatch.setattr(
         "agent_registry.usage.claude_session_title",
+        lambda session_id, projects_root=None: None,
+    )
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_first_prompt",
         lambda session_id, projects_root=None: None,
     )
     monkeypatch.setattr(

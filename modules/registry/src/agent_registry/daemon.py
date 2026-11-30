@@ -103,9 +103,29 @@ def _intent_title(view: dict) -> str:
 
 
 def _title_is_fallback(view: dict) -> bool:
-    """True when the row has no title, or only the intent standing in for one."""
+    """True when the row has no title, or only an intent/first-prompt stand-in.
+
+    A harness title (Claude jsonl custom/ai title, Cursor composer name) should
+    replace either stand-in. First-prompt equality is checked only for short
+    Claude titles (at most the first-prompt cap) so long harness titles skip
+    the extra jsonl read.
+    """
     title = (view.get("title") or "").strip()
-    return not title or title == _intent_title(view)
+    if not title:
+        return True
+    if title == _intent_title(view):
+        return True
+    if (
+        view.get("agent_type") == "claude"
+        and view.get("session_id")
+        and len(title) <= usage.FIRST_PROMPT_TITLE_MAX
+    ):
+        try:
+            prompt = usage.claude_session_first_prompt(view["session_id"])
+        except Exception:
+            return False
+        return bool(prompt) and title == prompt
+    return False
 
 
 def _prepare_command(op: str, params: Any):
@@ -593,6 +613,7 @@ class DaemonHandler(DashboardHandler):
         views = self._sync_cursor_titles(views)
         views = self._sync_claude_titles(views)
         views = self._sync_intent_titles(views)
+        views = self._sync_first_prompt_titles(views)
         views = self._sync_claude_models(views)
         open_ids = set(open_chats)
         for name in ("active", "stale", "attention"):
@@ -638,8 +659,8 @@ class DaemonHandler(DashboardHandler):
 
         Only backfills missing titles (does not chase every rename) and caps
         how many jsonl scans run per live poll. Prefer sessions with a pid.
-        A title that is still the intent fallback counts as missing, so a
-        harness title replaces it once the jsonl has one.
+        A title that is still the intent or first-prompt fallback counts as
+        missing, so a harness title replaces it once the jsonl has one.
         """
         candidates = [
             view
@@ -669,8 +690,8 @@ class DaemonHandler(DashboardHandler):
         """Store the intent title on rows the harness syncs left untitled.
 
         Runs after the harness syncs, which overwrite it once a harness title
-        exists. A row with no intent stays untitled: the daemon never asks a
-        model for a title.
+        exists. A row with no intent stays untitled here; first-prompt sync
+        may still fill it. The daemon never asks a model for a title.
         """
         names: dict[str, str] = {}
         for name in ("active", "stale", "attention"):
@@ -681,6 +702,37 @@ class DaemonHandler(DashboardHandler):
                 intent = _intent_title(view)
                 if intent:
                     names[session_id] = intent
+        if not names:
+            return views
+        return self._apply_harness_titles(views, names)
+
+    def _sync_first_prompt_titles(self, views: dict[str, list]) -> dict[str, list]:
+        """Fill still-empty Claude titles from the first user/slash jsonl turn.
+
+        Runs after harness and intent syncs. Does not overwrite a harness or
+        intent title. Cap scans per live poll; prefer rows with a pid. Never
+        asks a model for a title.
+        """
+        candidates = [
+            view
+            for name in ("active", "stale", "attention")
+            for view in views[name]
+            if view.get("agent_type") == "claude"
+            and view.get("session_id")
+            and not (view.get("title") or "").strip()
+        ]
+        if not candidates:
+            return views
+        candidates.sort(key=lambda v: (0 if v.get("pid") else 1))
+        names: dict[str, str] = {}
+        for view in candidates[:40]:
+            session_id = view["session_id"]
+            try:
+                prompt = usage.claude_session_first_prompt(session_id)
+            except Exception:
+                continue
+            if prompt:
+                names[session_id] = prompt
         if not names:
             return views
         return self._apply_harness_titles(views, names)
