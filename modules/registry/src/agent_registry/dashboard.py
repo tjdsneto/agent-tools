@@ -22,6 +22,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Quiet by default; dashboard is a local viewer.
         pass
 
+    def handle(self) -> None:
+        # The board closing mid-response is normal; any other error still
+        # reaches the server's handle_error.
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
