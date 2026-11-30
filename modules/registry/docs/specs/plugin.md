@@ -25,11 +25,14 @@ Claude Code, Codex, and Cursor presence hooks, plus the skill those agents follo
 - `heartbeat` sends `heartbeat --status idle` and then runs `summarize`. — `plugin/scripts/registry-hook`
 - `ensure`, `heartbeat`, and `end` call the CLI with `--type` set to the host. Claude also reads `~/.claude/sessions/<pid>.json` for the peer address and prints SessionStart context. — `plugin/scripts/registry-hook`
 - `heartbeat` and `end` also run `summarize` for that session. The hook exits 0 when the CLI is missing or the command fails. — `plugin/scripts/registry-hook`
+- Every `registry-hook` invocation appends one `debug` line (`msg=hook`) to the agent-registry log with `host`, `lifecycle` (`ensure`/`ping`/`heartbeat`/`end`), payload `hook` name when present, and `session`. Log failure never changes the hook exit. — `plugin/scripts/registry-hook`, `agent_registry.applog`
+- User hooks that do not go through `registry-hook` can run `plugin/scripts/hook-log`, which writes the same `debug` line with `lifecycle=user-hook`. — `plugin/scripts/hook-log`
+- The log file defaults to `~/.local/share/agent-registry/agent-registry.log` (override `AGENT_REGISTRY_LOG_PATH`). `AGENT_REGISTRY_LOG_LEVEL` filters lines (`debug` < `info` < `warning` < `error`); default is `debug`. CLI: `agent-registry log <level> <message> …`. — `agent_registry.applog`, `cli`
 
 ## Install
 
 - `plugin/install` links `bin/agent-registry` into `~/.local/bin`, links the skill into `~/.claude/skills/agent-registry` and `~/.codex/skills/agent-registry`, and removes a `tjdsneto-setup/bin/agent-registry` symlink when that symlink points at this repo. — `plugin/install`
-- It enables the Claude Code plugin `agent-registry@agent-registry`, removes registry commands from `~/.claude/settings.json`, and records the marketplace. — `plugin/install`
+- It enables the Claude Code plugin `agent-registry@agent-registry`, removes registry commands from `~/.claude/settings.json`, inserts `plugin/scripts/hook-log` on SessionStart, UserPromptSubmit, PreToolUse, Stop, and SessionEnd there, and records the marketplace. — `plugin/install`
 - It points the six Cursor events at `plugin/scripts/registry-hook` and deletes `~/.cursor/hooks/agent-registry.sh`. — `plugin/install`
 - It adds the Codex marketplace and enables `agent-registry@agent-registry` in `~/.codex/config.toml`, and writes the four Codex events into `~/.codex/hooks.json`. It does not write `com.tjdsneto.agent-registry.plist`. — `plugin/install`
 

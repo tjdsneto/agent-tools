@@ -21,20 +21,7 @@ if [[ "$HOST" == "cursor" ]]; then
   trap 'cursor_reply; exit 0' EXIT
 fi
 
-if [[ -z "$HOST" || -z "$EVENT" || -z "$BIN" ]]; then
-  if [[ "$HOST" == "claude" && "$EVENT" == "ensure" ]]; then
-    echo "registry-hook: agent-registry not found on PATH" >&2
-    HOST="$HOST" python3 - <<'PY'
-import json, os
-host = os.environ.get("HOST") or "claude"
-print(json.dumps({
-    "hookSpecificOutput": {
-        "hookEventName": "SessionStart",
-        "additionalContext": f"agent-registry: registry unavailable (type={host}).",
-    }
-}))
-PY
-  fi
+if [[ -z "$HOST" || -z "$EVENT" ]]; then
   exit 0
 fi
 
@@ -94,6 +81,70 @@ fi
 TRANSCRIPT=$(read_field 'import sys,json
 d=json.load(sys.stdin)
 print(str(d.get("transcript_path") or "").strip())')
+
+# One debug line per hook fire into agent-registry.log. Fail-open.
+log_hook_fire() {
+  if [[ -n "$BIN" ]]; then
+    local -a LOG_ARGS=(log debug hook --host "$HOST" --lifecycle "$EVENT")
+    [[ -n "${HOOK_EVENT:-}" ]] && LOG_ARGS+=(--hook "$HOOK_EVENT")
+    [[ -n "${SESSION_ID:-}" ]] && LOG_ARGS+=(--session-id "$SESSION_ID")
+    if "$BIN" "${LOG_ARGS[@]}" >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+  HOST="$HOST" EVENT="$EVENT" HOOK_EVENT="${HOOK_EVENT:-}" SESSION_ID="${SESSION_ID:-}" python3 - <<'PY' 2>/dev/null || true
+import json, os
+from datetime import datetime, timezone
+from pathlib import Path
+level = (os.environ.get("AGENT_REGISTRY_LOG_LEVEL") or "debug").strip().lower()
+rank = {"debug": 10, "info": 20, "warning": 30, "error": 40}
+if rank.get("debug", 10) < rank.get(level, 10):
+    raise SystemExit(0)
+override = os.environ.get("AGENT_REGISTRY_LOG_PATH")
+reg = os.environ.get("AGENT_REGISTRY_PATH")
+if override:
+    path = Path(override)
+elif reg:
+    path = Path(reg).parent / "agent-registry.log"
+else:
+    path = Path.home() / ".local/share/agent-registry/agent-registry.log"
+path.parent.mkdir(parents=True, exist_ok=True)
+row = {
+    "ts": datetime.now(timezone.utc).isoformat(),
+    "level": "debug",
+    "msg": "hook",
+    "host": os.environ.get("HOST") or "",
+    "lifecycle": os.environ.get("EVENT") or "",
+}
+hook = (os.environ.get("HOOK_EVENT") or "").strip()
+session = (os.environ.get("SESSION_ID") or "").strip()
+if hook:
+    row["hook"] = hook
+if session:
+    row["session"] = session
+with open(path, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+PY
+}
+log_hook_fire
+
+if [[ -z "$BIN" ]]; then
+  if [[ "$HOST" == "claude" && "$EVENT" == "ensure" ]]; then
+    echo "registry-hook: agent-registry not found on PATH" >&2
+    HOST="$HOST" python3 - <<'PY'
+import json, os
+host = os.environ.get("HOST") or "claude"
+print(json.dumps({
+    "hookSpecificOutput": {
+        "hookEventName": "SessionStart",
+        "additionalContext": f"agent-registry: registry unavailable (type={host}).",
+    }
+}))
+PY
+  fi
+  exit 0
+fi
+
 # This session's intent and topic as one line. Empty when the topic log can't be read.
 topic_line() {
   "$BIN" topic-context --type "$HOST" --session-id "$SESSION_ID" 2>/dev/null || true
