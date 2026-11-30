@@ -36,7 +36,7 @@ Every other decision you ask is a card that reads correctly with no scrollback. 
 F1. *Intent › Topic.* <The question?> <Why it matters, one or two sentences; spell ids out: "PR #92, which fixes …">. Answer `<token>` (<letter>) or `<token>` (<letter>). Recommended: `<token>`, because <one clause>. Next: <what you do with the answer>. <inbox link>
 ```
 
-- Each decision is also an inbox question (agent-inbox `ask`), with the card's long form in its summary and detail (the full skill has the shape). When he answers in chat, record it: `agt inbox answer ib-… --value <token> --via chat`.
+- Each decision is also an inbox question (agent-inbox `ask`), with a clear introduction and the necessary material in its summary and detail — not a scratchpad dump, and not a re-list of the radio options (agent-inbox owns the shape). When he answers in chat, record it: `agt inbox answer ib-… --value <token> --via chat`.
 - A card is one paragraph, with no list or second paragraph under it; sub-points go in the inbox detail. A card he has seen and not answered comes back as one line: `F1. <question> Still open: <inbox link>`.
 - At most **two** cards per reply. Merge related decisions first. Any beyond two are asked in the inbox only, and the ending says `+N more waiting under this topic: <inbox url>/topics#<topic id>`. After he answers, bring up the next waiting one.
 - A decision you can make yourself is not asked: make it, say so in one line, and post it to the inbox as "decided, veto here".

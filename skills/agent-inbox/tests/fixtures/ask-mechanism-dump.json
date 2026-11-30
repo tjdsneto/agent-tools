@@ -1,0 +1,14 @@
+{
+  "title": "Approve the Now page banner pass (issue 0010)?",
+  "summary": "Issue 0010 (Now page banner misses a failure outside the newest 100 runs) already has a reviewer pass, but no approval date, so the shipper cannot take it. It is the next glance-level fix after the baseline ships.",
+  "detail": "Frontmatter today: state review, reviewVerdict pass, branch tn/feat/0010-now-banner-misses-older-failure, worktree ../ana-wt/0010-now-banner-misses-older-failure. No approved / approvedBy keys.\n\nThe W48 plan asked whether to approve the recorded pass or send it back for a fresh review under the current ship policy. Project settings currently use shipMode: ship, but this item still needs an explicit approval before ship.\n\nOptions:\n- approve (a): set approved to today and approvedBy human on 0010. Next: shipper can take it once baseline is green (or independently if its tests do not hit the Python failures).\n- rereview (r): clear the pass and send it through review again.\n- later (l): leave 0010 without approval for now.\n\nRecommended: approve, because the pass is already recorded and the item is still the glance people use for unattended failures.",
+  "html": null,
+  "control": {
+    "type": "choice",
+    "options": [
+      {"id": "approve", "label": "Approve the recorded pass", "recommended": true},
+      {"id": "rereview", "label": "Send 0010 through review again"},
+      {"id": "later", "label": "Leave unapproved for now"}
+    ]
+  }
+}

@@ -128,14 +128,15 @@ Do what he chose:
 
 Every decision you ask Tiago, except the drift ask, is an inbox question (the `agent-inbox` skill has the commands), plus a card in chat. The inbox files it under your session's intent and topic by itself.
 
-The inbox entry is the card's long form, written for someone who has never seen the repo and is reading on a phone hours later. The same self-contained bar applies to reports (`agt inbox post`): the thing he must read is in the entry, not only pointed at. The `agent-inbox` skill owns the full rule under "Self-contained entries".
+The inbox entry is the card's long form, written for someone who has never seen the repo and is reading on a phone hours later. Introduce the topic clearly and include the necessary material — not a scratchpad dump. The same bar applies to reports (`agt inbox post`). The `agent-inbox` skill owns the full rule under "Self-contained entries" (and `scripts/check-ask-clarity`).
 
 - `title`: the question itself, one line.
-- `summary`: what happened and why it matters, in plain language. Spell out what an id refers to ("PR #92, which fixes the wrong exit code in …"), never just the number.
-- `detail`: the material he is judging (prompt, diff, wording, list) in full, then the options as the exact tokens he can type, each with its one-letter alias and what it does and costs; your recommendation with one sentence of why; what you do next either way.
+- `summary`: two or three plain sentences that introduce what happened and why it matters. Spell out what an id refers to ("PR #92, which fixes the wrong exit code in …"), never just the number.
+- `detail`: the material he is judging (prompt, diff, wording, list, or the short facts), plus consequences the option labels do not already say, and your recommendation with one sentence of why. Do **not** re-list the `control` options here — the page already shows them as radios.
 - `control`: a `choice` whose option ids are the card's tokens, with your recommendation marked `recommended`.
+- Picture when the decision is visual (`--attach` or `--html-file`); see agent-inbox "Pictures".
 
-He answers from the entry alone, on a phone, with no repo and no other file. Naming a path, issue, or backup is fine when it orients him; leaving the judged text only there is not. Spell an id out so he knows what it is, and still include the part he has to judge. The summary stays short and does not replace the material. The chat card stays one paragraph and points at the entry; the material lives in the entry, not in the chat.
+He answers from the entry alone, on a phone, with no repo and no other file. Naming a path, issue, or backup is fine when it orients him; leaving the judged text only there is not. Spell an id out so he knows what it is, and still include the part he has to judge. The summary stays short and does not replace the material. The chat card stays one paragraph and points at the entry; the material lives in the entry, not in the chat. The chat card still names the option tokens (chat has no radios); the inbox entry does not re-list them in `detail`.
 
 If he follows up that he cannot answer from the page, or that he wants it simpler, update this same entry with `agt inbox update` (the `agent-inbox` skill has the command). Put the missing material in `detail`, and rewrite `summary` when the short version is what's wrong. Do not send him to a file, and do not open a second question. `revise` only changes the choices.
 

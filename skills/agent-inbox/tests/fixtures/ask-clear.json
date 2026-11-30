@@ -1,0 +1,14 @@
+{
+  "title": "Approve the Now page banner pass (issue 0010)?",
+  "summary": "Reviewer already passed issue 0010 (banner misses a failure outside the newest 100 runs). Ship still needs your approval date. This is the next glance-level fix after the baseline.",
+  "detail": "Reviewer recorded a pass; there is no approval yet, so shipper cannot take it. Approving sets today's date and you as approver. Sending it back clears the pass and re-queues review.\n\nRecommended: approve — the pass is already on record, and this banner is still how people notice unattended failures.",
+  "html": "<!doctype html><title>Now banner</title><p>Older failure visible in the banner.</p>",
+  "control": {
+    "type": "choice",
+    "options": [
+      {"id": "approve", "label": "Approve the recorded pass", "recommended": true},
+      {"id": "rereview", "label": "Send 0010 through review again"},
+      {"id": "later", "label": "Leave unapproved for now"}
+    ]
+  }
+}

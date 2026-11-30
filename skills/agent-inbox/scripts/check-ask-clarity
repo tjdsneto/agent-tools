@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Measure an inbox ask JSON against the agent-inbox clarity bar.
+
+check-ask-clarity < ask.json
+check-ask-clarity --attached < ask.json   # claim a screenshot was attached via --attach
+check-ask-clarity path.json
+
+This is not a density contest. It flags habits that bury the introduction or pad
+the page with scratchpad: mechanism dumps, options restated under the radios, a
+summary that is already a wall of text, and a visual topic with no picture.
+
+A pass means none of those habits showed up, not that the ask reads well.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+
+LIMITS = {
+    "summary_words": 70,       # two or three sentences that introduce the topic
+    "mechanism_hits": 0,       # field dumps, branch/worktree paths, config keys as content
+    "options_restated": 0,     # detail re-lists control option ids (radios already show them)
+    "visual_without_picture": 0,  # UI/banner/layout topic with no html and no --attached
+}
+
+# Patterns that usually mean the agent pasted its scratchpad, not the decision material.
+MECHANISM = [
+    re.compile(r"\bfrontmatter\b", re.I),
+    re.compile(r"\breviewVerdict\b"),
+    re.compile(r"\bshipMode\b"),
+    re.compile(r"\bapprovedBy\b"),
+    re.compile(r"\bworktree\s+\.\./"),
+    re.compile(r"\bbranch\s+[\w._/-]+/[\w._/-]+"),
+    re.compile(r"\bstate\s+review\b", re.I),
+    re.compile(r"\bNo approved\b"),
+]
+
+VISUAL = re.compile(
+    r"\b(banner|layout|mockup|mock-?up|screenshot|side[- ]by[- ]side|"
+    r"design(?:er)?|ui|visual|before/?after|wireframe|hero)\b",
+    re.I,
+)
+
+OPTIONS_HEADING = re.compile(r"(?m)^\s*Options?\s*:\s*$")
+OPTION_LINE = re.compile(r"(?m)^\s*[-*+]\s*`?([a-z][\w-]*)`?\s*[\(:]")
+
+
+def words(text: str) -> int:
+    return len(re.findall(r"\S+", text or ""))
+
+
+def mechanism_hits(text: str) -> int:
+    return sum(1 for p in MECHANISM if p.search(text or ""))
+
+
+def options_restated(detail: str, control: dict | None) -> int:
+    """1 when detail re-lists the control's option ids; else 0."""
+    if not detail or not control:
+        return 0
+    opts = control.get("options") or []
+    ids = {o.get("id") for o in opts if isinstance(o, dict) and o.get("id")}
+    if len(ids) < 2:
+        return 0
+    if OPTIONS_HEADING.search(detail):
+        return 1
+    listed = {m.group(1) for m in OPTION_LINE.finditer(detail)}
+    if len(ids & listed) >= 2:
+        return 1
+    return 0
+
+
+def looks_visual(title: str, summary: str, detail: str) -> bool:
+    return bool(VISUAL.search(" ".join([title or "", summary or "", detail or ""])))
+
+
+def has_picture(entry: dict, attached: bool) -> bool:
+    if attached:
+        return True
+    html = entry.get("html")
+    if isinstance(html, str) and html.strip():
+        return True
+    # Agents sometimes leave a placeholder note that a picture was omitted.
+    return False
+
+
+def measure(entry: dict, attached: bool = False) -> dict:
+    title = entry.get("title") or ""
+    summary = entry.get("summary") or ""
+    detail = entry.get("detail") or ""
+    control = entry.get("control")
+    body = f"{summary}\n{detail}"
+    visual_gap = 0
+    if looks_visual(title, summary, detail) and not has_picture(entry, attached):
+        visual_gap = 1
+    return {
+        "summary_words": words(summary),
+        "mechanism_hits": mechanism_hits(body),
+        "options_restated": options_restated(detail, control if isinstance(control, dict) else None),
+        "visual_without_picture": visual_gap,
+    }
+
+
+def load(path: str | None) -> dict:
+    raw = open(path).read() if path else sys.stdin.read()
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise SystemExit("ask JSON must be an object")
+    return data
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("file", nargs="?", help="ask JSON path (default: stdin)")
+    parser.add_argument(
+        "--attached",
+        action="store_true",
+        help="a screenshot or other file was passed with --attach (counts as a picture)",
+    )
+    args = parser.parse_args()
+    result = measure(load(args.file), attached=args.attached)
+    over = False
+    for name, value in result.items():
+        limit = LIMITS[name]
+        ok = value <= limit
+        over |= not ok
+        print(f"{'ok  ' if ok else 'OVER'} {name}: {value} (limit {limit})")
+    return 1 if over else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

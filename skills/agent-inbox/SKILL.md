@@ -1,6 +1,6 @@
 ---
 name: agent-inbox
-description: Use whenever you need a decision, approval or answer from Tiago, or want to leave him a report. Every question and report must stand alone on its page (the material to decide or read is in the entry, not only pointed at). Ask through `agt inbox` and ask the same question in the chat; whichever way he answers, record it so both sides agree. The inbox delivers its answers back to this session, even after it exits.
+description: Use whenever you need a decision, approval or answer from Tiago, or want to leave him a report. Every question and report must stand alone on its page — introduce the topic clearly, include the necessary material (not a scratchpad dump), and show a picture when the decision is visual. Ask through `agt inbox` and ask the same question in the chat; whichever way he answers, record it so both sides agree. The inbox delivers its answers back to this session, even after it exits.
 ---
 
 # agent-inbox
@@ -15,9 +15,17 @@ The inbox is where agents leave Tiago questions and reports. He answers on its w
 
 ## Self-contained entries (questions and reports)
 
-Every ask and every post stands alone on its page. He opens it on a phone hours later, with no chat scrollback and no repo open. Name a path, an issue, a PR, or a file when that helps orient him — but the thing he must decide or read is in the entry itself (`summary` and `detail`), not only pointed at. A link, a path, an id, or "see the changelog / the backup / the issue" without that material is not enough.
+Every ask and every post stands alone on its page. He opens it on a phone hours later, with no chat scrollback and no repo open. Introduce him into the topic, then give the necessary material — not everything you know.
 
-For a question, that material is what the decision turns on (the prompt, the diff, the wording, the list, the options and what each costs). For a report, it is what he would need to understand the result without opening anything else (what ran, what failed and the actual output, what is blocked and why). Spell ids out next to their names. Option labels stand on their own.
+**Necessary, not maximal.** Self-contained means the thing he must decide or read is in the entry (`summary` and `detail`), not only pointed at. It does **not** mean paste the agent's scratchpad. Leave out frontmatter dumps, branch and worktree paths, config key names, and other mechanism unless that *is* the decision. A link, a path, an id, or "see the changelog / the backup / the issue" without the judged text is still not enough.
+
+**Shape.** `title` is the question (one line). `summary` is two or three plain sentences that introduce what happened and why it matters — enough to orient him before the detail. `detail` holds only what the decision turns on (the prompt, the diff, the wording, the list, or the short facts) plus consequences the option labels do not already say, and your recommendation with one sentence of why. Spell ids out next to their names ("issue 0010, the Now page banner"). Option labels stand on their own.
+
+**Do not re-list `control` options in `detail`.** The page already shows them as radios (or Telegram buttons). Restating `- approve (a): …` under the form is noise. Put costs that the labels miss into `detail` in prose, or into each option's `description`.
+
+For a report, the necessary material is what he needs to understand the result without opening anything else (what ran, what failed and the actual output, what is blocked and why) — still without a field dump.
+
+**Specimen (bad → good).** A real ask once put this in `detail`: "Frontmatter today: state review, reviewVerdict pass, branch tn/feat/…, worktree ../…. shipMode: ship" and then re-listed the three radio options, with no picture of the banner being approved. The clear version: a three-sentence summary of the pass and why ship is waiting; a short detail on what approve vs re-review does; a screenshot or html of the banner via `--attach` or `--html-file`; options only in `control`.
 
 ## Ask in both places
 
@@ -86,16 +94,19 @@ Optional fields:
 
 - `summary` and `detail` render as Markdown. Raw HTML in them is shown as text.
 - `html` is a picture shown in a sandboxed frame above the answer (see "Pictures"). Pass a file with `--html-file`.
+- `--attach [NAME=]PATH` (CLI flag, not JSON): store an image, video or audio with the entry; the page shows it. Prefer this for a real screenshot of a UI.
 - `priority`: `normal` (default) waits in the inbox with no push. `urgent` pushes a Telegram card at once, day or night: Telegram is for emergencies, so use it only when something is broken or blocked and cannot wait for him to look. `low` is for posts nobody needs to see soon.
 - `source`: `{"kind", "ref", "url"}`, a link back to what the question is about.
 - `expires_at`: an ISO time with an offset, after which the question closes.
 - `topic`: a topic id (`tp-xxxx`, from `agt registry topics`). You rarely need it: with `--engine` and `--session-id` the inbox records your session's intent and topic by itself, and shows them on the entry. Any asker can pass it to file the question under that discussion, and it wins over your session's own topic. An unknown id is exit 1.
 
-Apply "Self-contained entries" above. The title is the question. The summary is two or three sentences on what happened and why it matters. The thing he is judging goes in `detail`, in full — naming a path or issue is fine; leaving the judged text only there is not. Together, the summary and detail are the card's long form (what happened, why it matters, the material, the options, the recommendation, what happens next either way), as the `conversation` skill describes.
+Apply "Self-contained entries" above. The summary and detail are the card's long form for the phone: introduce the topic, include the material and the recommendation — not a second copy of the radio options. The `conversation` skill owns the short chat card; this skill owns the entry's clarity bar.
+
+Before you send, draft the JSON and run this skill's `scripts/check-ask-clarity` on it (add `--attached` when you will pass `--attach`). It flags a long summary, mechanism dumps, options restated under the radios, and a visual topic with no picture — not a density contest; a pass means none of those habits showed up, not that the ask reads well.
 
 ## Pictures
 
-Add `html` when the decision is easier to judge by seeing it: an architecture, a layout, a mockup, a side-by-side, or a design to approve. It is a full page in a sandboxed frame (scripts run; it cannot reach the inbox, submit the form, or record the answer). The answer is still the control below it. Skip it for a fact or a one-line choice.
+**Required** when the decision is about something he sees: a banner, layout, mockup, side-by-side, design, or UI change. Soft "when easier" is what agents skip — without the picture he is approving a description. Use `--attach` for a screenshot of the real page, or `--html-file` / `html` for a mock or interactive page in the sandboxed frame (scripts run; it cannot reach the inbox, submit the form, or record the answer). The answer is still the control below it. Skip the picture for a fact or a one-line choice that is not visual.
 
 A new version is a reply that carries the page: `agt inbox reply ib-xxxx --text "Moved the legend to the left." --html-file v2.html`. The frame always shows the newest version. If he has started typing an answer, the open page swaps the picture and the conversation in place and keeps what he typed. `agt inbox update` with `html` replaces the page the same way, without a message in the thread.
 
@@ -136,7 +147,7 @@ An unattended agent runs with no chat and must never be woken by the inbox: for 
 - **The task cannot go on without the answer:** add `--wait`. Exit 0 with `"event": "answer"` is the answer. Exit 0 with `"event": "followup"` is a follow-up: if it asks for the missing material or a simpler version, `agt inbox update` (see "Update a question"), otherwise `agt inbox reply`, then `agt inbox wait <id> --after <seq>`. Exit 4 means the question closed (expired, withdrawn or superseded). Exit 5 is the timeout: the question stays open. Write the entry id in your report and end; whoever launched you resumes you once `agt inbox get <id>` shows `answered`.
 - **The task can go on without it:** ask without `--wait`, write the entry id in your report and carry on. A later run reads the answer, and any follow-up left in the thread, with `agt inbox get <id>`.
 
-A good question is the same either way: one decision per question, the thing being judged in the entry (see "Self-contained entries"), the options with their ids, your recommendation marked `recommended`, and the reason in the summary.
+A good question is the same either way: one decision per question, a clear introduction and the necessary material in the entry (see "Self-contained entries"), a picture when it is visual, options only in `control` with your recommendation marked `recommended`, and the reason in the summary or detail.
 
 ## Update a question
 
