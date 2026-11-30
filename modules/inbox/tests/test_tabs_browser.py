@@ -1,0 +1,54 @@
+"""The feed's view tabs keep a 44px tap target and stay clear of the strip's fade on a phone.
+
+Skipped when Chrome or Node is missing. Runs the web handler on a free port, not the live inbox."""
+import json
+import os
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+
+import pytest
+
+from agent_inbox import web
+
+CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+DRIVER = Path(__file__).parent / "browser" / "tabs.mjs"
+WIDTHS = (375, 390)
+pytestmark = pytest.mark.skipif(
+    not (shutil.which("node") and Path(CHROME).exists()), reason="needs Node and Google Chrome",
+)
+
+
+@pytest.fixture
+def measured(conn, monkeypatch):
+    monkeypatch.setenv("INBOX_ALLOW_INSECURE", "1")
+    server = web.make_server("127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        out = subprocess.check_output(
+            ["node", str(DRIVER), f"http://127.0.0.1:{server.server_address[1]}/", *map(str, WIDTHS)],
+            text=True, env={**os.environ, "CHROME": CHROME}, timeout=90,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    return {int(k): v for k, v in json.loads(out.strip().splitlines()[-1]).items()}
+
+
+def test_tabs_tap_target_is_44px(measured):
+    for width in WIDTHS:
+        tabs = measured[width]["tabs"]
+        assert len(tabs) == 5, (width, tabs)
+        for tab in tabs:
+            assert tab["bottom"] - tab["top"] >= 36, (width, tab)
+            assert tab["hitAbove"] and tab["hitBelow"], (width, tab)
+
+
+def test_topics_tab_clears_the_fade(measured):
+    for width in WIDTHS:
+        m = measured[width]
+        topics = m["tabs"][-1]
+        assert topics["label"] == "Topics", (width, m)
+        assert topics["right"] <= m["strip"]["fadeStart"], (width, m)
+        assert m["strip"]["scrollWidth"] <= m["strip"]["clientWidth"], (width, m)
