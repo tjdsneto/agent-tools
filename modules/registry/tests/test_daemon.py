@@ -433,6 +433,8 @@ def test_kill_without_pid_is_usage(tmp_registry):
 
 
 def test_kill_dead_pid_does_not_signal(tmp_registry, monkeypatch):
+    from agent_registry import store
+
     signaled = []
     monkeypatch.setattr("agent_registry.daemon.os.kill", lambda pid, sig: signaled.append((pid, sig)))
     monkeypatch.setattr("agent_registry.usage.sample_process", lambda pid: None)
@@ -447,13 +449,15 @@ def test_kill_dead_pid_does_not_signal(tmp_registry, monkeypatch):
         assert killed["exit_code"] == 1
         assert "no live pid" in killed["error"]
         assert signaled == []
-        live = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/live").read())
-        assert [s["session_id"] for s in live["active"]] == ["s"]
+        # Kill itself must not unregister; /api/live may later dead_pid-evict.
+        assert any(s.session_id == "s" for s in store.load().sessions)
     finally:
         stop_server(httpd)
 
 
 def test_kill_process_gone_does_not_unregister(tmp_registry, monkeypatch):
+    from agent_registry import store
+
     def gone(pid, sig):
         raise ProcessLookupError(pid)
 
@@ -471,8 +475,8 @@ def test_kill_process_gone_does_not_unregister(tmp_registry, monkeypatch):
         })
         killed = post(port, "kill_session", {"session_id": "s"})
         assert killed["exit_code"] == 1
-        live = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/live").read())
-        assert [s["session_id"] for s in live["active"]] == ["s"]
+        # Kill must not unregister; dead-pid eviction on /api/live is a separate path.
+        assert any(s.session_id == "s" for s in store.load().sessions)
     finally:
         stop_server(httpd)
 
