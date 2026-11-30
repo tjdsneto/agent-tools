@@ -108,6 +108,76 @@ def process_slash_title(pid: int) -> str | None:
     return match.group("cmd")[:FIRST_PROMPT_TITLE_MAX]
 
 
+_ANA_ROLE_RE = re.compile(
+    r"as the agent\s+`(?P<role>[A-Za-z0-9_-]+)`",
+    re.IGNORECASE,
+)
+_ANA_ITEMS_RE = re.compile(
+    r"You were started for items?\s+(?P<items>[0-9]{3,}(?:\s*,\s*[0-9]{3,})*)",
+    re.IGNORECASE,
+)
+
+
+def parse_ana_board_title(text: str) -> str | None:
+    """Short board title from an ana autopilot preamble (role · items).
+
+    Codex stores the full preamble as ``threads.title``; that is not a board
+    label. Returns e.g. ``worker · 0254, 0255`` or ``reviewer``, or None when
+    the text is not an ana preamble.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return None
+    role_m = _ANA_ROLE_RE.search(text)
+    if not role_m:
+        return None
+    role = role_m.group("role")
+    items_m = _ANA_ITEMS_RE.search(text)
+    if items_m:
+        items = ", ".join(
+            part.strip() for part in items_m.group("items").split(",") if part.strip()
+        )
+        title = f"{role} · {items}" if items else role
+    else:
+        title = role
+    return title[:FIRST_PROMPT_TITLE_MAX]
+
+
+def codex_ana_board_title(
+    session_id: str, db_path: Path | None = None
+) -> str | None:
+    """Board title for a Codex ana run from ``~/.codex/state_5.sqlite``.
+
+    Reads ``threads.title`` (and ``first_user_message`` as fallback) and
+    compresses an ana preamble into ``role · items``. Non-ana threads return
+    None so the board stays untitled rather than showing the full preamble.
+    """
+    if not isinstance(session_id, str) or not session_id.strip():
+        return None
+    path = db_path or (Path.home() / ".codex" / "state_5.sqlite")
+    if not path.is_file():
+        return None
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1)
+    except sqlite3.Error:
+        return None
+    try:
+        row = con.execute(
+            "SELECT title, first_user_message FROM threads WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+    if not row:
+        return None
+    for raw in row:
+        title = parse_ana_board_title(raw or "")
+        if title:
+            return title
+    return None
+
+
 def claude_tokens(
     session_id: str, projects_root: Path | None = None
 ) -> dict[str, int] | None:
