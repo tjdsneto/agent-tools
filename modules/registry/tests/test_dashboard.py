@@ -267,6 +267,51 @@ def test_board_actions_in_script(tmp_registry):
     assert claude.registry_id
 
 
+def _js_function(script, name):
+    start = script.index(f"function {name}(")
+    depth = 0
+    for i in range(script.index("{", start), len(script)):
+        if script[i] == "{":
+            depth += 1
+        elif script[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return script[start : i + 1]
+    raise AssertionError(f"unterminated function {name}")
+
+
+def test_board_row_shows_pid_only_when_known(tmp_registry):
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    httpd = make_server("127.0.0.1", 0)
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        home = urllib.request.urlopen(f"http://127.0.0.1:{port}/").read().decode()
+    finally:
+        httpd.shutdown()
+    script = home[home.index("<script"):]
+    funcs = "\n".join(_js_function(script, n) for n in ("esc", "interruptLabel", "metaBits"))
+    rows = [
+        {"status": "working", "model": "opus", "pid": 4242},
+        {"status": "working", "model": "opus"},
+        {"status": "working", "pid": "4242"},
+        {"status": "working", "pid": 0},
+    ]
+    program = funcs + "\nconsole.log(JSON.stringify(" + json.dumps(rows) + ".map((s) => metaBits(s))));"
+    out = subprocess.run([node, "-e", program], capture_output=True, text=True, check=True)
+    with_pid, without_pid, string_pid, zero_pid = json.loads(out.stdout)
+    assert '<span class="label">pid</span>4242</span>' in with_pid
+    for html in (without_pid, string_pid, zero_pid):
+        assert "pid" not in html
+
+
 def test_board_renders_intent_and_topic(tmp_registry):
     httpd = make_server("127.0.0.1", 0)
     port = httpd.server_address[1]

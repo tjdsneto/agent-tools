@@ -1162,6 +1162,9 @@
         '<span class="mono"><span class="label">model</span>' + esc(sess.model) + "</span>"
       );
     }
+    if (Number.isInteger(sess.pid) && sess.pid > 0) {
+      parts.push('<span class="mono"><span class="label">pid</span>' + sess.pid + "</span>");
+    }
     if (sess.issue) parts.push('<span class="mono">' + esc(sess.issue) + "</span>");
     if (sess.branch) parts.push('<span class="mono">' + esc(sess.branch) + "</span>");
     if (sess.pr && sess.pr.title) parts.push("<span>" + esc(sess.pr.title) + "</span>");
