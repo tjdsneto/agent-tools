@@ -73,6 +73,41 @@ def sample_process(pid: int) -> dict[str, float | int] | None:
     return {"cpu_percent": cpu, "memory_bytes": rss_kib * 1024}
 
 
+_PROCESS_SLASH_RE = re.compile(
+    r"""-p\s+(?P<q>['"])?(?P<cmd>/[A-Za-z0-9_-]+)(?P=q)?"""
+)
+
+
+def process_slash_title(pid: int) -> str | None:
+    """Title from a headless ``claude -p /slash`` cmdline when jsonl is not ready yet.
+
+    Budget / check-usage spawn ``claude -p /usage`` with no harness title and often
+    no jsonl until later, so the board would show untitled. Returns the slash
+    command (e.g. ``/usage``) or None.
+    """
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    try:
+        proc = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=2,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    cmd = (proc.stdout or "").strip()
+    if not cmd:
+        return None
+    match = _PROCESS_SLASH_RE.search(cmd)
+    if not match:
+        return None
+    return match.group("cmd")[:FIRST_PROMPT_TITLE_MAX]
+
+
 def claude_tokens(
     session_id: str, projects_root: Path | None = None
 ) -> dict[str, int] | None:

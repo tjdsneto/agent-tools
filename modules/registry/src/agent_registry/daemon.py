@@ -618,6 +618,7 @@ class DaemonHandler(DashboardHandler):
         views = self._sync_claude_titles(views)
         views = self._sync_intent_titles(views)
         views = self._sync_first_prompt_titles(views)
+        views = self._sync_process_slash_titles(views)
         views = self._sync_claude_models(views)
         open_ids = set(open_chats)
         for name in ("active", "stale", "attention"):
@@ -737,6 +738,37 @@ class DaemonHandler(DashboardHandler):
                 continue
             if prompt:
                 names[session_id] = prompt
+        if not names:
+            return views
+        return self._apply_harness_titles(views, names)
+
+    def _sync_process_slash_titles(self, views: dict[str, list]) -> dict[str, list]:
+        """Fill still-empty Claude titles from ``claude -p /slash`` process argv.
+
+        Headless `/usage` often has no jsonl yet, so first-prompt sync cannot
+        title them. Cap how many ps reads run per live poll.
+        """
+        candidates = [
+            view
+            for name in ("active", "stale", "attention")
+            for view in views[name]
+            if view.get("agent_type") == "claude"
+            and view.get("pid")
+            and not (view.get("title") or "").strip()
+        ]
+        if not candidates:
+            return views
+        names: dict[str, str] = {}
+        for view in candidates[:40]:
+            session_id = view.get("session_id")
+            if not session_id:
+                continue
+            try:
+                slash = usage.process_slash_title(int(view["pid"]))
+            except Exception:
+                continue
+            if slash:
+                names[session_id] = slash
         if not names:
             return views
         return self._apply_harness_titles(views, names)

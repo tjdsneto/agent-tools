@@ -32,7 +32,8 @@ SELF="$(cd "$(dirname "$0")" >/dev/null 2>&1 && pwd)/$(basename "$0")"
 CLAUDE="${CLAUDE_BIN:-}"
 [ -z "$CLAUDE" ] && { CLAUDE="$HOME/.nvm/versions/node/v20.20.2/bin/claude"; [ -x "$CLAUDE" ] || CLAUDE="$(command -v claude)"; }
 
-_usage_raw(){ "$CLAUDE" -p "/usage" 2>/dev/null; }
+# Title the board row: headless -p has no session_title; registry-hook reads this env.
+_usage_raw(){ AGENT_REGISTRY_TITLE=/usage "$CLAUDE" -p "/usage" 2>/dev/null; }
 _pct_from(){ printf '%s' "$1" | grep -oiE "current session: *[0-9]+%" | grep -oE "[0-9]+" | head -1; }
 # Parse "… resets Oct 17 at 1:10pm …" / "… resets Nov 15 at 6am …" from a line → epoch (local TZ).
 # Handles times with or without minutes. $1 = full raw usage, $2 = line marker (grep -i pattern).

@@ -23,8 +23,9 @@ def read_usage(reader):
         except (OSError, ValueError, KeyError, TypeError):
             pass
         try:
+            env = {**os.environ, 'AGENT_REGISTRY_TITLE': '/usage'}
             result = subprocess.run([reader, '-p', '/usage'], capture_output=True,
-                                    text=True, timeout=30)
+                                    text=True, timeout=30, env=env)
             raw = result.stdout if result.returncode == 0 else ''
         except (OSError, subprocess.TimeoutExpired):
             raw = ''
