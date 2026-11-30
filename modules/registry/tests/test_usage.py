@@ -654,6 +654,100 @@ def test_live_updates_cursor_title_when_composer_renamed(tmp_registry, monkeypat
         stop_server(httpd)
 
 
+def _live_rows(httpd):
+    live = json.loads(urllib.request.urlopen(
+        f"http://127.0.0.1:{httpd.server_address[1]}/api/live"
+    ).read())
+    return {s["session_id"]: s for s in live["active"] + live["stale"] + live["attention"]}
+
+
+def _no_model_title(*args, **kwargs):
+    raise AssertionError("the live sync must not ask a model for a title")
+
+
+def test_live_titles_claude_row_from_intent_until_harness_title(tmp_registry, monkeypatch):
+    from agent_registry import ops, store, topics
+
+    harness: dict[str, str] = {}
+    monkeypatch.setattr("agent_registry.usage.open_cursor_chats", lambda: {})
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_title",
+        lambda session_id, projects_root=None: harness.get(session_id),
+    )
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_model",
+        lambda session_id, projects_root=None: None,
+    )
+    monkeypatch.setattr("agent_registry.summarize.generate_summary", _no_model_title)
+    monkeypatch.setattr("agent_registry.summarize.call_ollama", _no_model_title)
+    ops.register(agent_type="claude", session_id="intent-only", directory="/demo", pid=None)
+    topics.set_intent("claude", "intent-only", "Fix untitled board rows")
+    httpd = serve_in_thread("127.0.0.1", 0)
+    try:
+        assert _live_rows(httpd)["intent-only"]["title"] == "Fix untitled board rows"
+        sess = next(s for s in store.load().sessions if s.session_id == "intent-only")
+        assert sess.title == "Fix untitled board rows"
+
+        harness["intent-only"] = "Board title fallback"
+        assert _live_rows(httpd)["intent-only"]["title"] == "Board title fallback"
+        sess = next(s for s in store.load().sessions if s.session_id == "intent-only")
+        assert sess.title == "Board title fallback"
+    finally:
+        stop_server(httpd)
+
+
+def test_live_composer_name_beats_intent_for_cursor_row(tmp_registry, monkeypatch):
+    from agent_registry import ops, topics
+
+    names: dict[str, str] = {}
+    monkeypatch.setattr("agent_registry.usage.open_cursor_chats", lambda: {})
+    monkeypatch.setattr(
+        "agent_registry.usage.cursor_composer_names",
+        lambda session_ids, db_path=None: {
+            sid: names[sid] for sid in session_ids if sid in names
+        },
+    )
+    ops.register(agent_type="cursor", session_id="chat", directory="/demo")
+    topics.set_intent("cursor", "chat", "Intent standing in")
+    httpd = serve_in_thread("127.0.0.1", 0)
+    try:
+        assert _live_rows(httpd)["chat"]["title"] == "Intent standing in"
+        names["chat"] = "Composer name"
+        assert _live_rows(httpd)["chat"]["title"] == "Composer name"
+    finally:
+        stop_server(httpd)
+
+
+def test_live_leaves_row_untitled_without_any_title_source(tmp_registry, monkeypatch):
+    from agent_registry import ops, store
+
+    monkeypatch.setattr("agent_registry.usage.open_cursor_chats", lambda: {})
+    monkeypatch.setattr(
+        "agent_registry.usage.cursor_composer_names",
+        lambda session_ids, db_path=None: {},
+    )
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_title",
+        lambda session_id, projects_root=None: None,
+    )
+    monkeypatch.setattr(
+        "agent_registry.usage.claude_session_model",
+        lambda session_id, projects_root=None: None,
+    )
+    monkeypatch.setattr("agent_registry.summarize.generate_summary", _no_model_title)
+    monkeypatch.setattr("agent_registry.summarize.call_ollama", _no_model_title)
+    ops.register(agent_type="claude", session_id="bare-claude", directory="/demo", pid=None)
+    ops.register(agent_type="cursor", session_id="bare-cursor", directory="/demo")
+    httpd = serve_in_thread("127.0.0.1", 0)
+    try:
+        rows = _live_rows(httpd)
+        assert not rows["bare-claude"].get("title")
+        assert not rows["bare-cursor"].get("title")
+        assert all(not s.title for s in store.load().sessions)
+    finally:
+        stop_server(httpd)
+
+
 def test_claude_files_remembers_paths_and_rescans_after_deletion(tmp_path, monkeypatch):
     from pathlib import Path
     from agent_registry.usage import _claude_files

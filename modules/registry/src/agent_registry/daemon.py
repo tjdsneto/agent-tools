@@ -94,6 +94,20 @@ def _session_by_id(session_id: str):
     return None
 
 
+def _intent_title(view: dict) -> str:
+    intent = view.get("intent")
+    if not isinstance(intent, dict):
+        return ""
+    title = intent.get("title")
+    return title.strip() if isinstance(title, str) else ""
+
+
+def _title_is_fallback(view: dict) -> bool:
+    """True when the row has no title, or only the intent standing in for one."""
+    title = (view.get("title") or "").strip()
+    return not title or title == _intent_title(view)
+
+
 def _prepare_command(op: str, params: Any):
     """Read op params. KeyError and TypeError here are client usage errors.
 
@@ -578,6 +592,7 @@ class DaemonHandler(DashboardHandler):
         views = self._include_open_cursor_chats(views, open_chats)
         views = self._sync_cursor_titles(views)
         views = self._sync_claude_titles(views)
+        views = self._sync_intent_titles(views)
         views = self._sync_claude_models(views)
         open_ids = set(open_chats)
         for name in ("active", "stale", "attention"):
@@ -623,6 +638,8 @@ class DaemonHandler(DashboardHandler):
 
         Only backfills missing titles (does not chase every rename) and caps
         how many jsonl scans run per live poll. Prefer sessions with a pid.
+        A title that is still the intent fallback counts as missing, so a
+        harness title replaces it once the jsonl has one.
         """
         candidates = [
             view
@@ -630,7 +647,7 @@ class DaemonHandler(DashboardHandler):
             for view in views[name]
             if view.get("agent_type") == "claude"
             and view.get("session_id")
-            and not (view.get("title") or "").strip()
+            and _title_is_fallback(view)
         ]
         if not candidates:
             return views
@@ -644,6 +661,26 @@ class DaemonHandler(DashboardHandler):
                 continue
             if title:
                 names[session_id] = title
+        if not names:
+            return views
+        return self._apply_harness_titles(views, names)
+
+    def _sync_intent_titles(self, views: dict[str, list]) -> dict[str, list]:
+        """Store the intent title on rows the harness syncs left untitled.
+
+        Runs after the harness syncs, which overwrite it once a harness title
+        exists. A row with no intent stays untitled: the daemon never asks a
+        model for a title.
+        """
+        names: dict[str, str] = {}
+        for name in ("active", "stale", "attention"):
+            for view in views[name]:
+                session_id = view.get("session_id")
+                if not session_id or (view.get("title") or "").strip():
+                    continue
+                intent = _intent_title(view)
+                if intent:
+                    names[session_id] = intent
         if not names:
             return views
         return self._apply_harness_titles(views, names)
