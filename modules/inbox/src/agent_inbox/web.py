@@ -111,7 +111,7 @@ main {{ max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }}
   -webkit-mask-image: linear-gradient(to left, transparent, #000 16px); }}
 .tabs .sm {{ display: none; }}
 @media (max-width: 479px) {{ .tabs {{ gap: 4px; }} .tabs a {{ padding: 0 10px; }} .tabs .lg {{ display: none; }} .tabs .sm {{ display: inline; }} }}
-@media (max-width: 379px) {{ .tabs a {{ padding: 0 9px; }} }}
+@media (max-width: 379px) {{ .tabs a {{ padding: 0 8px; }} }}
 .tools {{ display: flex; align-items: center; gap: 12px; }}
 .step {{ position: relative; display: inline-flex; align-items: center; gap: 2px; height: 36px; padding: 0 10px 0 14px; border-radius: 18px;
   background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }}
