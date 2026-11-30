@@ -619,6 +619,7 @@ class DaemonHandler(DashboardHandler):
         views = self._sync_intent_titles(views)
         views = self._sync_first_prompt_titles(views)
         views = self._sync_process_slash_titles(views)
+        views = self._sync_codex_ana_titles(views)
         views = self._sync_claude_models(views)
         open_ids = set(open_chats)
         for name in ("active", "stale", "attention"):
@@ -769,6 +770,35 @@ class DaemonHandler(DashboardHandler):
                 continue
             if slash:
                 names[session_id] = slash
+        if not names:
+            return views
+        return self._apply_harness_titles(views, names)
+
+    def _sync_codex_ana_titles(self, views: dict[str, list]) -> dict[str, list]:
+        """Fill still-empty Codex titles from an ana preamble in state_5.sqlite.
+
+        Autopilot sets AGENT_REGISTRY_TITLE for new ensures; this backfills
+        rows that registered without it. Cap scans per live poll.
+        """
+        candidates = [
+            view
+            for name in ("active", "stale", "attention")
+            for view in views[name]
+            if view.get("agent_type") == "codex"
+            and view.get("session_id")
+            and not (view.get("title") or "").strip()
+        ]
+        if not candidates:
+            return views
+        names: dict[str, str] = {}
+        for view in candidates[:40]:
+            session_id = view["session_id"]
+            try:
+                title = usage.codex_ana_board_title(session_id)
+            except Exception:
+                continue
+            if title:
+                names[session_id] = title
         if not names:
             return views
         return self._apply_harness_titles(views, names)
