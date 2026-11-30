@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Fail-open debug log of a host hook fire for hooks that do not go through registry-hook.
+# Reads the hook JSON payload on stdin. Always exits 0.
+set -u
+BIN="${AGENT_REGISTRY_BIN:-$(command -v agent-registry || true)}"
+INPUT=$(cat || true)
+
+read_field() {
+  printf '%s' "$INPUT" | python3 -c "$1" 2>/dev/null || true
+}
+
+SESSION_ID=$(read_field 'import sys,json
+d=json.load(sys.stdin)
+print(d.get("session_id") or d.get("sessionId") or d.get("conversation_id") or "")')
+HOOK_EVENT=$(read_field 'import sys,json
+d=json.load(sys.stdin)
+print(str(d.get("hook_event_name") or d.get("hookEventName") or "").strip())')
+HOST=$(read_field 'import sys,json
+d=json.load(sys.stdin)
+name=str(d.get("hook_event_name") or "").strip()
+if d.get("cursor_version") or (name[:1].islower()):
+    print("cursor")
+elif d.get("thread_id") or d.get("transcription_id"):
+    print("codex")
+else:
+    print("claude")
+')
+
+if [[ -n "$BIN" ]]; then
+  LOG_ARGS=(log debug hook --host "$HOST" --lifecycle "user-hook")
+  [[ -n "${HOOK_EVENT:-}" ]] && LOG_ARGS+=(--hook "$HOOK_EVENT")
+  [[ -n "${SESSION_ID:-}" ]] && LOG_ARGS+=(--session-id "$SESSION_ID")
+  if "$BIN" "${LOG_ARGS[@]}" >/dev/null 2>&1; then
+    exit 0
+  fi
+fi
+
+HOST="$HOST" HOOK_EVENT="$HOOK_EVENT" SESSION_ID="$SESSION_ID" python3 - <<'PY' 2>/dev/null || true
+import json, os
+from datetime import datetime, timezone
+from pathlib import Path
+level = (os.environ.get("AGENT_REGISTRY_LOG_LEVEL") or "debug").strip().lower()
+rank = {"debug": 10, "info": 20, "warning": 30, "error": 40}
+if rank.get("debug", 10) < rank.get(level, 10):
+    raise SystemExit(0)
+override = os.environ.get("AGENT_REGISTRY_LOG_PATH")
+reg = os.environ.get("AGENT_REGISTRY_PATH")
+if override:
+    path = Path(override)
+elif reg:
+    path = Path(reg).parent / "agent-registry.log"
+else:
+    path = Path.home() / ".local/share/agent-registry/agent-registry.log"
+path.parent.mkdir(parents=True, exist_ok=True)
+row = {
+    "ts": datetime.now(timezone.utc).isoformat(),
+    "level": "debug",
+    "msg": "hook",
+    "host": os.environ.get("HOST") or "",
+    "lifecycle": "user-hook",
+}
+hook = (os.environ.get("HOOK_EVENT") or "").strip()
+session = (os.environ.get("SESSION_ID") or "").strip()
+if hook:
+    row["hook"] = hook
+if session:
+    row["session"] = session
+with open(path, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+PY
+exit 0

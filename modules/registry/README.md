@@ -74,6 +74,14 @@ Low-level verbs still available: **register**, **ping**, **unregister** (prefer 
 
 All mutating commands that return a session (`register`, `update`, `ping`, `ensure`, `self`) print a JSON object to stdout, including `registry_id` where applicable. **Keep that ID private** — store it in the session process / sidecar only. Never publish it in shared output, skills, or human-facing `list` views.
 
+### log
+
+Append one leveled JSON line to `agent-registry.log` (beside the registry file; override with `AGENT_REGISTRY_LOG_PATH`). `AGENT_REGISTRY_LOG_LEVEL` filters (`debug` default). Host hooks write `debug` lines with `msg=hook`.
+
+```bash
+agent-registry log debug hook --host claude --lifecycle end --hook SessionEnd --session-id "$SESSION_ID"
+```
+
 ### ensure / heartbeat / end
 
 Host-hook lifecycle verbs. Prefer these over raw `register` / `ping` / `unregister` so the sidecar stays consistent.

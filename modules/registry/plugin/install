@@ -6,7 +6,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AGENT_TOOLS_ROOT="$(cd "$ROOT/../.." && pwd)"
 HOOK="$ROOT/plugin/scripts/registry-hook"
-chmod +x "$HOOK"
+HOOK_LOG="$ROOT/plugin/scripts/hook-log"
+chmod +x "$HOOK" "$HOOK_LOG"
 
 resolve_path() {
   local p="$1"
@@ -49,7 +50,7 @@ done
 
 rm -f "$HOME/.cursor/hooks/agent-registry.sh"
 
-ROOT="$ROOT" HOOK="$HOOK" python3 - <<'PY'
+ROOT="$ROOT" HOOK="$HOOK" HOOK_LOG="$HOOK_LOG" python3 - <<'PY'
 import json
 import os
 from datetime import datetime, timezone
@@ -57,6 +58,7 @@ from pathlib import Path
 
 root = os.environ["ROOT"]
 hook = os.environ["HOOK"]
+hook_log = os.environ["HOOK_LOG"]
 
 def load(path):
     file = Path(path)
@@ -75,6 +77,10 @@ def registry_command(cmd):
         or "registry-hook" in text
     )
 
+def hook_log_command(cmd):
+    text = str(cmd or "")
+    return "scripts/hook-log" in text or text.rstrip().endswith("/hook-log")
+
 settings_path = Path.home() / ".claude" / "settings.json"
 settings = load(settings_path) or {}
 hooks = {}
@@ -86,7 +92,10 @@ for event, groups in (settings.get("hooks") or {}).items():
             continue
         kept = [
             item for item in group["hooks"]
-            if not (isinstance(item, dict) and registry_command(item.get("command")))
+            if not (
+                isinstance(item, dict)
+                and (registry_command(item.get("command")) or hook_log_command(item.get("command")))
+            )
         ]
         if kept:
             group = dict(group)
@@ -94,6 +103,17 @@ for event, groups in (settings.get("hooks") or {}).items():
             kept_groups.append(group)
     if kept_groups:
         hooks[event] = kept_groups
+# User-settings hooks that never go through registry-hook still need a fire line.
+for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "SessionEnd"):
+    groups = list(hooks.get(event) or [])
+    groups.insert(0, {
+        "hooks": [{
+            "type": "command",
+            "command": hook_log,
+            "timeout": 5,
+        }]
+    })
+    hooks[event] = groups
 settings["hooks"] = hooks
 settings.setdefault("enabledPlugins", {})["agent-registry@agent-registry"] = True
 settings.setdefault("extraKnownMarketplaces", {})["agent-registry"] = {

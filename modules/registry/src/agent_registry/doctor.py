@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from agent_registry import archive, ops, session_state, store
+from agent_registry import applog, archive, ops, session_state, store
 from agent_registry.constants import EXIT_IO, EXIT_OK
 
 
@@ -62,6 +62,9 @@ def collect() -> dict:
     except OSError as e:
         lines.append(f"sidecar/data dir: FAIL — {e}")
         ok = False
+
+    log = applog.log_path()
+    lines.append(f"app log: {log} (level={applog.configured_level()})")
 
     return {"ok": ok, "lines": lines}
 

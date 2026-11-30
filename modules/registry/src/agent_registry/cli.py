@@ -10,7 +10,7 @@ from pathlib import Path
 # directory on sys.path[0], so the import needs `src/`, which contains the package.
 if __name__ == "__main__" and __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent_registry import archive, client, doctor, launch, process_parent, topic_cli
+from agent_registry import applog, archive, client, doctor, launch, process_parent, topic_cli
 from agent_registry.constants import (
     DASHBOARD_DEFAULT_PORT,
     EXIT_IO,
@@ -177,10 +177,28 @@ def main(argv: list[str] | None = None) -> int:
     daemon_sub.add_parser("start")
     daemon_sub.add_parser("stop")
 
+    p_log = sub.add_parser("log", help="append one leveled line to agent-registry.log")
+    p_log.add_argument("level", choices=sorted(applog.LEVEL_NAMES))
+    p_log.add_argument("message")
+    p_log.add_argument("--host", default=None)
+    p_log.add_argument("--lifecycle", default=None, help="ensure|ping|heartbeat|end")
+    p_log.add_argument("--hook", default=None, help="host hook event name, e.g. SessionEnd")
+    p_log.add_argument("--session-id", default=None)
+
     topic_cli.add_parsers(sub)
     args = parser.parse_args(argv)
     if args.cmd in topic_cli.COMMANDS:
         return topic_cli.run(args)
+    if args.cmd == "log":
+        applog.write(
+            args.level,
+            args.message,
+            host=args.host,
+            lifecycle=args.lifecycle,
+            hook=args.hook,
+            session=args.session_id,
+        )
+        return EXIT_OK
     try:
         if args.cmd == "daemon":
             return _daemon(args)
