@@ -26,7 +26,7 @@ Claude Code, Codex, and Cursor presence hooks, plus the skill those agents follo
 - `ensure`, `heartbeat`, and `end` call the CLI with `--type` set to the host. Claude also reads `~/.claude/sessions/<pid>.json` for the peer address and prints SessionStart context. — `plugin/scripts/registry-hook`
 - `heartbeat` and `end` also run `summarize` for that session. The hook exits 0 when the CLI is missing or the command fails. — `plugin/scripts/registry-hook`
 - Every `registry-hook` invocation appends one `debug` line (`msg=hook`) to the agent-registry log with `host`, `lifecycle` (`ensure`/`ping`/`heartbeat`/`end`), payload `hook` name when present, and `session`. Log failure never changes the hook exit. — `plugin/scripts/registry-hook`, `agent_registry.applog`
-- User hooks that do not go through `registry-hook` can run `plugin/scripts/hook-log`, which writes the same `debug` line with `lifecycle=user-hook`. — `plugin/scripts/hook-log`
+- User hooks that do not go through `registry-hook` can run `plugin/scripts/hook-log`, which writes the same `debug` line with `lifecycle=user-hook`. On a Claude/Codex/Cursor `SessionEnd` / `sessionEnd`, it also runs `agent-registry end` so a settings SessionEnd still unregisters when the plugin SessionEnd path was skipped. — `plugin/scripts/hook-log`
 - The log file defaults to `~/.local/share/agent-registry/agent-registry.log` (override `AGENT_REGISTRY_LOG_PATH`). `AGENT_REGISTRY_LOG_LEVEL` filters lines (`debug` < `info` < `warning` < `error`); default is `debug`. CLI: `agent-registry log <level> <message> …`. — `agent_registry.applog`, `cli`
 
 ## Install

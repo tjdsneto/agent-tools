@@ -68,7 +68,7 @@ Low-level verbs still available: **register**, **ping**, **unregister** (prefer 
 
 **Stale threshold:** 3600 seconds (1 hour) since last ping.
 
-**Archive reasons:** `unregister`, `prune`, `replace`.
+**Archive reasons:** `unregister`, `prune`, `replace`, `dead_pid`.
 
 ## CLI reference
 
@@ -376,7 +376,7 @@ agent-registry archive show <session_id> --full   # includes registry_id
 agent-registry archive purge --older-than 30d --yes
 ```
 
-- `list` — newest first; optional `--reason` (`unregister` | `prune` | `replace`), `--limit` (default 100), `--json`.
+- `list` — newest first; optional `--reason` (`unregister` | `prune` | `replace` | `dead_pid`), `--limit` (default 100), `--json`.
 - `show` — latest matching `session_id`; exit 2 if missing.
 - `purge` — drop archive lines older than N days (`30` or `30d`); requires `--yes`. Default retention is forever.
 

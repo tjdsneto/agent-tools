@@ -149,6 +149,12 @@ def register(
 
 
 def update(registry_id: str, **patches: Any) -> Session:
+    """Apply field patches. ``touch_ping`` (default True) refreshes last_ping.
+
+    Title/model backfill from the live board passes ``touch_ping=False`` so a
+    dead process is not kept looking fresh past prune / dead-pid eviction.
+    """
+    touch_ping = bool(patches.pop("touch_ping", True))
     clear_keys = {
         "clear_issue",
         "clear_pr",
@@ -232,7 +238,10 @@ def update(registry_id: str, **patches: Any) -> Session:
         if patches.get("clear_title"):
             sess.title = None
 
-        _advance_active(sess, now_iso())
+        if touch_ping:
+            _advance_active(sess, now_iso())
+        else:
+            sess.updated_at = now_iso()
         return sess
 
     return store.transact(_do_update)
@@ -347,6 +356,39 @@ def live_views(*, now: datetime | None = None) -> dict[str, list[dict]]:
         elif not blocked:
             active.append(view)
     return {"active": active, "stale": stale, "attention": attention}
+
+
+def evict_dead_pids() -> list[dict]:
+    """Archive rows whose recorded pid is gone. Cursor chats (no pid) are left alone."""
+    from agent_registry import session_state
+    from agent_registry.transport import pid_alive
+
+    reg = store.load()
+    doomed = [
+        s
+        for s in reg.sessions
+        if s.pid is not None and not pid_alive(s.pid)
+    ]
+    if not doomed:
+        return []
+
+    def _do(reg: RegistryFile) -> list[dict]:
+        remove_ids = {
+            s.registry_id
+            for s in reg.sessions
+            if s.pid is not None and not pid_alive(s.pid)
+        }
+        removed_sessions = [s for s in reg.sessions if s.registry_id in remove_ids]
+        for s in removed_sessions:
+            archive.append_session(s, reason="dead_pid")
+            try:
+                session_state.delete_state(s.agent_type, s.session_id)
+            except Exception:
+                pass
+        reg.sessions = [s for s in reg.sessions if s.registry_id not in remove_ids]
+        return [public_view(s) for s in removed_sessions]
+
+    return store.transact(_do)
 
 
 def evict_stale(*, now: datetime | None = None) -> list[dict]:
