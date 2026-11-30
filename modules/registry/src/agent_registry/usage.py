@@ -15,6 +15,9 @@ from urllib.parse import unquote, urlparse
 _CACHE_TTL_SECONDS = 5.0
 _CLAUDE_PATH_TTL_SECONDS = 30.0
 _CODEX_READ_CHUNK = 65536
+# Board title from the first user/slash turn when harness and intent left it empty.
+FIRST_PROMPT_TITLE_MAX = 80
+_COMMAND_NAME_RE = re.compile(r"<command-name>\s*([^<]+?)\s*</command-name>")
 _CLAUDE_TOKEN_KEYS = (
     "input_tokens",
     "output_tokens",
@@ -308,6 +311,101 @@ def _title_from_claude_jsonl(path: Path) -> str | None:
     except OSError:
         return None
     return custom or ai
+
+
+def claude_session_first_prompt(
+    session_id: str, projects_root: Path | None = None
+) -> str | None:
+    """First non-meta user or slash-command text from the session jsonl.
+
+    Used as a board title when harness and intent syncs left the row empty.
+    Slash turns are stored as ``<command-name>/usage</command-name>…``; that
+    name (including the leading slash) is the title. Meta caveat lines are
+    skipped. Trimmed and capped at ``FIRST_PROMPT_TITLE_MAX``. Never calls a
+    model.
+    """
+    if projects_root is not None:
+        return _claude_first_prompt_from_root(session_id, Path(projects_root))
+    root = Path.home() / ".claude" / "projects"
+
+    def load() -> dict[str, Any] | None:
+        prompt = _claude_first_prompt_from_root(session_id, root)
+        return {"prompt": prompt} if prompt else None
+
+    wrapped = _cached("claude-first-prompt", session_id, load)
+    if not isinstance(wrapped, dict):
+        return None
+    prompt = wrapped.get("prompt")
+    return prompt if isinstance(prompt, str) and prompt else None
+
+
+def _claude_first_prompt_from_root(session_id: str, root: Path) -> str | None:
+    paths = _claude_files(root, session_id)
+    if not paths:
+        return None
+    # Oldest file first so the chronologically first user turn wins across
+    # project dirs that share a session id.
+    paths.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0)
+    for path in paths:
+        prompt = _first_prompt_from_claude_jsonl(path)
+        if prompt:
+            return prompt
+    return None
+
+
+def _first_prompt_from_claude_jsonl(path: Path) -> str | None:
+    """Forward scan for the first non-meta user/slash text."""
+    try:
+        for obj in _iter_json_objects(path):
+            if obj.get("type") != "user":
+                continue
+            if obj.get("isMeta") is True:
+                continue
+            message = obj.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            text = _user_content_as_prompt(content)
+            if text:
+                return text
+    except OSError:
+        return None
+    return None
+
+
+def _user_content_as_prompt(content: Any) -> str | None:
+    """Turn a Claude user ``message.content`` into a capped board title."""
+    if isinstance(content, str):
+        match = _COMMAND_NAME_RE.search(content)
+        if match:
+            name = match.group(1).strip()
+            return _cap_prompt(name) if name else None
+        text = re.sub(r"<[^>]+>", "", content).strip()
+        return _cap_prompt(text) if text else None
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "text":
+                continue
+            raw = block.get("text")
+            if not isinstance(raw, str) or not raw.strip():
+                continue
+            match = _COMMAND_NAME_RE.search(raw)
+            if match:
+                name = match.group(1).strip()
+                if name:
+                    return _cap_prompt(name)
+            text = re.sub(r"<[^>]+>", "", raw).strip()
+            if text:
+                parts.append(text)
+        joined = " ".join(parts).strip()
+        return _cap_prompt(joined) if joined else None
+    return None
+
+
+def _cap_prompt(text: str) -> str:
+    text = text.strip()
+    if len(text) <= FIRST_PROMPT_TITLE_MAX:
+        return text
+    return text[:FIRST_PROMPT_TITLE_MAX].rstrip()
 
 
 def codex_tokens(
