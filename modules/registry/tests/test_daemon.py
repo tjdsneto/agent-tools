@@ -605,3 +605,66 @@ def test_open_workspace_opens_session_directory(tmp_registry, tmp_path, monkeypa
         assert missing["exit_code"] == 2
     finally:
         stop_server(httpd)
+
+
+def _live_request_outcome(monkeypatch, serve_live, *, reset_after_bytes=None):
+    """Run one /api/live request and report what reached handle_error."""
+    import socket
+    import struct
+    import threading
+
+    from agent_registry import daemon
+
+    monkeypatch.setattr(daemon.DaemonHandler, "_serve_live", serve_live)
+    httpd = serve_in_thread("127.0.0.1", 0)
+    errors = []
+    done = threading.Event()
+    shutdown_request = httpd.shutdown_request
+
+    def record_error(request, client_address):
+        import sys
+
+        errors.append(sys.exc_info()[1])
+
+    def finished(request):
+        shutdown_request(request)
+        done.set()
+
+    httpd.handle_error = record_error
+    httpd.shutdown_request = finished
+    try:
+        client = socket.create_connection(httpd.server_address)
+        client.sendall(b"GET /api/live HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        if reset_after_bytes is not None:
+            received = 0
+            while received < reset_after_bytes:
+                chunk = client.recv(65536)
+                assert chunk, "server closed before the body was mid-write"
+                received += len(chunk)
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        client.close()
+        assert done.wait(10), "request never finished"
+    finally:
+        stop_server(httpd)
+    return errors
+
+
+def test_board_closing_mid_live_write_leaves_no_traceback(tmp_registry, monkeypatch):
+    big = {"active": [{"summary": "x" * (32 * 1024 * 1024)}], "stale": [], "attention": []}
+
+    def serve_live(self):
+        self._json(big)
+
+    errors = _live_request_outcome(monkeypatch, serve_live, reset_after_bytes=1)
+    assert errors == []
+
+
+def test_unrelated_live_errors_still_reach_handle_error(tmp_registry, monkeypatch):
+    import errno
+
+    def serve_live(self):
+        raise OSError(errno.EIO, "unrelated output failure")
+
+    errors = _live_request_outcome(monkeypatch, serve_live)
+    assert len(errors) == 1
+    assert isinstance(errors[0], OSError) and errors[0].errno == errno.EIO
