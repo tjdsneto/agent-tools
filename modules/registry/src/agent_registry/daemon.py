@@ -9,12 +9,13 @@ import signal
 import socket
 import subprocess
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 from agent_registry import archive, doctor, lifecycle, ops, store, summarize, transport, usage
@@ -554,6 +555,79 @@ def attach_interrupt_reasons(views: dict[str, list]) -> None:
             sibling["interrupt_reason"] = reason
 
 
+
+# Board pollers that ask for the same registry state this close together share
+# one /api/live build instead of each rescanning transcripts, sqlite and ps.
+_LIVE_SHARE_SECONDS = 1.0
+
+
+class _LiveBuild:
+    """One /api/live body, built for the registry state named by `key`."""
+
+    def __init__(self, key: tuple[str, tuple[int, int] | None]) -> None:
+        self.key = key
+        self.done = threading.Event()
+        self.body: bytes | None = None
+        self.error: BaseException | None = None
+        self.finished_at = 0.0
+        self.shared = 0  # requests served by this build besides the one that ran it
+
+    def serves(self, key: tuple[str, tuple[int, int] | None], now: float) -> bool:
+        if key != self.key:
+            return False
+        if not self.done.is_set():
+            return True
+        return self.error is None and now - self.finished_at < _LIVE_SHARE_SECONDS
+
+
+_live_lock = threading.Lock()
+_live_build: _LiveBuild | None = None
+
+
+def _live_key() -> tuple[str, tuple[int, int] | None]:
+    return (str(registry_path()), _registry_signature())
+
+
+def shared_live_body(build: Callable[[], bytes]) -> bytes:
+    """The /api/live body, shared by pollers that see the same registry.
+
+    A request joins the build in flight, or reuses one that finished less than
+    _LIVE_SHARE_SECONDS ago, only when registry.json has not changed since that
+    build started. A registry write therefore always gets a fresh build.
+    """
+    global _live_build
+    key = _live_key()
+    with _live_lock:
+        entry = _live_build
+        if entry is not None and entry.serves(key, time.monotonic()):
+            entry.shared += 1
+            owner = False
+        else:
+            entry = _LiveBuild(key)
+            _live_build = entry
+            owner = True
+    if not owner:
+        entry.done.wait()
+        if entry.error is not None:
+            raise entry.error
+        return entry.body  # type: ignore[return-value]
+    try:
+        entry.body = build()
+    except BaseException as e:
+        entry.error = e
+        raise
+    finally:
+        entry.finished_at = time.monotonic()
+        entry.done.set()
+    return entry.body  # type: ignore[return-value]
+
+
+def _reset_live_share() -> None:
+    global _live_build
+    with _live_lock:
+        _live_build = None
+
+
 class DaemonHandler(DashboardHandler):
     def do_GET(self) -> None:
         path = urlparse(self.path).path
@@ -598,6 +672,12 @@ class DaemonHandler(DashboardHandler):
         self.wfile.flush()
 
     def _serve_live(self) -> None:
+        self._json_bytes(shared_live_body(self._build_live_body))
+
+    def _build_live_body(self) -> bytes:
+        return json.dumps(self._live_payload()).encode("utf-8")
+
+    def _live_payload(self) -> dict[str, Any]:
         try:
             ops.evict_dead_pids()
         except Exception:
@@ -605,10 +685,7 @@ class DaemonHandler(DashboardHandler):
         try:
             views = ops.live_views()
         except CorruptRegistryError:
-            self._json(
-                {"active": [], "stale": [], "attention": [], "corrupt": True}
-            )
-            return
+            return {"active": [], "stale": [], "attention": [], "corrupt": True}
         try:
             open_chats = usage.open_cursor_chats()
         except Exception:
@@ -622,8 +699,13 @@ class DaemonHandler(DashboardHandler):
         views = self._sync_codex_ana_titles(views)
         views = self._sync_claude_models(views)
         open_ids = set(open_chats)
+        # A stale or blocked row sits in two lists as one object: sample it once.
+        sampled: set[int] = set()
         for name in ("active", "stale", "attention"):
             for view in views[name]:
+                if id(view) in sampled:
+                    continue
+                sampled.add(id(view))
                 usage.attach_usage(view)
                 if (
                     view.get("agent_type") == "cursor"
@@ -631,7 +713,7 @@ class DaemonHandler(DashboardHandler):
                 ):
                     view["cursor_open"] = True
         attach_interrupt_reasons(views)
-        self._json(views)
+        return views
 
     def _cursor_views(self, views: dict[str, list]) -> list[dict]:
         return [
@@ -1088,6 +1170,7 @@ def serve_in_thread(host: str, port: int) -> ThreadingHTTPServer:
 
 def stop_server(httpd: ThreadingHTTPServer) -> None:
     stop_background()
+    _reset_live_share()
     httpd.shutdown()
     httpd.server_close()
     _clear_identity()
