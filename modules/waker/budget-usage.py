@@ -83,8 +83,29 @@ def deepseek_balance(data):
     }
 
 
+def _load_budget_env_file() -> None:
+    """Pull DEEPSEEK_API_KEY from ~/.config/agent-tools/.env when the process env lacks it."""
+    if os.environ.get('DEEPSEEK_API_KEY', '').strip():
+        return
+    path = Path(os.environ.get('BUDGET_ENV_FILE', Path.home() / '.config' / 'agent-tools' / '.env'))
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding='utf-8').splitlines():
+        line = line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, _, value = line.partition('=')
+        if key.strip() != 'DEEPSEEK_API_KEY':
+            continue
+        value = value.strip().strip('"').strip("'")
+        if value:
+            os.environ['DEEPSEEK_API_KEY'] = value
+        return
+
+
 def deepseek_token():
     """Same 1Password item as claude-deepseek; DEEPSEEK_API_KEY wins for tests/Hermes."""
+    _load_budget_env_file()
     env = os.environ.get('DEEPSEEK_API_KEY', '').strip()
     if env:
         return env
