@@ -51,17 +51,17 @@ Add `--json` for machine-readable output (`{"success":…,"data":…}`); add
 
 ```bash
 # contacts: name → phone + JID
-wacli --read-only contacts search "Frascareli"
+wacli --read-only contacts search "Maria"
 wacli --read-only contacts show <jid-or-phone>
 
 # chats
-wacli --read-only chats list --query "Wood Design"
+wacli --read-only chats list --query "<chat name>"
 wacli --read-only chats list --unread
 
-# search message text (FTS5 full-text search)
+# search message text (FTS5 full-text search; give it a non-empty query)
 wacli --read-only messages search "comprovante" --after 2026-11-01
 wacli --read-only messages search "pix" --chat "<number, JID or exact name>" --context-before 2 --context-after 2
-wacli --read-only messages search "" --chat <jid> --has-media --type document
+wacli --read-only messages search "boleto" --chat <jid> --has-media --type document
 
 # a chat's history, newest first (--asc for oldest first)
 wacli --read-only messages list --chat <jid> --limit 100
@@ -132,13 +132,21 @@ retrying.
 ### Query a copy, never the live database
 
 WhatsApp holds the database open. Copy it with its write-ahead log, then
-query the copy:
+query the copy. The copy is Tiago's whole private chat history: make it
+readable by him alone (`umask 077`) and delete it when you are done.
 
 ```bash
 WA="$HOME/Library/Group Containers/group.net.whatsapp.WhatsApp.shared"
+umask 077
 cp -f "$WA/ChatStorage.sqlite"     /tmp/wa-ChatStorage.sqlite
 cp -f "$WA/ChatStorage.sqlite-wal" /tmp/wa-ChatStorage.sqlite-wal 2>/dev/null || true
 cp -f "$WA/ChatStorage.sqlite-shm" /tmp/wa-ChatStorage.sqlite-shm 2>/dev/null || true
+```
+
+When the task is finished, remove all three copies:
+
+```bash
+rm -f /tmp/wa-ChatStorage.sqlite /tmp/wa-ChatStorage.sqlite-wal /tmp/wa-ChatStorage.sqlite-shm
 ```
 
 Never write to anything under `$WA`.
@@ -166,7 +174,7 @@ sqlite3 /tmp/wa-ChatStorage.sqlite <<'SQL'
 SELECT Z_PK, ZPARTNERNAME, ZCONTACTJID,
        datetime(ZLASTMESSAGEDATE+978307200,'unixepoch','localtime') AS last_msg
 FROM ZWACHATSESSION
-WHERE ZPARTNERNAME LIKE '%Frasca%'
+WHERE ZPARTNERNAME LIKE '%Maria%'
 ORDER BY ZLASTMESSAGEDATE DESC LIMIT 20;
 SQL
 ```
@@ -190,11 +198,11 @@ SQL
 ```
 
 `ZMEDIALOCALPATH` is a relative path. Resolve it under `$WA/Message/` first,
-then under `$WA/`, and use whichever exists (`ls` it; don't assume). A file
-seen on this Mac:
+then under `$WA/`, and use whichever exists (`ls` it; don't assume). The
+shape of a file seen on this Mac:
 
 ```
-$WA/Message/Media/119808129499183@lid/1/8/185657ce-3855-4f16-9de6-15e9a2e9bc32.jpg
+$WA/Message/Media/<jid>/1/8/<uuid>.jpg
 ```
 
 The folder is the chat's JID, then two hashed sub-folders, then a UUID file
