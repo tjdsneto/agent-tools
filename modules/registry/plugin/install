@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Point Claude Code, Codex, and Cursor at this repo's plugin.
+# Point Claude Code, Codex, Cursor, and Antigravity (agy) at this repo's plugin.
 # Removes the old launcher symlink from tjdsneto-setup when it points here.
+# dsh uses Cordis (see plugin/dsh/README.md); this script only documents that path.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -200,6 +201,61 @@ if "[marketplaces.agent-registry]" not in text:
     if text and not text.endswith("\n"):
         text += "\n"
     codex.write_text(text + block, encoding="utf-8")
+
+# Antigravity / Gemini CLI: ~/.gemini/config/hooks.json (named hooks merged by event).
+agy_path = Path.home() / ".gemini" / "config" / "hooks.json"
+agy_path.parent.mkdir(parents=True, exist_ok=True)
+agy = load(agy_path) or {}
+if not isinstance(agy, dict):
+    agy = {}
+template = load(Path(root) / "plugin" / "antigravity" / "hooks.json") or {}
+# Replace placeholders with the absolute registry-hook + lifecycle event.
+event_to_lifecycle = {
+    "SessionStart": "ensure",
+    "PreInvocation": "ping",
+    "PostInvocation": "ping",
+    "Stop": "heartbeat",
+}
+for hook_name, events in template.items():
+    if not isinstance(events, dict):
+        continue
+    block = dict(agy.get(hook_name) or {})
+    for event, handlers in events.items():
+        if event == "enabled":
+            block["enabled"] = handlers
+            continue
+        lifecycle = event_to_lifecycle.get(event)
+        if not lifecycle or not isinstance(handlers, list):
+            continue
+        command = f"{hook} agy {lifecycle}"
+        kept = []
+        for item in handlers:
+            if not isinstance(item, dict):
+                continue
+            kept.append({
+                "type": item.get("type") or "command",
+                "command": command,
+                "timeout": item.get("timeout", 15),
+            })
+        # Drop prior registry-hook agy lines for this event, then add ours.
+        prior = block.get(event) or []
+        filtered = []
+        for entry in prior if isinstance(prior, list) else []:
+            cmd = ""
+            if isinstance(entry, dict):
+                cmd = str(entry.get("command") or "")
+                inner = entry.get("hooks")
+                if isinstance(inner, list) and inner and isinstance(inner[0], dict):
+                    cmd = str(inner[0].get("command") or cmd)
+            if registry_command(cmd) and " agy " in cmd:
+                continue
+            filtered.append(entry)
+        # Antigravity SessionStart/PreInvocation/Stop take a flat handler list.
+        block[event] = filtered + kept
+    agy[hook_name] = block
+save(agy_path, agy)
 PY
 
 echo "agent-registry plugin installed from $ROOT"
+echo "antigravity hooks: $HOME/.gemini/config/hooks.json (host agy)"
+echo "dsh: Cordis plugin not auto-installed — see $ROOT/plugin/dsh/README.md"

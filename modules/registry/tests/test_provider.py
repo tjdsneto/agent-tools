@@ -12,6 +12,13 @@ def test_register_defaults_provider_in_export(tmp_registry):
     assert resolve_provider(sess.agent_type, sess.provider) == "anthropic"
 
 
+def test_agy_and_dsh_default_providers(tmp_registry):
+    assert resolve_provider("agy", None) == "google"
+    assert resolve_provider("dsh", None) == "deepseek"
+    assert ops.register(agent_type="agy", session_id="agy1", directory="/p").to_dict()["provider"] == "google"
+    assert ops.register(agent_type="dsh", session_id="dsh1", directory="/p").to_dict()["provider"] == "deepseek"
+
+
 def test_register_explicit_deepseek_on_claude(tmp_registry):
     sess = ops.register(
         agent_type="claude",

@@ -33,6 +33,8 @@ DEFAULT_PROVIDERS: dict[str, str] = {
     "claude": "anthropic",
     "codex": "openai",
     "cursor": "cursor-plan",
+    "agy": "google",
+    "dsh": "deepseek",
 }
 
 

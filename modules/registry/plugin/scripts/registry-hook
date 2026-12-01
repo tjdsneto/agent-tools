@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# registry-hook <claude|cursor|codex> <ensure|heartbeat|ping|end>
+# registry-hook <claude|cursor|codex|agy|dsh> <ensure|heartbeat|ping|end>
 # Fail open. Cursor prints {"continue":true} on ping and {} or its session-start line otherwise.
 # Claude and Codex ensure print SessionStart context (the conversation core and the topic line); Cursor's goes in additional_context. Claude and Codex prompts print the topic line.
+# Antigravity (`agy`) hooks print {} (optional injectSteps later). dsh Cordis plugin calls the same events.
 set -u
 HOST="${1:-}"
 EVENT="${2:-}"
@@ -33,10 +34,18 @@ read_field() {
 
 SESSION_ID=$(read_field 'import sys,json
 d=json.load(sys.stdin)
-print(d.get("session_id") or d.get("sessionId") or d.get("conversation_id") or "")')
+print(
+  d.get("session_id") or d.get("sessionId")
+  or d.get("conversation_id") or d.get("conversationId")
+  or ""
+)')
 CWD=$(read_field 'import sys,json
 d=json.load(sys.stdin)
-print(d.get("cwd") or d.get("working_directory") or "")')
+cwd = d.get("cwd") or d.get("working_directory") or ""
+if cwd:
+  print(cwd); raise SystemExit
+paths = d.get("workspacePaths") or d.get("workspace_paths") or d.get("workspace_roots") or []
+print(paths[0] if isinstance(paths, list) and paths and isinstance(paths[0], str) else "")')
 {
   IFS= read -r IS_CURSOR
   IFS= read -r HOOK_EVENT
@@ -57,7 +66,11 @@ print(roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str
 fi
 PARENT=$(read_field 'import sys,json
 d=json.load(sys.stdin)
-print(d.get("parent_session_id") or d.get("parentSessionId") or "")')
+print(
+  d.get("parent_session_id") or d.get("parentSessionId")
+  or d.get("parentConversationId") or d.get("parent_conversation_id")
+  or ""
+)')
 MODEL=$(read_field 'import sys,json
 d=json.load(sys.stdin)
 # Prefer the structured id when Cursor has one. "default" is a real
@@ -84,6 +97,12 @@ if [[ -z "$PROVIDER" && "$HOST" == "claude" ]]; then
   case "${ANTHROPIC_BASE_URL:-}" in
     *[Dd][Ee][Ee][Pp][Ss][Ee][Ee][Kk]*) PROVIDER=deepseek ;;
   esac
+fi
+if [[ -z "$PROVIDER" && "$HOST" == "agy" ]]; then
+  PROVIDER=google
+fi
+if [[ -z "$PROVIDER" && "$HOST" == "dsh" ]]; then
+  PROVIDER=deepseek
 fi
 TRANSCRIPT=$(read_field 'import sys,json
 d=json.load(sys.stdin)

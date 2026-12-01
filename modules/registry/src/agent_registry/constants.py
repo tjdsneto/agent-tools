@@ -22,4 +22,8 @@ SESSION_ENV = {
     "claude": "CLAUDE_CODE_SESSION_ID",
     "codex": "CODEX_THREAD_ID",
     "cursor": "CURSOR_CONVERSATION_ID",
+    # Antigravity CLI (`agy`) — hooks carry conversationId; no stable public env yet.
+    "agy": "AGY_CONVERSATION_ID",
+    # DeepSeek Harness — Cordis session id once the registry Cordis plugin lands.
+    "dsh": "DSH_SESSION_ID",
 }

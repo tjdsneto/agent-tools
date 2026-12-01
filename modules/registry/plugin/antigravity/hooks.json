@@ -1,0 +1,25 @@
+{
+  "agent-registry": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "REGISTRY_HOOK SessionStart",
+        "timeout": 15
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "REGISTRY_HOOK PreInvocation",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "REGISTRY_HOOK Stop",
+        "timeout": 15
+      }
+    ]
+  }
+}

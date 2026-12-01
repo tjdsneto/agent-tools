@@ -10,76 +10,100 @@ description: >-
 
 # Add a harness, provider, or model
 
-Three different things. Do not collapse them into one name.
+Three different things. Do not collapse them into one name. Full matrix (checked 2026-12-01): `tmp/harness-surface-matrix.md` in agent-tools (regenerate from this skill when it drifts).
 
 | Term | Means | Examples |
 |---|---|---|
-| **Harness** | The agent runtime: hooks, session id, tools, wake/resume, transcripts | Claude Code, Cursor Agent, Codex CLI, DeepSeek Harness (`dsh`), Google Antigravity (`agy`) |
-| **Provider** | The billing / rate-limit account `agt budget` and inbox hold read | anthropic, deepseek, openai, cursor-plan, google |
-| **Model** | The concrete model id the session runs | `claude-fable-…`, `deepseek-flash[1m]`, Gemini Carbon |
+| **Harness** | The agent runtime: hooks, session id, tools, wake/resume, transcripts | `claude`, `cursor`, `codex`, `agy` (Antigravity), `dsh` (DeepSeek Harness) |
+| **Provider** | The billing / rate-limit account `agt budget` and inbox hold read | `anthropic`, `deepseek`, `openai`, `cursor-plan`, `google` |
+| **Model** | The concrete model id the session runs | `claude-fable-…`, `deepseek-flash[1m]`, Gemini Flash |
 
-A launch recipe (Ana’s `engines.deepseek` → `claude-deepseek`) sets **both** a harness and a provider. The registry row must record them separately: `agent_type` stays the **harness**; `provider` is the budget key (see issue 0050).
+`agent_type` = harness. `provider` = budget key (issue 0050 / `docs/specs/harness-provider.md`). A launch recipe (Ana `engines.deepseek` → `claude-deepseek`) sets **both**.
 
-Decide which of the three you are adding. Most work touches only one column; a brand-new product (Antigravity) often needs harness + provider together.
+Decide which column you are adding. Most work touches one; a new product (Antigravity) often needs harness + provider.
 
-## When this skill applies
+## Easy path (do this in order)
 
-- A new CLI/IDE agent appears on the machine (or in a project).
-- A new API key / prepaid account should show in `agt budget` or Herdr usage.
-- Hold/wake/inbox mis-attributes a session (Claude harness on DeepSeek credit).
-- Someone asks what to update to “support” a new stack.
+1. **Name the three** — Write harness slug, provider slug, and one sample model id on one line.
+2. **Open the matching checklist** below; every **Required** row for that column.
+3. **Wire + install** — Code in agent-tools, then say what install/reload is waiting (`modules/registry/plugin/install`, Herdr reload, Ana allow-list). Do not run installs until Tiago says to.
+4. **Smoke** — One live session on the board: correct `agent_type`, `provider`, model string. `agt registry list` shows it; inbox hold uses provider.
+5. **Leave crumbs** — Update this skill’s “Known harnesses” if the hook shape was new; append a line to the surface matrix if a new surface appeared.
 
 ## Checklist — harness (new runtime)
 
-Work top to bottom. Skip rows that do not apply (e.g. no interactive wake).
-
-1. **Identity** — Stable harness id (lowercase slug). Session env var that holds the session id (`SESSION_ENV` in the registry). How hooks learn cwd, model, title, parent.
-2. **Registry plugin / hooks** — `ensure` / heartbeat / end on the harness’s hook events. Register as `agent_type=<harness>`. Pass `provider` when known; never overload harness with the billing name.
-3. **Presence & board** — Live/dead detection, optional process title tricks, dashboard/Herdr engine mark (icon).
-4. **Wake / transport** — How `agt registry wake` reaches a stopped or idle session (CLI resume flags, headless, peer socket). Document “unsupported” if none.
-5. **Tokens / usage attach** — Per-session token snapshot if transcripts expose it (`usage.py` pattern). Separate from account windows.
-6. **Inbox asker** — `agt inbox ask --engine <harness> --session-id …` mapping. Reachability rules that key off harness (alive, peer, headless).
-7. **Ana / autopilot (if launched unattended)** — `config.json` engines argv, allow-lists, boundaries. Recipe may point at a wrapper binary.
-8. **Skills / manifest** — Which `manifest.toml` `[skill.*] engines` lists include the new harness. `install.sh` / skill linking.
-9. **Conversation / session-context** — Whether SessionStart injects the conversation core the same way.
-10. **Tests** — Hook/lifecycle fixture; wake if claimed; board mark.
+| # | Surface | Where | Required |
+|---|---|---|---|
+| 1 | Session id | `SESSION_ENV` in `modules/registry/src/agent_registry/constants.py`; hook payload field (`session_id` / `conversationId`) | yes |
+| 2 | Default provider | `DEFAULT_PROVIDERS` in `models.py` | yes |
+| 3 | Registry hook host | `plugin/scripts/registry-hook` accepts `<host> ensure\|ping\|heartbeat\|end`; parse cwd / model / parent | yes |
+| 4 | Hook install | Claude/Cursor/Codex/agy via `plugin/install`; **dsh = Cordis** (`plugin/dsh/README.md`) | yes |
+| 5 | Wake | `transport.py` allow-list + resume flags — or document unsupported | yes |
+| 6 | Board / Herdr mark | `cockpit/herdr/mods/cockpit-agents` `ENGINE` (+ icon under herdr-app icons) | yes |
+| 7 | Inbox asker | `agt inbox ask --engine <harness>` + reach rules that key harness for alive/headless | yes |
+| 8 | Tokens attach | `usage.py` if transcripts expose it | optional |
+| 9 | Ana engine recipe | `ana/autopilot/config.json` `engines.<name>` argv | if unattended |
+| 10 | Skills manifest | `manifest.toml` `[skill.*] engines` | if skills should list it |
+| 11 | Conversation inject | SessionStart / `session-context` (agy: optional `injectSteps`) | optional |
+| 12 | Tests | ensure/register fixture; provider default; hook field parse | yes |
 
 ## Checklist — provider (new billing account)
 
-1. **Reader** — Add a bounded reader to `modules/waker/budget-usage.py` (isolated process, never print secrets). Prefer env override for tests + 1Password/`op` or OS keychain for live.
-2. **Shape** — Prefer the provider’s native shape (rate windows **or** prepaid balance). Do not invent fake percentages.
-3. **`agt budget available`** — Gate when a model on this provider is runnable (`available` / `unavailable` / `unknown`).
-4. **Fixtures + tests** — `tests/fixtures/budget/`, failure isolation (`no key`, `http N`, unread).
-5. **Herdr Cockpit usage** — Column or meter in `cockpit/herdr/mods/cockpit-usage` (and agents mark if needed). Reload Herdr after.
-6. **Inbox hold** — Reachability uses **provider**, not harness. Map provider → reader (DeepSeek balance, Claude windows, Codex session limits, …).
-7. **Docs** — README budget section; fixture README if the response shape is non-obvious.
+| # | Surface | Where | Required |
+|---|---|---|---|
+| 1 | Reader | `modules/waker/budget-usage.py` (isolated; no secrets in output) | yes |
+| 2 | Native shape | Rate windows **or** prepaid — do not invent % | yes |
+| 3 | `agt budget available` | Gate runnable / not | yes |
+| 4 | Fixtures + tests | `tests/fixtures/budget/` | yes |
+| 5 | Herdr usage strip | `cockpit-usage` column | yes |
+| 6 | Inbox hold | `agent_inbox.reach` maps **provider** → reader | yes |
+| 7 | Docs | README / fixture note | optional |
 
 ## Checklist — model (new family or id)
 
-1. **Availability** — `agt budget available --engine/--provider … --model …` family matching (Claude family windows) or provider-level flag (DeepSeek `is_available`).
-2. **Defaults in wrappers** — Shim env (`ANTHROPIC_MODEL`, Antigravity model picker, `dsh` Models page). Document personal-vs-work data boundaries when the API leaves the region/vendor you expect.
-3. **Ana agent configs** — Per-agent `model` / fallbacks strings.
-4. **Board display** — Model string on the row; no new harness required if only the id changes.
+1. Availability matching (`available --model` family or provider-level flag).
+2. Wrapper defaults (shim env, Antigravity `--model`, dsh Models page).
+3. Ana agent `model` / `fallbacks` strings.
+4. Board already shows `model`; no new harness for an id-only change.
+
+## Known harnesses (hook shape)
+
+| Harness | Hook system | Install target | Session id field | Default provider |
+|---|---|---|---|---|
+| `claude` | Claude plugin hooks | `plugin/install` → Claude settings + marketplace | `session_id` | `anthropic` (or `deepseek` via Base URL) |
+| `cursor` | `~/.cursor/hooks.json` | same install | conversation id | `cursor-plan` |
+| `codex` | `~/.codex/hooks.json` | same install | thread id | `openai` |
+| `agy` | Antigravity / Gemini `hooks.json` | same install → `~/.gemini/config/hooks.json` | `conversationId` | `google` |
+| `dsh` | **Cordis plugin** (not hooks.json) | manual profile overlay; see `plugin/dsh/README.md` | TBD Cordis session | `deepseek` |
+
+### Antigravity events we use
+
+`SessionStart` → ensure · `PreInvocation` → ping · `Stop` → heartbeat. Payload: `conversationId`, `workspacePaths[]`, optional `parentConversationId`. Global file: `~/.gemini/config/hooks.json` (not `antigravity-cli/settings.json`).
+
+### dsh note
+
+`dsh plugin` needs `pnpm` on PATH. Until the Cordis registry plugin ships, register with:
+
+`AGENT_REGISTRY_PROVIDER=deepseek agt registry ensure --type dsh --session-id <id> --directory <cwd>`
 
 ## Project-local follow-up
 
-agent-tools owns the shared CLI, registry, budget, and skills. A **project** may still need:
-
 - `.ana/settings.json` autopilot `engines` allow-list
-- Project hooks or `.agents/hooks.json` (Antigravity) / Claude plugin enablement
-- Cockpit persona or Hermes profile model routes
-
-Say so at the end of the work: what is waiting on a project install or Herdr reload.
+- Project `.agents/hooks.json` (agy) if hooks should be workspace-scoped
+- Cockpit persona / Hermes model routes
+- Herdr reload after icon or usage-strip changes
 
 ## Anti-patterns
 
-- Naming a harness after a model vendor (`deepseek` as `agent_type` when the binary is still Claude Code).
-- Gating hold on Anthropic windows for a session whose provider is DeepSeek (or Google).
-- Shipping a budget reader that prints API keys or upstream error bodies.
-- Adding only a Herdr icon and skipping registry hooks / wake / inbox.
+- Naming a harness after a vendor (`deepseek` as `agent_type` when the binary is still Claude Code).
+- Holding DeepSeek/Google sessions on Anthropic windows.
+- Printing API keys or upstream error bodies from budget readers.
+- Shipping only a Herdr icon and skipping hooks / wake / inbox.
+- Editing `~/.gemini/config/hooks.json` by hand in a way that drops other named hooks (impeccable, etc.) — always merge via `plugin/install`.
 
 ## Related
 
-- Registry split: `.ana/issues/0050-registry-harness-provider.md`
-- Budget surface: `agt budget usage` / `modules/waker/budget-usage.py`
-- Existing harness hooks: `modules/registry/plugin/scripts/registry-hook`
+- Spec: `modules/registry/docs/specs/harness-provider.md`
+- Matrix snapshot: `tmp/harness-surface-matrix.md`
+- Budget: `agt budget` / `modules/waker/budget-usage.py`
+- Hooks: `modules/registry/plugin/scripts/registry-hook`, `plugin/install`, `plugin/antigravity/hooks.json`, `plugin/dsh/README.md`
