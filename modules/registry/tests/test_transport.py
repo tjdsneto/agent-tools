@@ -489,6 +489,32 @@ def test_cursor_wake_always_resumes(tmp_registry, tmp_path):
     assert calls[0][1] == "/proj"
 
 
+def test_agy_wake_always_resumes(tmp_registry):
+    lifecycle.ensure("agy", "conv-1", "/proj")
+    view = resolve_session("conv-1", alive_check=lambda pid: True)
+    assert view["agent_type"] == "agy"
+    assert view["provider"] == "google"
+    assert view["alive"] is False
+    calls = []
+
+    def runner(argv, cwd):
+        calls.append((argv, cwd))
+        return "ok", 0
+
+    out = wake("conv-1", "continue", runner=runner)
+    assert out["mode"] == "resume"
+    assert out["result"] == "landed"
+    assert calls[0][0] == [
+        "agy",
+        "--conversation",
+        "conv-1",
+        "--dangerously-skip-permissions",
+        "--print",
+        "continue",
+    ]
+    assert calls[0][1] == "/proj"
+
+
 def test_cli_resolve_and_wake(tmp_registry, tmp_path, capsys, monkeypatch, inproc_daemon):
     assert main([
         "ensure", "--type", "claude", "--session-id", "uuid-1", "--directory", "/proj",

@@ -76,6 +76,8 @@ Decide which column you are adding. Most work touches one; a new product (Antigr
 | `agy` | Antigravity / Gemini `hooks.json` | same install → `~/.gemini/config/hooks.json` | `conversationId` | `google` |
 | `dsh` | **Cordis plugin** (not hooks.json) | manual profile overlay; see `plugin/dsh/README.md` | TBD Cordis session | `deepseek` |
 
+Wake: `agy` resumes via `transport.agy_resume_argv` → `agy --conversation <id> --print <msg>`. `dsh` still documents unsupported until Cordis resume lands.
+
 ### Antigravity events we use
 
 `SessionStart` → ensure · `PreInvocation` → ping · `Stop` → heartbeat. Payload: `conversationId`, `workspacePaths[]`, optional `parentConversationId`. Global file: `~/.gemini/config/hooks.json` (not `antigravity-cli/settings.json`).
