@@ -88,12 +88,36 @@ def deepseek_balance(data):
     }
 
 
-def deepseek_credit_meter(row, directory=None):
-    """Attach used_pct from a high-water mark of total (API has no rate windows).
+def deepseek_credit_budget(path=None):
+    """Fixed USD/CNY ceiling for the credit bar; API has no original top-up amount.
 
-    Balance fields are current remaining only. Remember the highest total seen per
-    currency so spend can fill a bar the same way Claude/Cursor/Codex fill theirs.
-    A top-up that raises total lifts the mark; spending against it raises used_pct.
+    Order: DEEPSEEK_CREDIT_BUDGET env, then ~/.config/agent-tools/deepseek-credit-budget
+    (or DEEPSEEK_CREDIT_BUDGET_FILE). Missing/invalid → None (high-water fallback).
+    """
+    raw = os.environ.get('DEEPSEEK_CREDIT_BUDGET', '').strip()
+    if raw:
+        try:
+            value = number(float(raw))
+            return value if value > 0 else None
+        except ValueError:
+            return None
+    file_path = Path(path) if path is not None else Path(
+        os.environ.get('DEEPSEEK_CREDIT_BUDGET_FILE',
+                       str(Path.home() / '.config' / 'agent-tools' / 'deepseek-credit-budget')))
+    try:
+        text = file_path.read_text(encoding='utf-8').strip().splitlines()[0].strip()
+        value = number(float(text))
+        return value if value > 0 else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def deepseek_credit_meter(row, directory=None, budget=None):
+    """Attach used_pct / high for the Herdr credit bar.
+
+    Prefer a configured fixed budget (what “full” means). The public balance API
+    only returns remaining credit, not historical top-ups. If no budget is set,
+    fall back to a remembered high-water mark of total.
     """
     if not isinstance(row, dict) or 'error' in row:
         return row
@@ -101,26 +125,34 @@ def deepseek_credit_meter(row, directory=None):
     currency = row['currency']
     if currency not in ('USD', 'CNY'):
         raise ValueError('invalid currency')
+    if budget is None:
+        budget = deepseek_credit_budget()
     directory = Path(directory) if directory is not None else budget_cache_dir()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = directory / 'deepseek-credit-high.json'
-    high = total
-    try:
-        saved = json.loads(path.read_text())
-        if saved.get('currency') == currency:
-            high = max(total, number(float(saved['high'])))
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    path.write_text(json.dumps({'currency': currency, 'high': round(high, 2)}))
+    if budget is not None:
+        # Top-ups above the configured budget expand the tank so the bar stays ≤100%.
+        high = max(budget, total)
+    else:
+        high = total
+        try:
+            saved = json.loads(path.read_text())
+            if saved.get('currency') == currency:
+                high = max(total, number(float(saved['high'])))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        path.write_text(json.dumps({'currency': currency, 'high': round(high, 2)}))
     used = 0.0 if high <= 0 else round(100.0 * (1.0 - (total / high)), 1)
-    # Clamp float noise; empty credit with a remembered high is fully used.
     if total <= 0 and high > 0:
         used = 100.0
     elif used < 0:
         used = 0.0
     elif used > 100:
         used = 100.0
-    return {**row, 'used_pct': used, 'high': round(high, 2)}
+    out = {**row, 'used_pct': used, 'high': round(high, 2)}
+    if budget is not None:
+        out['budget'] = round(budget, 2)
+    return out
 
 
 def _load_budget_env_file() -> None:
