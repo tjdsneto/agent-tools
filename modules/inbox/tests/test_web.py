@@ -84,7 +84,8 @@ def test_answer_posts_and_a_second_answer_conflicts(conn, http):
     e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     status, location, _ = _post(http, f"/e/{e['id']}/answer", "value=b&via=web")
     assert status == 303
-    assert location == f"/e/{e['id']}"
+    # No next in the form: Finish, back to the inbox.
+    assert location == "/"
     assert store.get_entry(conn, e["id"])["state"] == "answered"
     status, _, body = _post(http, f"/e/{e['id']}/answer", "value=a&via=web")
     assert status == 409
@@ -362,15 +363,60 @@ def test_next_walks_the_feed_and_survives_reading_and_answering(conn, http):
     _, page = _get(http, f"/e/{last}")
     # The last one finishes: back to the inbox.
     assert '<a class="step" href="/" title="Finish (J)">Finish' in page
-    # An answered question has left the feed; the answer form carries Next through the post.
+    # An answered question has left the feed; the answer form carries Next and the post lands there.
     q = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     conn.execute("UPDATE entries SET delivery = delivery || '{\"reachability\": \"live\"}' WHERE id = %s", (q["id"],))
     _, page = _get(http, f"/e/{q['id']}")
     assert f'action="/e/{q["id"]}/answer?next={top}"' in page
     status, location, _ = _post(http, f"/e/{q['id']}/answer?next={top}", "value=a")
-    assert status == 303 and location == f"/e/{q['id']}?next={top}"
+    assert status == 303 and location == f"/e/{top}"
     _, page = _get(http, location)
-    assert f'<a class="step" href="/e/{top}" rel="next" title="Next (J)">' in page
+    # Middle and last already left Active (read); top is the last unread, so Next is Finish.
+    assert '<a class="step" href="/" title="Finish (J)">Finish' in page
+
+
+def test_entry_dismiss_clears_unreachable_and_undelivered(conn, http):
+    open_q = store.create_entry(
+        conn, "ask", validate_request({"title": "Gone", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-gone",
+    )
+    conn.execute(
+        "UPDATE entries SET delivery = delivery || '{\"reachability\": \"unreachable\"}' WHERE id = %s",
+        (open_q["id"],),
+    )
+    next_post = store.create_entry(conn, "post", validate_request({"title": "After"}, "post"), script="cron")
+    _, page = _get(http, f"/e/{open_q['id']}")
+    assert "Dismiss clears it from the inbox." in page
+    assert f'action="/e/{open_q["id"]}/dismiss?next={next_post["id"]}"' in page
+    status, location, _ = _post(http, f"/e/{open_q['id']}/dismiss?next={next_post['id']}", "")
+    assert status == 303 and location == f"/e/{next_post['id']}"
+    assert store.get_entry(conn, open_q["id"])["state"] == "withdrawn"
+
+    failed = store.create_entry(
+        conn, "ask", validate_request({"title": "Stuck", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-stuck",
+    )
+    conn.execute("UPDATE entries SET state = 'undelivered', answer = '{\"value\": \"a\", \"via\": \"web\"}'::jsonb WHERE id = %s", (failed["id"],))
+    _, page = _get(http, f"/e/{failed['id']}")
+    assert f'action="/e/{failed["id"]}/dismiss"' in page
+    status, location, _ = _post(http, f"/e/{failed['id']}/dismiss", "")
+    assert status == 303 and location == "/"
+    assert store.get_entry(conn, failed["id"])["delivery"]["dismissed"] is True
+    assert store.get_entry(conn, failed["id"])["state"] == "undelivered"
+
+
+def test_live_open_question_cannot_be_dismissed(conn, http):
+    e = store.create_entry(
+        conn, "ask", validate_request({"title": "Live", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-live",
+    )
+    conn.execute("UPDATE entries SET delivery = delivery || '{\"reachability\": \"live\"}' WHERE id = %s", (e["id"],))
+    _, page = _get(http, f"/e/{e['id']}")
+    assert f'action="/e/{e["id"]}/dismiss"' not in page
+    status, _, body = _post(http, f"/e/{e['id']}/dismiss", "")
+    assert status == 400
+    assert "cannot be dismissed" in body
+    assert store.get_entry(conn, e["id"])["state"] == "open"
 
 
 def test_history_lists_the_newest_first(conn, http):

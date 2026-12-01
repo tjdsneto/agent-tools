@@ -391,7 +391,7 @@ document.querySelectorAll("form").forEach((form) => {
   form.addEventListener("submit", (e) => {
     const btn = e.submitter;
     const action = (btn && btn.getAttribute("formaction")) || form.getAttribute("action") || "";
-    if (!/\\/e\\/[^/?]+\\/(answer|followup)/.test(action)) return;
+    if (!/\\/e\\/[^/?]+\\/(answer|followup|dismiss)/.test(action)) return;
     if (form.dataset.sending) { e.preventDefault(); return; }
     form.dataset.sending = "1";
     leaving = true;
@@ -994,8 +994,19 @@ def _closed_notice(delivery: dict) -> str:
         later = f" at {when}" if when else " later"
         return f'<p class="notice warn">This session is out of tokens. You can answer{_esc(later)}.</p>'
     if word == "unreachable":
-        return '<p class="notice err">This session can\'t be reached, so an answer can\'t be delivered.</p>'
+        return (
+            '<p class="notice err">This session can\'t be reached, so an answer can\'t be delivered. '
+            "Dismiss clears it from the inbox.</p>"
+        )
     return ""
+
+
+def _dismiss_form(entry_id: str, then: str) -> str:
+    """Clear this entry from the queue: withdraw when open and unreachable, hide when undelivered."""
+    return (
+        f'<form method="post" action="/e/{_esc(entry_id)}/dismiss{then}">'
+        '<button class="btn" type="submit">Dismiss</button></form>'
+    )
 
 
 def _shown(entry: dict, value) -> str:
@@ -1150,6 +1161,9 @@ def _entry_page(
     if source.get("url"):
         parts.append(f'<p class="source"><a href="{_esc(source["url"])}" target="_blank" rel="noopener">Open source</a></p>')
     parts.append(_answered(entry))
+    if entry["kind"] == "ask" and entry["state"] == "undelivered" and not _dismissed(entry):
+        # The answer already failed to land; dismiss only hides it from the feed.
+        parts.append(_dismiss_form(entry["id"], then))
     if entry["kind"] == "ask" and entry["state"] == "open":
         delivery = entry.get("delivery") or {}
         parts.append(_closed_notice(delivery))
@@ -1178,6 +1192,9 @@ def _entry_page(
             f'<input class="field" name="comment" placeholder="{hint}" aria-label="Comment">'
             f"{_control_buttons(control)}</fieldset>{clarify}</form>"
         )
+        # Spec: unreachable is answer-disabled; dismiss is the way out (withdraws the open ask).
+        if delivery.get("reachability") == "unreachable":
+            parts.append(_dismiss_form(entry["id"], then))
     parts.append(_thread(entry))
     if (entry.get("asker") or {}).get("session_id"):
         parts.append(
@@ -1332,7 +1349,7 @@ def open_count(conn) -> int:
 
 
 def dismiss(conn, entry_id: str) -> None:
-    row = conn.execute("SELECT id, kind, state FROM entries WHERE id = %s", (entry_id,)).fetchone()
+    row = conn.execute("SELECT id, kind, state, delivery FROM entries WHERE id = %s", (entry_id,)).fetchone()
     if row is None:
         raise NotFoundError(f"no entry {entry_id}")
     if row["kind"] == "post":
@@ -1340,7 +1357,15 @@ def dismiss(conn, entry_id: str) -> None:
             raise ValidationError(f"{entry_id} cannot be dismissed")
         store.archive(conn, entry_id)
         return
-    if row["kind"] != "ask" or row["state"] != "undelivered":
+    if row["kind"] != "ask":
+        raise ValidationError(f"{entry_id} cannot be dismissed")
+    # Open and unreachable: withdraw so waiters and the waiting count clear (hide alone would leave it open).
+    if row["state"] == "open":
+        if (row["delivery"] or {}).get("reachability") != "unreachable":
+            raise ValidationError(f"{entry_id} cannot be dismissed")
+        store.withdraw(conn, entry_id, note_later=True)
+        return
+    if row["state"] != "undelivered":
         raise ValidationError(f"{entry_id} cannot be dismissed")
     with conn.transaction():
         locked = conn.execute("SELECT delivery FROM entries WHERE id = %s FOR UPDATE", (entry_id,)).fetchone()
@@ -1409,7 +1434,7 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and match:
             self._show(match.group(1), 200, None, _query_value(qs, "next"))
             return
-        match = re.fullmatch(r"/e/([^/]+)/(answer|followup)", path)
+        match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss)", path)
         if method == "POST" and match:
             self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"))
             return
@@ -1448,6 +1473,8 @@ class InboxHandler(BaseHTTPRequestHandler):
                         comment=(form.get("comment") or [""])[0],
                         via="web",
                     )
+                elif action == "dismiss":
+                    dismiss(conn, entry_id)
                 else:
                     kind = (form.get("clarify") or [""])[0]
                     text = clarify_text(kind, entry_id) if kind else (form.get("text") or [""])[0]
@@ -1457,6 +1484,11 @@ class InboxHandler(BaseHTTPRequestHandler):
             return
         except ValidationError as exc:
             self._show(entry_id, 400, str(exc), after)
+            return
+        # Answer and dismiss walk on: the form already carried the next feed row (or none → Finish).
+        # A follow-up leaves the question open, so stay on this entry.
+        if action in ("answer", "dismiss"):
+            self._redirect(f"/e/{quote(after)}" if after else "/")
             return
         self._redirect(f"/e/{quote(entry_id)}" + (f"?next={quote(after)}" if after else ""))
 
