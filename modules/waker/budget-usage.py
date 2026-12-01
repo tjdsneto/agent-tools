@@ -49,6 +49,53 @@ def codex_windows(data):
     return result
 
 
+def deepseek_balance(data):
+    """DeepSeek exposes prepaid credit, not Claude-style rate-limit windows."""
+    if not isinstance(data.get('is_available'), bool):
+        raise ValueError('invalid availability')
+    infos = data.get('balance_infos')
+    if not isinstance(infos, list) or not infos:
+        raise ValueError('missing balance')
+    preferred = None
+    for entry in infos:
+        if not isinstance(entry, dict):
+            raise ValueError('invalid balance row')
+        currency = entry.get('currency')
+        total = entry.get('total_balance')
+        if currency not in ('USD', 'CNY') or not isinstance(total, str) or not total.strip():
+            raise ValueError('invalid balance row')
+        # Reject non-numeric strings without accepting bools-as-numbers via float().
+        amount = number(float(total))
+        row = {
+            'currency': currency,
+            'total': round(amount, 2),
+            'granted': round(number(float(entry['granted_balance'])), 2),
+            'topped_up': round(number(float(entry['topped_up_balance'])), 2),
+        }
+        if preferred is None or currency == 'USD':
+            preferred = row
+    return {
+        'available': data['is_available'],
+        'currency': preferred['currency'],
+        'total': preferred['total'],
+        'granted': preferred['granted'],
+        'topped_up': preferred['topped_up'],
+    }
+
+
+def deepseek_token():
+    """Same 1Password item as claude-deepseek; DEEPSEEK_API_KEY wins for tests/Hermes."""
+    env = os.environ.get('DEEPSEEK_API_KEY', '').strip()
+    if env:
+        return env
+    result = subprocess.run(
+        ['op', 'read', 'op://Private/DeepSeek - API Key/credential', '--account', 'my.1password.com'],
+        capture_output=True, text=True)
+    if result.returncode or not result.stdout.strip():
+        return None
+    return result.stdout.strip()
+
+
 def read_claude():
     result = subprocess.run([str(Path(__file__).with_name('claude-budget')), '_usage-snapshot'],
                             capture_output=True, text=True, check=True)
@@ -102,6 +149,20 @@ def read_codex():
         process.stdout.close()
 
 
+def read_deepseek():
+    token = deepseek_token()
+    if not token:
+        return {'error': 'no key'}
+    request = urllib.request.Request(
+        'https://api.deepseek.com/user/balance',
+        headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            return deepseek_balance(json.load(response))
+    except urllib.error.HTTPError as error:
+        return {'error': f'http {error.code}'}
+
+
 def bounded_read(engine, timeout=TIMEOUT):
     process = subprocess.Popen([sys.executable, __file__, engine], stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, text=True, start_new_session=True)
@@ -133,13 +194,14 @@ def main():
             raise TimeoutError()
         signal.signal(signal.SIGTERM, timed_out)
         try:
-            value = {'claude': read_claude, 'cursor': read_cursor, 'codex': read_codex}[sys.argv[1]]()
+            value = {'claude': read_claude, 'cursor': read_cursor, 'codex': read_codex,
+                     'deepseek': read_deepseek}[sys.argv[1]]()
         except Exception:
             # Never serialize exception text: upstream errors may carry credentials or bodies.
             value = UNREAD.copy()
     else:
-        engines = ['claude', 'cursor', 'codex']
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        engines = ['claude', 'cursor', 'codex', 'deepseek']
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             value = dict(zip(engines, pool.map(bounded_read, engines)))
     print(json.dumps(value, allow_nan=False))
 

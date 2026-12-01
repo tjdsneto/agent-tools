@@ -85,12 +85,15 @@ Architecture: [`docs/superpowers/specs/2026-11-19-agent-tools-design.md`](docs/s
 - Assistant personas live in a separate repo.
 - Orchestration rules come from the upstream [maestro](https://github.com/jtsternberg/claude-plugins/tree/main/plugins/maestro) plugin. `conversation` overrides only its parts about talking to the person.
 
-`agt budget usage` reads the three providers concurrently, with a 30-second
-limit per reader. It prints one JSON object keyed by `claude`, `cursor`, and
-`codex`; a failed provider has only an `error` (`unread`, `no login`, or
-`http <code>`). Cursor uses its CLI keychain login; Codex uses the app-server
-account API without a generation. Claude uses the existing `/usage` reader.
-`snapshot` remains Claude-only and keeps its key=value output.
+`agt budget usage` reads the four providers concurrently, with a 30-second
+limit per reader. It prints one JSON object keyed by `claude`, `cursor`,
+`codex`, and `deepseek`; a failed provider has only an `error` (`unread`,
+`no login`, `no key`, or `http <code>`). Cursor uses its CLI keychain login;
+Codex uses the app-server account API without a generation. Claude uses the
+existing `/usage` reader. DeepSeek reads prepaid credit from
+`GET /user/balance` (same 1Password item as `claude-deepseek`, or
+`DEEPSEEK_API_KEY`). `snapshot` remains Claude-only and keeps its key=value
+output.
 
 ### Model budget availability
 
@@ -98,8 +101,10 @@ account API without a generation. Claude uses the existing `/usage` reader.
 `unavailable`, or `unknown` (exit 0). A matching family needs readable session and
 weekly percentages: either at 88% or higher is unavailable; both below 88% are
 available. Family aliases and versioned names such as `claude-fable-4-5` match
-case-insensitively. A different family, unsupported engine (including Codex), or
-failed/unreadable usage returns unknown. Missing arguments exit 2.
+case-insensitively. `--engine deepseek` uses DeepSeek's balance `is_available`
+flag (model name is ignored). A different Claude family, unsupported engine
+(including Codex), or failed/unreadable usage returns unknown. Missing
+arguments exit 2.
 
 Availability calls share a locked 60-second usage cache in
 `~/.cache/agent-tools/budget`; `BUDGET_CACHE_DIR` overrides that directory.

@@ -57,7 +57,10 @@ for line in sys.stdin:
         codex.chmod(0o755)
         self.env.update(CODEX_BIN=str(codex), CODEX_PID=str(self.path / 'codex-pid'),
                         CODEX_CALLS=str(self.path / 'codex-calls'),
-                        CURSOR_CALLS=str(self.path / 'cursor-calls'))
+                        CURSOR_CALLS=str(self.path / 'cursor-calls'),
+                        DEEPSEEK_CALLS=str(self.path / 'deepseek-calls'))
+        # Prefer the fixture key path over any real shell DEEPSEEK_API_KEY.
+        self.env.pop('DEEPSEEK_API_KEY', None)
 
     def cli(self, *args):
         return subprocess.run([str(ROOT / 'agt/agt'), 'budget', *args],
@@ -78,6 +81,11 @@ for line in sys.stdin:
     def test_codex_without_reading_usage(self):
         self.assertEqual(self.available('gpt-6-astra', 'codex'), 'unknown')
         self.assertFalse(self.count.exists())
+
+    def test_deepseek_available_from_balance(self):
+        self.assertEqual(self.available('deepseek-flash', 'deepseek'), 'available')
+        self.assertFalse(self.count.exists())
+        self.assertTrue((self.path / 'deepseek-calls').exists())
 
     def test_session_exhaustion(self):
         self.raw.write_text(FIXTURE.replace('12%', '88%'))
@@ -136,7 +144,7 @@ for line in sys.stdin:
 
     def test_usage_contract_and_server_cleanup(self):
         value = self.usage()
-        self.assertEqual(set(value), {'claude', 'cursor', 'codex'})
+        self.assertEqual(set(value), {'claude', 'cursor', 'codex', 'deepseek'})
         self.assertEqual(value['claude']['session_pct'], 12)
         self.assertEqual(value['claude']['week_pct'], 24)
         self.assertEqual(value['claude']['week_family'], 'Fable')
@@ -149,9 +157,13 @@ for line in sys.stdin:
         self.assertEqual(value['codex'], {'primary_pct': 12, 'primary_window_mins': 300,
                          'primary_reset': 1795798800, 'weekly_pct': 34,
                          'weekly_window_mins': 10080, 'weekly_reset': 1796256000})
+        self.assertEqual(value['deepseek'], {
+            'available': True, 'currency': 'USD', 'total': 9.78,
+            'granted': 0.0, 'topped_up': 9.78})
         self.assertEqual(self.count.read_text().splitlines(), ['read'])
         self.assertEqual((self.path / 'codex-calls').read_text().splitlines(),
                          ['initialize', 'initialized', 'account/rateLimits/read'])
+        self.assertEqual((self.path / 'deepseek-calls').read_text(), 'read')
         with self.assertRaises(ProcessLookupError):
             os.kill(int((self.path / 'codex-pid').read_text()), 0)
 
@@ -160,7 +172,10 @@ for line in sys.stdin:
                                     ('CURSOR_FAIL', 'cursor', 'unread'),
                                     ('NO_LOGIN', 'cursor', 'no login'),
                                     ('HTTP_ERROR', 'cursor', 'http 401'),
-                                    ('CODEX_FAIL', 'codex', 'unread')]:
+                                    ('CODEX_FAIL', 'codex', 'unread'),
+                                    ('DEEPSEEK_NO_KEY', 'deepseek', 'no key'),
+                                    ('DEEPSEEK_HTTP_ERROR', 'deepseek', 'http 401'),
+                                    ('DEEPSEEK_FAIL', 'deepseek', 'unread')]:
             with self.subTest(flag=flag):
                 self.env[flag] = '1'
                 value = self.usage()
@@ -196,6 +211,10 @@ for line in sys.stdin:
             module.cursor_windows(data)
         with self.assertRaises((KeyError, TypeError)):
             module.codex_windows({'rateLimits': {'primary': None}})
+        deepseek = json.loads((ROOT / 'tests/fixtures/budget/deepseek.json').read_text())
+        self.assertEqual(module.deepseek_balance(deepseek)['currency'], 'USD')
+        with self.assertRaises(ValueError):
+            module.deepseek_balance({'is_available': True, 'balance_infos': []})
 
     def test_usage_help(self):
         result = self.cli()

@@ -69,6 +69,24 @@ case "$cmd" in
       esac
     done
     [ -n "$engine" ] && [ -n "$model" ] || { echo "available: need --engine ENGINE --model MODEL" >&2; exit 2; }
+    if [ "$engine" = deepseek ]; then
+      # Prepaid credit, not rate windows: DeepSeek's /user/balance is_available flag.
+      snap="$(python3 "$(dirname "$SELF")/budget-usage.py" deepseek 2>/dev/null)" || { echo unknown; exit 0; }
+      printf '%s' "$snap" | python3 -c 'import json,sys
+try:
+  d=json.load(sys.stdin)
+except Exception:
+  print("unknown"); raise SystemExit
+if d.get("error"):
+  print("unknown")
+elif d.get("available") is True:
+  print("available")
+elif d.get("available") is False:
+  print("unavailable")
+else:
+  print("unknown")'
+      exit 0
+    fi
     [ "$engine" = claude ] || { echo unknown; exit 0; }
     raw="$(python3 "$(dirname "$SELF")/budget-usage-cache.py" "$CLAUDE")" || { echo unknown; exit 0; }
     sp="$(_pct_from "$raw")"; wp="$(_week_pct_from "$raw")"
