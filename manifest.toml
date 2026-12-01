@@ -42,7 +42,7 @@ name = "registry"
 group = "see"
 summary = "Presence for every session: where it runs, its intent and topics, forks, and waking a session by id. Engine hooks keep it current."
 cli = ["agt registry"]
-skills = ["session-awareness"]
+skills = ["session-awareness", "add-harness"]
 works_in = "C Cu Cx"
 
 [[tool]]
@@ -123,9 +123,9 @@ works_in = "C"
 [[tool]]
 name = "budget"
 group = "keep-going"
-summary = "Reads the account's 5-hour and weekly usage windows."
+summary = "Reads each provider's account windows or prepaid credit (Claude, Cursor, Codex, DeepSeek)."
 cli = ["agt budget"]
-skills = ["check-usage"]
+skills = ["check-usage", "add-harness"]
 works_in = "C Cu"
 
 [[tool]]
@@ -255,3 +255,6 @@ engines = ["claude"]
 
 [skill.tool-registry]
 engines = ["claude", "cursor"]
+
+[skill.add-harness]
+engines = ["claude", "cursor", "codex"]

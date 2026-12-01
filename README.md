@@ -21,7 +21,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
-| registry | Presence for every session: where it runs, its intent and topics, forks, and waking a session by id. Engine hooks keep it current. | `agt registry` | `session-awareness` | C Cu Cx |
+| registry | Presence for every session: where it runs, its intent and topics, forks, and waking a session by id. Engine hooks keep it current. | `agt registry` | `session-awareness`, `add-harness` | C Cu Cx |
 | sessions | List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit. | `agt sessions` | `session-awareness`, `claude-session-mngr`, `session-locate` | C |
 
 ### Talk — between the person and their sessions
@@ -46,7 +46,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | waker | Wakes registered long-running sessions when the token window resets; survives sleep and closed terminals. | `agt waker` | `session-waker` | C |
-| budget | Reads the account's 5-hour and weekly usage windows. | `agt budget` | `check-usage` | C Cu |
+| budget | Reads each provider's account windows or prepaid credit (Claude, Cursor, Codex, DeepSeek). | `agt budget` | `check-usage`, `add-harness` | C Cu |
 | fresh-continuation | Banks a slim continuation and prints the command to resume in a fresh session. | — | `fresh-continuation` | C Cu |
 | chatgpt-handoff | Hands work to ChatGPT on the phone through Tray, and picks the answer back up. | — | `chatgpt-handoff`, `chatgpt-pickup` | C Cu (pickup: Cx) |
 
