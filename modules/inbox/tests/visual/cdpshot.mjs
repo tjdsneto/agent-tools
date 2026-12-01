@@ -11,12 +11,10 @@
 // Env: PROBE=<js expression> is evaluated after load and printed (it may change the page, e.g.
 // open a <details>); NOSHOT=1 skips the PNG. Uses Node's built-in WebSocket (Node 22+), no deps.
 // Exit 0 on a good shot, 3 when the page doesn't match the viewport or scheme asked for.
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { spawnThrowawayChrome } from "../browser/throwaway-chrome.mjs";
 
-const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [out, url, w, h, scheme = "light"] = process.argv.slice(2);
 if (!out || !url || !w || !h || !["light", "dark"].includes(scheme)) {
 	console.error("usage: node cdpshot.mjs <out.png> <url> <width> <height> <light|dark>");
@@ -27,27 +25,24 @@ const height = Number(h);
 const mobile = width < 600;
 
 // A throwaway profile, so headless Chrome never attaches to the browser you are using.
-const profile = mkdtempSync(join(tmpdir(), "cdpshot-"));
-const chrome = spawn(CHROME, [
-	"--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
-	`--user-data-dir=${profile}`, "--remote-debugging-port=0", "--window-size=1280,1400", "about:blank",
-], { stdio: "ignore" });
+const { chrome, profile, cleanup } = spawnThrowawayChrome({
+	prefix: "cdpshot-",
+	extraArgs: ["--hide-scrollbars"],
+	timeoutMs: 40000,
+	onTimeout: () => console.error(`${basename(out)}: timed out`),
+});
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function finish(code) {
-	clearTimeout(killer);
-	chrome.kill("SIGTERM");
+	try {
+		chrome.kill("SIGTERM");
+	} catch {
+		/* already gone */
+	}
 	await sleep(300);
-	rmSync(profile, { recursive: true, force: true });
+	cleanup();
 	process.exit(code);
 }
-
-const killer = setTimeout(() => {
-	console.error(`${basename(out)}: timed out`);
-	chrome.kill("SIGKILL");
-	rmSync(profile, { recursive: true, force: true });
-	process.exit(2);
-}, 40000);
 
 let port;
 for (let i = 0; i < 100 && !port; i++) {

@@ -3,20 +3,13 @@
 //   node height.mjs <entry-url>
 //
 // Prints one JSON line: { iframeHeight }.
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
-const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const url = process.argv[2];
-const profile = mkdtempSync(join(tmpdir(), "height-"));
-const chrome = spawn(CHROME, [
-	"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-	`--user-data-dir=${profile}`, "--remote-debugging-port=0", "--window-size=1280,1400", "about:blank",
-], { stdio: "ignore" });
+const { chrome, profile, cleanup } = spawnThrowawayChrome({ prefix: "height-", timeoutMs: 30000 });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const killer = setTimeout(() => { chrome.kill("SIGKILL"); rmSync(profile, { recursive: true, force: true }); process.exit(2); }, 30000);
 
 let port;
 for (let i = 0; i < 100 && !port; i++) {
@@ -59,9 +52,8 @@ for (let i = 0; i < 50; i++) {
 
 console.log(JSON.stringify({ iframeHeight }));
 
-clearTimeout(killer);
 ws.close();
 chrome.kill("SIGTERM");
 await sleep(300);
-rmSync(profile, { recursive: true, force: true });
+cleanup();
 process.exit(0);

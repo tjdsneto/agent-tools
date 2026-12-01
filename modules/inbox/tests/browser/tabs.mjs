@@ -6,23 +6,14 @@
 // tabs: [{label, top, bottom, left, right, hitAbove, hitBelow}] }.
 // hitAbove and hitBelow say whether a tap 3px outside the pill's top and bottom edge
 // still lands on that tab's link, which together make the 36px pill a 42px+ target.
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
-const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [url, ...rest] = process.argv.slice(2);
 const widths = (rest.length ? rest : ["375"]).map(Number);
-const profile = mkdtempSync(join(tmpdir(), "tabs-"));
-const chrome = spawn(CHROME, [
-	"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-	`--user-data-dir=${profile}`, "--remote-debugging-port=0", "--window-size=1280,1400", "about:blank",
-], { stdio: "ignore" });
-const exited = new Promise((resolve) => chrome.on("exit", resolve));
+const { chrome, profile, exited, cleanup } = spawnThrowawayChrome({ prefix: "tabs-", timeoutMs: 60000 });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const cleanup = () => rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-const killer = setTimeout(() => { chrome.kill("SIGKILL"); process.exit(2); }, 60000);
 
 let port;
 for (let i = 0; i < 300 && !port; i++) {
@@ -80,9 +71,8 @@ for (const width of widths) {
 }
 console.log(JSON.stringify(results));
 
-clearTimeout(killer);
 ws.close();
 chrome.kill("SIGTERM");
 await exited;
-try { cleanup(); } catch {}
+cleanup();
 process.exit(0);
