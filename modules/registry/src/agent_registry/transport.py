@@ -292,7 +292,8 @@ def resolve_session(
 
     if agent_type == "codex":
         alive = bool(codex_live(session_id))
-    elif agent_type == "cursor":
+    elif agent_type in {"cursor", "agy"}:
+        # No inbound nudge address; wake always resumes a headless process.
         alive = False
     else:
         alive = bool(alive_check(pid))
@@ -511,6 +512,20 @@ def cursor_resume_argv(
     return [binary, "--resume", session_id, "--force", "-p", message]
 
 
+def agy_resume_argv(
+    session_id: str, message: str, binary: str = "agy"
+) -> list[str]:
+    """Antigravity has no inbound nudge. Resume by conversation id in print mode."""
+    return [
+        binary,
+        "--conversation",
+        session_id,
+        "--dangerously-skip-permissions",
+        "--print",
+        message,
+    ]
+
+
 def run_claude(argv: list[str], cwd: str | None) -> tuple[str, int]:
     # WAKE_ENV tells the started session's hook not to record wake's own flags as its launch flags.
     proc = subprocess.run(
@@ -587,7 +602,7 @@ def wake(
         projects_dir=projects_dir,
     )
     agent_type = view.get("agent_type") or ""
-    if agent_type not in {"claude", "codex", "cursor"}:
+    if agent_type not in {"claude", "codex", "cursor", "agy"}:
         raise UnsupportedTransportError(
             f"no wake transport for {agent_type or 'unknown'}"
         )
@@ -601,6 +616,11 @@ def wake(
     run = runner or run_claude
     if agent_type == "cursor":
         argv = cursor_resume_argv(session_id, message)
+        stdout, code = run(argv, view.get("directory"))
+        return {**base, "mode": "resume", "result": _exit_result(code)}
+
+    if agent_type == "agy":
+        argv = agy_resume_argv(session_id, message)
         stdout, code = run(argv, view.get("directory"))
         return {**base, "mode": "resume", "result": _exit_result(code)}
 
