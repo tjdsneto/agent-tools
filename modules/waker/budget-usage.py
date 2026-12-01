@@ -49,6 +49,11 @@ def codex_windows(data):
     return result
 
 
+def budget_cache_dir():
+    return Path(os.environ.get('BUDGET_CACHE_DIR',
+                               str(Path.home() / '.cache' / 'agent-tools' / 'budget')))
+
+
 def deepseek_balance(data):
     """DeepSeek exposes prepaid credit, not Claude-style rate-limit windows."""
     if not isinstance(data.get('is_available'), bool):
@@ -81,6 +86,41 @@ def deepseek_balance(data):
         'granted': preferred['granted'],
         'topped_up': preferred['topped_up'],
     }
+
+
+def deepseek_credit_meter(row, directory=None):
+    """Attach used_pct from a high-water mark of total (API has no rate windows).
+
+    Balance fields are current remaining only. Remember the highest total seen per
+    currency so spend can fill a bar the same way Claude/Cursor/Codex fill theirs.
+    A top-up that raises total lifts the mark; spending against it raises used_pct.
+    """
+    if not isinstance(row, dict) or 'error' in row:
+        return row
+    total = number(row['total'])
+    currency = row['currency']
+    if currency not in ('USD', 'CNY'):
+        raise ValueError('invalid currency')
+    directory = Path(directory) if directory is not None else budget_cache_dir()
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = directory / 'deepseek-credit-high.json'
+    high = total
+    try:
+        saved = json.loads(path.read_text())
+        if saved.get('currency') == currency:
+            high = max(total, number(float(saved['high'])))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    path.write_text(json.dumps({'currency': currency, 'high': round(high, 2)}))
+    used = 0.0 if high <= 0 else round(100.0 * (1.0 - (total / high)), 1)
+    # Clamp float noise; empty credit with a remembered high is fully used.
+    if total <= 0 and high > 0:
+        used = 100.0
+    elif used < 0:
+        used = 0.0
+    elif used > 100:
+        used = 100.0
+    return {**row, 'used_pct': used, 'high': round(high, 2)}
 
 
 def _load_budget_env_file() -> None:
@@ -179,7 +219,7 @@ def read_deepseek():
         headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            return deepseek_balance(json.load(response))
+            return deepseek_credit_meter(deepseek_balance(json.load(response)))
     except urllib.error.HTTPError as error:
         return {'error': f'http {error.code}'}
 

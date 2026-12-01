@@ -26,7 +26,9 @@ class BudgetTests(unittest.TestCase):
         stub.write_text('#!/bin/bash\n[ "$*" = "-p /usage" ] || exit 9\necho read >> "$READS"\ncat "$USAGE"\nexit "${READER_EXIT:-0}"\n')
         stub.chmod(0o755)
         self.env = dict(os.environ, CLAUDE_BIN=str(stub), READS=str(self.count),
-                        USAGE=str(self.raw), BUDGET_CACHE_DIR=str(self.path / 'cache'))
+                        USAGE=str(self.raw), BUDGET_CACHE_DIR=str(self.path / 'cache'),
+                        # Skip ~/.config/agent-tools/.env so fixture op-read stays authoritative.
+                        BUDGET_ENV_FILE=str(self.path / 'no-budget.env'))
 
         self.env['PYTHONPATH'] = str(ROOT / 'tests/fixtures/budget')
         self.env['BUDGET_FIXTURES'] = str(ROOT / 'tests/fixtures/budget')
@@ -159,7 +161,7 @@ for line in sys.stdin:
                          'weekly_window_mins': 10080, 'weekly_reset': 1796256000})
         self.assertEqual(value['deepseek'], {
             'available': True, 'currency': 'USD', 'total': 9.78,
-            'granted': 0.0, 'topped_up': 9.78})
+            'granted': 0.0, 'topped_up': 9.78, 'used_pct': 0.0, 'high': 9.78})
         self.assertEqual(self.count.read_text().splitlines(), ['read'])
         self.assertEqual((self.path / 'codex-calls').read_text().splitlines(),
                          ['initialize', 'initialized', 'account/rateLimits/read'])
@@ -215,6 +217,22 @@ for line in sys.stdin:
         self.assertEqual(module.deepseek_balance(deepseek)['currency'], 'USD')
         with self.assertRaises(ValueError):
             module.deepseek_balance({'is_available': True, 'balance_infos': []})
+        store = self.path / 'deepseek-meter'
+        first = module.deepseek_credit_meter(module.deepseek_balance(deepseek), directory=store)
+        self.assertEqual(first['used_pct'], 0.0)
+        self.assertEqual(first['high'], 9.78)
+        spent = dict(first)
+        spent['total'] = 4.89
+        spent.pop('used_pct', None)
+        spent.pop('high', None)
+        second = module.deepseek_credit_meter(spent, directory=store)
+        self.assertEqual(second['high'], 9.78)
+        self.assertEqual(second['used_pct'], 50.0)
+        topped = dict(spent)
+        topped['total'] = 20.0
+        third = module.deepseek_credit_meter(topped, directory=store)
+        self.assertEqual(third['high'], 20.0)
+        self.assertEqual(third['used_pct'], 0.0)
 
     def test_usage_help(self):
         result = self.cli()
