@@ -549,6 +549,60 @@ def test_cursor_composer_names_fall_back_to_composer_data(tmp_path):
     }
 
 
+def test_cursor_vscdb_readers_close_sqlite(tmp_path, monkeypatch):
+    """Live polls open state.vscdb often; a missed close exhausts FDs."""
+    import sqlite3
+
+    from agent_registry import usage
+
+    db = tmp_path / "state.vscdb"
+    seed = sqlite3.connect(db)
+    seed.execute("CREATE TABLE composerHeaders (composerId TEXT, value TEXT)")
+    seed.execute("CREATE TABLE cursorDiskKV (key TEXT PRIMARY KEY, value TEXT)")
+    seed.execute(
+        "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)"
+    )
+    seed.execute(
+        "INSERT INTO composerHeaders VALUES (?, ?)",
+        ("only-header", json.dumps({"name": "Header"})),
+    )
+    seed.execute(
+        "INSERT INTO ItemTable VALUES (?, ?)",
+        (
+            "composer.composerData",
+            json.dumps({"selectedComposerIds": ["only-header"]}),
+        ),
+    )
+    seed.commit()
+    seed.close()
+
+    counts = {"open": 0, "close": 0}
+    real_connect = sqlite3.connect
+
+    class _TrackingConnection:
+        def __init__(self, con: sqlite3.Connection) -> None:
+            self._con = con
+
+        def execute(self, *args, **kwargs):
+            return self._con.execute(*args, **kwargs)
+
+        def close(self) -> None:
+            counts["close"] += 1
+            self._con.close()
+
+    def tracking_connect(*args, **kwargs):
+        counts["open"] += 1
+        return _TrackingConnection(real_connect(*args, **kwargs))
+
+    monkeypatch.setattr(usage.sqlite3, "connect", tracking_connect)
+
+    assert usage.cursor_composer_names({"only-header"}, db) == {
+        "only-header": "Header"
+    }
+    assert usage._selected_composer_ids(db) == {"only-header"}
+    assert counts == {"open": 2, "close": 2}
+
+
 def test_live_marks_an_open_cursor_chat(tmp_registry, monkeypatch):
     from agent_registry import ops
 

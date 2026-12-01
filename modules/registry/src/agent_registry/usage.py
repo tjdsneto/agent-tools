@@ -773,38 +773,41 @@ def cursor_composer_names(
         return {}
     names: dict[str, str] = {}
     try:
-        rows = con.execute(
-            "SELECT composerId, value FROM composerHeaders WHERE composerId IN ({})".format(
-                ",".join("?" for _ in session_ids)
-            ),
-            tuple(session_ids),
-        ).fetchall()
-    except sqlite3.Error:
-        rows = []
-    for composer_id, raw in rows:
-        name = _composer_name_from_json(raw)
-        if isinstance(composer_id, str) and name:
-            names[composer_id] = name
-    missing = [sid for sid in session_ids if sid not in names]
-    if not missing:
+        try:
+            rows = con.execute(
+                "SELECT composerId, value FROM composerHeaders WHERE composerId IN ({})".format(
+                    ",".join("?" for _ in session_ids)
+                ),
+                tuple(session_ids),
+            ).fetchall()
+        except sqlite3.Error:
+            rows = []
+        for composer_id, raw in rows:
+            name = _composer_name_from_json(raw)
+            if isinstance(composer_id, str) and name:
+                names[composer_id] = name
+        missing = [sid for sid in session_ids if sid not in names]
+        if not missing:
+            return names
+        try:
+            kv_rows = con.execute(
+                "SELECT key, value FROM cursorDiskKV WHERE key IN ({})".format(
+                    ",".join("?" for _ in missing)
+                ),
+                tuple(f"composerData:{sid}" for sid in missing),
+            ).fetchall()
+        except sqlite3.Error:
+            return names
+        for key, raw in kv_rows:
+            if not isinstance(key, str) or not key.startswith("composerData:"):
+                continue
+            composer_id = key[len("composerData:") :]
+            name = _composer_name_from_json(raw)
+            if composer_id and name:
+                names[composer_id] = name
         return names
-    try:
-        kv_rows = con.execute(
-            "SELECT key, value FROM cursorDiskKV WHERE key IN ({})".format(
-                ",".join("?" for _ in missing)
-            ),
-            tuple(f"composerData:{sid}" for sid in missing),
-        ).fetchall()
-    except sqlite3.Error:
-        return names
-    for key, raw in kv_rows:
-        if not isinstance(key, str) or not key.startswith("composerData:"):
-            continue
-        composer_id = key[len("composerData:") :]
-        name = _composer_name_from_json(raw)
-        if composer_id and name:
-            names[composer_id] = name
-    return names
+    finally:
+        con.close()
 
 
 def _composer_name_from_json(raw: Any) -> str:
@@ -855,27 +858,33 @@ def _selected_composer_ids(db_path: Path) -> set[str]:
         return set()
     try:
         con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-        row = con.execute(
-            "SELECT value FROM ItemTable WHERE key = ?",
-            ("composer.composerData",),
-        ).fetchone()
     except sqlite3.Error:
         return set()
-    if not row:
-        return set()
-    raw = row[0]
-    if isinstance(raw, bytes):
-        raw = raw.decode("utf-8", "replace")
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        return set()
-    if not isinstance(data, dict):
-        return set()
-    ids = data.get("selectedComposerIds") or []
-    if not isinstance(ids, list):
-        return set()
-    return {item for item in ids if isinstance(item, str) and item}
+        try:
+            row = con.execute(
+                "SELECT value FROM ItemTable WHERE key = ?",
+                ("composer.composerData",),
+            ).fetchone()
+        except sqlite3.Error:
+            return set()
+        if not row:
+            return set()
+        raw = row[0]
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8", "replace")
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            return set()
+        if not isinstance(data, dict):
+            return set()
+        ids = data.get("selectedComposerIds") or []
+        if not isinstance(ids, list):
+            return set()
+        return {item for item in ids if isinstance(item, str) and item}
+    finally:
+        con.close()
 
 
 def _cached(
