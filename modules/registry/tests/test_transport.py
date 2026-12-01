@@ -515,6 +515,32 @@ def test_agy_wake_always_resumes(tmp_registry):
     assert calls[0][1] == "/proj"
 
 
+def test_dsh_wake_always_resumes(tmp_registry):
+    lifecycle.ensure("dsh", "sess-1", "/proj")
+    view = resolve_session("sess-1", alive_check=lambda pid: True)
+    assert view["agent_type"] == "dsh"
+    assert view["provider"] == "deepseek"
+    assert view["alive"] is False
+    calls = []
+
+    def runner(argv, cwd):
+        calls.append((argv, cwd))
+        return "ok", 0
+
+    out = wake("sess-1", "continue", runner=runner)
+    assert out["mode"] == "resume"
+    assert out["result"] == "landed"
+    assert calls[0][0] == [
+        "dsh",
+        "--profile",
+        "headless",
+        "--session-id",
+        "sess-1",
+        "continue",
+    ]
+    assert calls[0][1] == "/proj"
+
+
 def test_cli_resolve_and_wake(tmp_registry, tmp_path, capsys, monkeypatch, inproc_daemon):
     assert main([
         "ensure", "--type", "claude", "--session-id", "uuid-1", "--directory", "/proj",

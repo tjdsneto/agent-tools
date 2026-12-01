@@ -292,7 +292,7 @@ def resolve_session(
 
     if agent_type == "codex":
         alive = bool(codex_live(session_id))
-    elif agent_type in {"cursor", "agy"}:
+    elif agent_type in {"cursor", "agy", "dsh"}:
         # No inbound nudge address; wake always resumes a headless process.
         alive = False
     else:
@@ -526,6 +526,20 @@ def agy_resume_argv(
     ]
 
 
+def dsh_resume_argv(
+    session_id: str, message: str, binary: str = "dsh"
+) -> list[str]:
+    """DeepSeek Harness has no inbound nudge. Resume a session in headless mode."""
+    return [
+        binary,
+        "--profile",
+        "headless",
+        "--session-id",
+        session_id,
+        message,
+    ]
+
+
 def run_claude(argv: list[str], cwd: str | None) -> tuple[str, int]:
     # WAKE_ENV tells the started session's hook not to record wake's own flags as its launch flags.
     proc = subprocess.run(
@@ -602,7 +616,7 @@ def wake(
         projects_dir=projects_dir,
     )
     agent_type = view.get("agent_type") or ""
-    if agent_type not in {"claude", "codex", "cursor", "agy"}:
+    if agent_type not in {"claude", "codex", "cursor", "agy", "dsh"}:
         raise UnsupportedTransportError(
             f"no wake transport for {agent_type or 'unknown'}"
         )
@@ -621,6 +635,11 @@ def wake(
 
     if agent_type == "agy":
         argv = agy_resume_argv(session_id, message)
+        stdout, code = run(argv, view.get("directory"))
+        return {**base, "mode": "resume", "result": _exit_result(code)}
+
+    if agent_type == "dsh":
+        argv = dsh_resume_argv(session_id, message)
         stdout, code = run(argv, view.get("directory"))
         return {**base, "mode": "resume", "result": _exit_result(code)}
 
