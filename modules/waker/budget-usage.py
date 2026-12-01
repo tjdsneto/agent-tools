@@ -161,8 +161,14 @@ def read_claude():
     result = subprocess.run([str(Path(__file__).with_name('claude-budget')), '_usage-snapshot'],
                             capture_output=True, text=True, check=True)
     fields = dict(line.split('=', 1) for line in result.stdout.splitlines())
-    return {key: fields[key] if key == 'week_family' else int(fields[key])
-            for key in ['session_pct', 'session_reset', 'week_pct', 'week_reset', 'week_family']}
+    out = {'week_family': fields.get('week_family') or ''}
+    for key in ['session_pct', 'session_reset', 'week_pct', 'week_reset']:
+        raw = (fields.get(key) or '').strip()
+        # /usage sometimes omits a reset time (empty) when a window is idle at 0%.
+        out[key] = int(raw) if raw else 0
+    if not out['week_family']:
+        raise ValueError('missing week family')
+    return out
 
 
 def read_cursor():
