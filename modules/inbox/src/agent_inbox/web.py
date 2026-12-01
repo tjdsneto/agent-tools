@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 from zoneinfo import ZoneInfo
 
 from markdown_it import MarkdownIt
@@ -327,6 +327,9 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
   .split .bar-in {{ max-width: 1240px; }}
   .split-body {{ display: grid; grid-template-columns: 380px minmax(0, 1fr); max-width: 1240px; margin: 0 auto; }}
   .pane {{ display: block; position: sticky; top: 57px; height: calc(100vh - 57px); overflow-y: auto; border-right: 1px solid var(--line); }}
+  .pane .tabs {{ position: sticky; top: 0; z-index: 1; margin: 0; padding: 12px 12px 8px; background: var(--bg);
+    gap: 6px; mask-image: none; -webkit-mask-image: none; }}
+  .pane .tabs a {{ padding: 0 10px; font-size: 14px; }}
   .pane .list {{ margin: 0; border-top: 0; }}
   .pane .row {{ grid-template-areas: "av title time" "av meta meta" "av chips chips"; padding-left: 16px; }}
   .pane .row.has-ctx {{ grid-template-areas: "av ctx ctx" "av title time" "av meta meta" "av chips chips"; }}
@@ -835,6 +838,24 @@ def _tabs(home: str) -> str:
     return f'<nav class="tabs" aria-label="Views">{tabs}</nav>'
 
 
+def _pane_tabs(entry_id: str, qs: dict) -> str:
+    """View pills above the entry pane list. They keep him on this entry; Topics leaves it."""
+    eid = quote(entry_id)
+    current = {key: _query_value(qs, key) for key in ("kind", "state", "history") if _query_value(qs, key)}
+    home, _ = _tab(current)
+    mark = ' aria-current="page"'
+    parts = []
+    for label, href, _ in TABS:
+        if href == "/topics":
+            link = "/topics"
+        elif href == "/":
+            link = f"/e/{eid}"
+        else:
+            link = f"/e/{eid}?{href.split('?', 1)[1]}"
+        parts.append(f'<a href="{link}"{mark if href == home else ""}>{label}</a>')
+    return f'<nav class="tabs" aria-label="Views">{"".join(parts)}</nav>'
+
+
 def _group_select(group: str) -> str:
     opts = "".join(
         f'<option value="{value}"{" selected" if value == group else ""}>{label}</option>' for value, label in GROUP_LABELS
@@ -1115,11 +1136,15 @@ def _step(next_id: str | None) -> str:
 def _entry_page(
     entry: dict, error: str | None = None, frame_origin: str | None = None, waiting: int | None = None,
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
+    qs: dict | None = None,
 ) -> str:
     """One entry. sidebar is the feed, shown beside the entry on wide screens only."""
     eid = _esc(entry["id"])
-    # A form posts back with the next entry, so Next still points past this one once it is answered.
-    then = f"?next={quote(next_id)}" if next_id else ""
+    # A form posts back with the next entry and the pane's view, so Next stays in the same filter.
+    keep = {key: values[0] for key, values in (qs or {}).items() if values and key != "next"}
+    if next_id:
+        keep["next"] = next_id
+    then = f"?{urlencode(keep)}" if keep else ""
     engine = (entry.get("asker") or {}).get("engine") or ""
     created = entry.get("created_at")
     # Each piece wraps as a unit, so a narrow screen never splits "3 min / ago".
@@ -1133,7 +1158,10 @@ def _entry_page(
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
         listed = sidebar if any(row["id"] == entry["id"] for row in sidebar) else [entry, *sidebar]
         rows = "".join(_card(row, pick=False, current=row["id"] == entry["id"]) for row in listed)
-        parts.append(f'<div class="split-body"><nav class="pane" aria-label="Inbox entries"><ul class="list">{rows}</ul></nav>')
+        pills = _pane_tabs(entry["id"], qs or {})
+        parts.append(
+            f'<div class="split-body"><nav class="pane" aria-label="Inbox entries">{pills}<ul class="list">{rows}</ul></nav>'
+        )
     parts.append("<main>")
     if error:
         parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
@@ -1435,21 +1463,24 @@ class InboxHandler(BaseHTTPRequestHandler):
             return
         match = re.fullmatch(r"/e/([^/]+)", path)
         if method == "GET" and match:
-            self._show(match.group(1), 200, None, _query_value(qs, "next"))
+            self._show(match.group(1), 200, None, _query_value(qs, "next"), qs)
             return
         match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss)", path)
         if method == "POST" and match:
-            self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"))
+            self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"), qs)
             return
         if method == "POST" and path == "/batch":
             self._batch()
             return
         self._bytes(404, b"not found", "text/plain; charset=utf-8")
 
-    def _show(self, entry_id: str, status: int, error: str | None, after: str | None = None) -> None:
+    def _show(
+        self, entry_id: str, status: int, error: str | None, after: str | None = None, qs: dict | None = None,
+    ) -> None:
+        view = {key: values for key, values in (qs or {}).items() if key != "next"}
         with db.connect() as conn:
             # The feed is read before opening marks a report read, so the entry keeps its place in it.
-            feed = load_feed(conn, {})
+            feed = load_feed(conn, view)
             entry = store.get_entry(conn, entry_id)
             if entry["kind"] == "post" and entry["state"] in ("unread", "read"):
                 store.mark_read(conn, entry_id)
@@ -1459,11 +1490,14 @@ class InboxHandler(BaseHTTPRequestHandler):
                 listed = [entry, *listed]
             self._html(status, _entry_page(
                 entry, error, _frame_origin(self.headers.get("Host")), open_count(conn), sidebar=listed,
-                next_id=next_entry(listed, entry_id, after), related=store.same_topic(conn, entry),
+                next_id=next_entry(listed, entry_id, after), related=store.same_topic(conn, entry), qs=view,
             ))
 
-    def _post_entry(self, entry_id: str, action: str, after: str | None = None) -> None:
+    def _post_entry(
+        self, entry_id: str, action: str, after: str | None = None, qs: dict | None = None,
+    ) -> None:
         form = self._form()
+        view = {key: values for key, values in (qs or {}).items() if key != "next"}
         try:
             with db.connect() as conn:
                 if action == "answer":
@@ -1483,17 +1517,25 @@ class InboxHandler(BaseHTTPRequestHandler):
                     text = clarify_text(kind, entry_id) if kind else (form.get("text") or [""])[0]
                     store.add_followup(conn, entry_id, text, via="web")
         except ConflictError as exc:
-            self._show(entry_id, 409, str(exc), after)
+            self._show(entry_id, 409, str(exc), after, view)
             return
         except ValidationError as exc:
-            self._show(entry_id, 400, str(exc), after)
+            self._show(entry_id, 400, str(exc), after, view)
             return
         # Answer and dismiss walk on: the form already carried the next feed row (or none → Finish).
         # A follow-up leaves the question open, so stay on this entry.
+        keep = urlencode({key: values[0] for key, values in view.items() if values}, doseq=False)
         if action in ("answer", "dismiss"):
-            self._redirect(f"/e/{quote(after)}" if after else "/")
+            if after:
+                self._redirect(f"/e/{quote(after)}" + (f"?{keep}" if keep else ""))
+            else:
+                self._redirect("/" + (f"?{keep}" if keep else ""))
             return
-        self._redirect(f"/e/{quote(entry_id)}" + (f"?next={quote(after)}" if after else ""))
+        query = urlencode(
+            {**({key: values[0] for key, values in view.items() if values}), **({"next": after} if after else {})},
+            doseq=False,
+        )
+        self._redirect(f"/e/{quote(entry_id)}" + (f"?{query}" if query else ""))
 
     def _batch(self) -> None:
         form = self._form()

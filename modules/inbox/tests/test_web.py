@@ -284,6 +284,22 @@ def test_entry_page_lists_the_feed_beside_it_and_marks_the_current_one(conn, htt
     # The pane is navigation only: batch checkboxes stay on the feed.
     pane = body[body.index('class="pane"'):body.index("<main>")]
     assert 'type="checkbox"' not in pane
+    # View pills sit above the pane list and keep him on this entry (Topics still leaves).
+    assert 'aria-label="Views"' in pane
+    assert f'href="/e/{b["id"]}" aria-current="page">Active</a>' in pane
+    assert f'href="/e/{b["id"]}?kind=ask&state=open"' in pane
+    assert 'href="/topics"' in pane
+
+
+def test_entry_pane_pills_narrow_the_list_on_this_entry(conn, http):
+    ask = store.create_entry(conn, "ask", validate_request({"title": "A question", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    post = store.create_entry(conn, "post", validate_request({"title": "A report"}, "post"), script="cron")
+    _, body = _get(http, f"/e/{ask['id']}?kind=post")
+    pane = body[body.index('class="pane"'):body.index("<main>")]
+    assert f'href="/e/{ask["id"]}?kind=post" aria-current="page">Info</a>' in pane
+    assert post["id"] in pane
+    # The open entry stays in the pane even when the filter would drop it.
+    assert f'href="/e/{ask["id"]}" aria-current="page"' in pane
 
 
 def test_answered_questions_leave_the_default_view_for_history(conn, http):

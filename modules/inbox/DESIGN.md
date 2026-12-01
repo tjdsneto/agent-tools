@@ -549,7 +549,7 @@ Softly rounded rectangles for anything you type into or press (10px), slightly s
 
 ### Entry pane
 - **Where:** entry pages from 1100px. The bar's inner row widens to 1240px; under it, a 380px pane holds the feed rows and the entry fills the rest (24px 40px padding, 760px max).
-- **Style:** the pane is sticky under the bar, scrolls on its own, and has a right hairline. Its rows are feed rows without the checkbox, the title clamped to two lines, chips under the meta, no id. The current entry's row is marked `aria-current` with a Hairline grey fill, neutral so every chip tone stays readable on it. Batch actions stay on the feed.
+- **Style:** the pane is sticky under the bar, scrolls on its own, and has a right hairline. The same view pills as the feed (Active, Needs answer, Info, History, Topics) sit sticky at the top of the pane above the list; a pill other than Topics keeps him on this entry and narrows the pane list (Topics still opens the outline). Its rows are feed rows without the checkbox, the title clamped to two lines, chips under the meta, no id. The current entry's row is marked `aria-current` with a Hairline grey fill, neutral so every chip tone stays readable on it. Batch actions stay on the feed.
 
 ### Agent frame
 - A full-width sandboxed iframe, 280px minimum, hairline border, 12px radius, always white inside, captioned "Reference only. Answer below." in 14px Grey Meta.
