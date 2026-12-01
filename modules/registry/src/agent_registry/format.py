@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from agent_registry.models import DEFAULT_PROVIDERS
+
 def _fmt_active(seconds: float) -> str:
     """Human active duration; empty under a minute so idle rows stay clean."""
     total = int(seconds or 0)
@@ -12,6 +14,11 @@ def _fmt_active(seconds: float) -> str:
 
 def _line(s: dict, *, indent: str = "") -> str:
     bits = [s.get("agent_type") or "?", s.get("session_id") or "?", s.get("status") or "?"]
+    provider = (s.get("provider") or "").strip()
+    harness = (s.get("agent_type") or "").strip()
+    # Only annotate when billing differs from the harness's historical default.
+    if provider and provider != DEFAULT_PROVIDERS.get(harness):
+        bits.append(f"provider:{provider}")
     if s.get("model"):
         bits.append(s["model"])
     if (s.get("title") or "").strip():

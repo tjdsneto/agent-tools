@@ -133,3 +133,46 @@ def test_missing_or_malformed_codex_limit_does_not_hold():
 def test_a_limit_on_another_engine_is_not_read_as_codex():
     view = {"alive": False, "agent_type": "cursor", "limit": {"reset": 4102444800}}
     assert classify(view, budget=None, last=None, now=lambda: 0).status == "resumable"
+
+
+def test_deepseek_on_claude_holds_on_prepaid_not_anthropic_window():
+    view = {
+        "alive": True,
+        "agent_type": "claude",
+        "provider": "deepseek",
+        "peer_name": "p",
+    }
+    # Anthropic window would hold a normal Claude row; deepseek provider ignores it.
+    assert classify(view, budget=(95, "soon"), last=None, deepseek_available=True).status == "live"
+    got = classify(view, budget=(95, "soon"), last=None, deepseek_available=False)
+    assert got.status == "held" and got.reachable_at is None
+
+
+def test_unread_deepseek_budget_does_not_hold():
+    view = {
+        "alive": True,
+        "agent_type": "claude",
+        "provider": "deepseek",
+        "peer_name": "p",
+    }
+    assert classify(view, budget=None, last=None, deepseek_available=None).status == "live"
+
+
+def test_deepseek_budget_parses_available(monkeypatch):
+    from agent_inbox import reach
+
+    class Proc:
+        stdout = "unavailable\n"
+
+    monkeypatch.setattr(reach, "_deepseek_cache", None)
+    monkeypatch.setattr(reach, "_run", lambda argv: Proc())
+    assert reach.deepseek_budget(now=lambda: 0.0) is False
+
+
+def test_resolve_provider_defaults():
+    from agent_inbox.reach import resolve_provider
+
+    assert resolve_provider("claude") == "anthropic"
+    assert resolve_provider("codex") == "openai"
+    assert resolve_provider("cursor") == "cursor-plan"
+    assert resolve_provider("claude", "deepseek") == "deepseek"

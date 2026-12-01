@@ -17,6 +17,7 @@ A file is added when that component is implemented or changed, not ahead of the 
 | Spec | What it covers |
 |---|---|
 | [daemon.md](daemon.md) | Loopback daemon, CLI client, live usage, and board session actions. |
+| [harness-provider.md](harness-provider.md) | Harness vs provider vs model; default provider mapping; inbox hold keys. |
 | [menu-bar.md](menu-bar.md) | macOS menu-bar client of the registry daemon. |
 | [plugin.md](plugin.md) | Claude Code, Codex, and Cursor presence hooks and skill. |
 

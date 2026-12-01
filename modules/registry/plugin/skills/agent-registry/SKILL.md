@@ -158,5 +158,7 @@ Do not put product-specific flows in this skill — only the presence protocol.
 ## Related
 
 When adding a new runtime, billing account, or model family, follow the
-`add-harness` skill checklist (harness ≠ provider ≠ model). Registry schema work
-to store `provider` beside `agent_type` is issue 0050.
+`add-harness` skill checklist (harness ≠ provider ≠ model). Registry rows store
+optional `provider` beside `agent_type` (harness); see
+`docs/specs/harness-provider.md`. Pass `--provider` on ensure/heartbeat when
+billing differs from the harness default (e.g. Claude on DeepSeek).

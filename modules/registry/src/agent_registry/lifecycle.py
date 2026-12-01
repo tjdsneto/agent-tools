@@ -30,6 +30,7 @@ def _session_meta(registry_id: str) -> dict | None:
                 "pid": s.pid,
                 "peer_status": normalize_text(s.peer_status),
                 "status": normalize_text(s.status),
+                "provider": normalize_text(s.provider),
             }
     return None
 
@@ -43,6 +44,7 @@ def _ping_kwargs(
     pid: int | None = None,
     peer_status: str | None = None,
     status: str | None = None,
+    provider: str | None = None,
 ) -> dict:
     kw: dict = {}
     if model is not None:
@@ -59,6 +61,8 @@ def _ping_kwargs(
         kw["peer_status"] = peer_status
     if status is not None:
         kw["status"] = status
+    if provider is not None:
+        kw["provider"] = provider
     return kw
 
 
@@ -108,6 +112,7 @@ def ensure(
     socket: str | None = None,
     pid: int | None = None,
     peer_status: str | None = None,
+    provider: str | None = None,
     replace: bool = True,
     record_launch: bool = False,
     launch_pid: int | None = None,
@@ -131,6 +136,7 @@ def ensure(
     peer_name = normalize_text(peer_name)
     socket = normalize_text(socket)
     peer_status = normalize_text(peer_status)
+    provider = normalize_text(provider)
     pid = ops.require_pid(pid)
     address = dict(
         peer_name=peer_name, socket=socket, pid=pid, peer_status=peer_status,
@@ -142,7 +148,8 @@ def ensure(
         if registry_id:
             try:
                 sess = ops.ping(
-                    registry_id, **_ping_kwargs(model=model, title=title, **address)
+                    registry_id,
+                    **_ping_kwargs(model=model, title=title, provider=provider, **address),
                 )
                 if replace and sess.directory != directory:
                     sess = ops.update(registry_id, directory=directory)
@@ -173,6 +180,7 @@ def ensure(
         parent_session_id=parent_session,
         model=model,
         title=title,
+        provider=provider,
         replace=True,
         **address,
     )
@@ -194,14 +202,16 @@ def heartbeat(
     pid: int | None = None,
     peer_status: str | None = None,
     status: str | None = None,
+    provider: str | None = None,
 ) -> dict:
-    """Throttled ping. Changed model, title, status, or harness address bypasses the throttle."""
+    """Throttled ping. Changed model, title, status, provider, or harness address bypasses the throttle."""
     model = normalize_text(model)
     title = _resolve_title(agent_type, session_id, title)
     peer_name = normalize_text(peer_name)
     socket = normalize_text(socket)
     peer_status = normalize_text(peer_status)
     status = normalize_text(status)
+    provider = normalize_text(provider)
     pid = ops.require_pid(pid)
     st = session_state.read_state(agent_type, session_id)
     if not st:
@@ -218,6 +228,7 @@ def heartbeat(
         "pid": pid,
         "peer_status": peer_status,
         "status": status,
+        "provider": provider,
     }
     meta_changed = False
     if any(v is not None for v in incoming.values()):
@@ -242,7 +253,7 @@ def heartbeat(
 
     sess = ops.ping(registry_id, **_ping_kwargs(
         model=model, title=title, peer_name=peer_name, socket=socket,
-        pid=pid, peer_status=peer_status, status=status,
+        pid=pid, peer_status=peer_status, status=status, provider=provider,
     ))
     ts = now_iso()
     session_state.write_state(

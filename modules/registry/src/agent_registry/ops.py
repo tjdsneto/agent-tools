@@ -87,6 +87,7 @@ def register(
     socket: str | None = None,
     pid: int | None = None,
     peer_status: str | None = None,
+    provider: str | None = None,
     replace: bool = False,
 ) -> Session:
     if not agent_type.strip() or not session_id.strip() or not directory.strip():
@@ -96,6 +97,7 @@ def register(
     peer_name = normalize_text(peer_name)
     socket = normalize_text(socket)
     peer_status = normalize_text(peer_status)
+    provider = normalize_text(provider)
     pid = require_pid(pid)
 
     replace_summary: str | None = None
@@ -141,6 +143,7 @@ def register(
             socket=socket,
             pid=pid,
             peer_status=peer_status,
+            provider=provider,
         )
         reg.sessions.append(sess)
         return sess
@@ -164,6 +167,7 @@ def update(registry_id: str, **patches: Any) -> Session:
         "clear_parent_session",
         "clear_model",
         "clear_title",
+        "clear_provider",
     }
     set_keys = {
         "status",
@@ -177,6 +181,7 @@ def update(registry_id: str, **patches: Any) -> Session:
         "parent_session_id",
         "model",
         "title",
+        "provider",
     }
     meaningful = False
     for k, v in patches.items():
@@ -212,6 +217,8 @@ def update(registry_id: str, **patches: Any) -> Session:
             sess.model = normalize_text(patches["model"])
         if patches.get("title") is not None:
             sess.title = normalize_text(patches["title"])
+        if patches.get("provider") is not None:
+            sess.provider = normalize_text(patches["provider"])
 
         if patches.get("pr_title") is not None or patches.get("pr_url") is not None:
             pr = dict(sess.pr) if sess.pr else {"title": "", "url": ""}
@@ -237,6 +244,8 @@ def update(registry_id: str, **patches: Any) -> Session:
             sess.model = None
         if patches.get("clear_title"):
             sess.title = None
+        if patches.get("clear_provider"):
+            sess.provider = None
 
         if touch_ping:
             _advance_active(sess, now_iso())
@@ -257,6 +266,7 @@ def ping(
     pid: int | None = None,
     peer_status: str | None = None,
     status: str | None = None,
+    provider: str | None = None,
 ) -> Session:
     """Refresh last_ping. Optional fields update only when explicitly passed."""
     model_provided = model is not None
@@ -266,6 +276,7 @@ def ping(
     pid_provided = pid is not None
     peer_status_provided = peer_status is not None
     status_provided = status is not None
+    provider_provided = provider is not None
     model_norm = normalize_text(model) if model_provided else None
     title_norm = normalize_text(title) if title_provided else None
     peer_name_norm = normalize_text(peer_name) if peer_name_provided else None
@@ -273,6 +284,7 @@ def ping(
     peer_status_norm = normalize_text(peer_status) if peer_status_provided else None
     pid_norm = require_pid(pid) if pid_provided else None
     status_norm = normalize_text(status) if status_provided else None
+    provider_norm = normalize_text(provider) if provider_provided else None
     if status_provided and status_norm not in STATUSES:
         raise ValidationError(f"invalid status: {status}")
 
@@ -295,6 +307,8 @@ def ping(
             sess.peer_status = peer_status_norm
         if status_provided:
             sess.status = status_norm
+        if provider_provided:
+            sess.provider = provider_norm
         return sess
 
     return store.transact(_do_ping)

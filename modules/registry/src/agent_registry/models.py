@@ -28,6 +28,24 @@ def normalize_text(value: str | None) -> str | None:
 # Back-compat alias used by older call sites / docs.
 normalize_model = normalize_text
 
+# Billing account for budget / inbox hold. Distinct from agent_type (harness).
+DEFAULT_PROVIDERS: dict[str, str] = {
+    "claude": "anthropic",
+    "codex": "openai",
+    "cursor": "cursor-plan",
+}
+
+
+def resolve_provider(agent_type: str | None, provider: str | None = None) -> str | None:
+    """Explicit provider wins; otherwise the harness's historical billing default."""
+    explicit = normalize_text(provider)
+    if explicit is not None:
+        return explicit
+    if not agent_type:
+        return None
+    return DEFAULT_PROVIDERS.get(str(agent_type).strip())
+
+
 @dataclass
 class Session:
     registry_id: str
@@ -53,6 +71,8 @@ class Session:
     socket: str | None = None
     pid: int | None = None
     peer_status: str | None = None
+    # Billing provider (anthropic, deepseek, openai, …). None → resolve_provider.
+    provider: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Session:
@@ -78,10 +98,13 @@ class Session:
             socket=normalize_text(d.get("socket")),
             pid=parse_pid(d.get("pid")),
             peer_status=normalize_text(d.get("peer_status")),
+            provider=normalize_text(d.get("provider")),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        d["provider"] = resolve_provider(self.agent_type, self.provider)
+        return d
 
 @dataclass
 class RegistryFile:
