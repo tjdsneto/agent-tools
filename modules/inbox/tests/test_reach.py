@@ -63,6 +63,58 @@ def test_budget_is_read_once_per_ttl(monkeypatch):
     assert len(calls) == 2
 
 
+def test_budget_timeout_is_unread_not_raised(monkeypatch):
+    import subprocess
+    from agent_inbox import reach
+
+    monkeypatch.setattr(reach, "_budget_cache", None)
+
+    def boom(argv):
+        raise subprocess.TimeoutExpired(argv, 30)
+
+    monkeypatch.setattr(reach, "_run", boom)
+    assert reach.claude_budget(now=lambda: 0.0) == (None, None)
+    # Cached miss stays for the TTL so a stampede does not keep spawning.
+    monkeypatch.setattr(reach, "_run", lambda argv: (_ for _ in ()).throw(AssertionError("re-polled")))
+    assert reach.claude_budget(now=lambda: 1.0) == (None, None)
+
+
+def test_budget_lock_collapses_concurrent_misses(monkeypatch):
+    import threading
+    from agent_inbox import reach
+
+    calls = []
+    release = threading.Event()
+    entered = threading.Event()
+
+    class Proc:
+        stdout = "session_pct=10\nsession_reset=\n"
+
+    def slow(argv):
+        calls.append(argv)
+        entered.set()
+        assert release.wait(2), "test stuck waiting to finish the snapshot"
+        return Proc()
+
+    monkeypatch.setattr(reach, "_budget_cache", None)
+    monkeypatch.setattr(reach, "_run", slow)
+    results = []
+
+    def reader():
+        results.append(reach.claude_budget(now=lambda: 50.0))
+
+    t1 = threading.Thread(target=reader)
+    t2 = threading.Thread(target=reader)
+    t1.start()
+    assert entered.wait(2)
+    t2.start()
+    release.set()
+    t1.join(2)
+    t2.join(2)
+    assert results == [(10, None), (10, None)]
+    assert calls == [["claude-budget", "snapshot"]]
+
+
 def test_codex_limit_holds_until_its_reset():
     from datetime import datetime
     reset = int(datetime(2026, 11, 28, 10, 57).timestamp())

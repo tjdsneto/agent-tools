@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -73,6 +74,7 @@ def resolve(session_id: str) -> dict | None:
 
 BUDGET_TTL = 60.0
 _budget_cache: tuple[float, tuple[int | None, str | None]] | None = None
+_budget_lock = threading.Lock()
 
 
 def parse_snapshot(text: str) -> tuple[int | None, str | None]:
@@ -88,14 +90,22 @@ def claude_budget(now: Callable[[], float] = time.monotonic) -> tuple[int | None
     """Percent and local clock time, or (None, None) when the poll cannot be read.
 
     Each read launches a headless `claude -p /usage`, and the windows are account-wide,
-    so one snapshot is shared by every entry for BUDGET_TTL seconds.
+    so one snapshot is shared by every entry for BUDGET_TTL seconds. The serve process is
+    threaded: without a lock, concurrent delivery and answer paths stampede that binary and
+    time out, which used to raise into the web answer POST and make the inbox look down.
     """
     global _budget_cache
     if _budget_cache and now() - _budget_cache[0] < BUDGET_TTL:
         return _budget_cache[1]
-    value = parse_snapshot(_run(["claude-budget", "snapshot"]).stdout)
-    _budget_cache = (now(), value)
-    return value
+    with _budget_lock:
+        if _budget_cache and now() - _budget_cache[0] < BUDGET_TTL:
+            return _budget_cache[1]
+        try:
+            value = parse_snapshot(_run(["claude-budget", "snapshot"]).stdout)
+        except (subprocess.TimeoutExpired, OSError):
+            value = (None, None)
+        _budget_cache = (now(), value)
+        return value
 
 
 def for_entry(entry: dict) -> Reach:
