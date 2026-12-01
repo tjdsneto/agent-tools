@@ -10,6 +10,14 @@ from typing import Callable
 
 HELD_PCT = 88
 
+# Mirror of registry DEFAULT_PROVIDERS — harness → historical billing default.
+# Keep in sync with agent_registry.models.DEFAULT_PROVIDERS (issue 0050).
+_DEFAULT_PROVIDERS = {
+    "claude": "anthropic",
+    "codex": "openai",
+    "cursor": "cursor-plan",
+}
+
 
 @dataclass(frozen=True)
 class Reach:
@@ -32,24 +40,46 @@ def _limit_reset(view: dict, now: float) -> int | None:
     return reset
 
 
+def resolve_provider(
+    agent_type: str | None,
+    provider: str | None = None,
+    *,
+    asker_engine: str | None = None,
+) -> str | None:
+    """Billing key for hold. Explicit provider wins; else harness/asker defaults."""
+    if isinstance(provider, str) and provider.strip():
+        return provider.strip()
+    harness = agent_type or asker_engine
+    if not isinstance(harness, str) or not harness.strip():
+        return None
+    return _DEFAULT_PROVIDERS.get(harness.strip())
+
+
 def classify(
     view: dict | None,
     *,
     budget: tuple[int | None, str | None] | None,
     last: str | None,
     now: Callable[[], float] = time.time,
+    deepseek_available: bool | None = None,
 ) -> Reach:
     if not view or not view.get("agent_type"):
         return Reach("unreachable")
     agent = view["agent_type"]
+    provider = resolve_provider(agent, view.get("provider"))
+    # Harness rules: Claude peer address, Cursor headless resume.
     if agent == "claude" and view.get("alive") and not view.get("peer_name"):
         return Reach("unreachable", agent)
-    if agent == "claude" and budget and budget[0] is not None and budget[0] >= HELD_PCT:
+    # Provider budget holds (not harness alone).
+    if provider == "anthropic" and budget and budget[0] is not None and budget[0] >= HELD_PCT:
         return Reach("held", agent, reachable_at=budget[1])
-    reset = _limit_reset(view, now()) if agent == "codex" else None
+    if provider == "deepseek" and deepseek_available is False:
+        return Reach("held", agent)
+    reset = _limit_reset(view, now()) if provider == "openai" else None
     if reset is not None:
         return Reach("held", agent, reachable_at=_local_minute(reset))
-    if agent != "claude" and last == "held":
+    # Sticky hold for providers without a re-polled account window here.
+    if provider not in ("anthropic", "deepseek") and last == "held":
         return Reach("held", agent)
     if agent == "cursor":
         return Reach("resumable", agent, headless=True)
@@ -75,6 +105,8 @@ def resolve(session_id: str) -> dict | None:
 BUDGET_TTL = 60.0
 _budget_cache: tuple[float, tuple[int | None, str | None]] | None = None
 _budget_lock = threading.Lock()
+_deepseek_cache: tuple[float, bool | None] | None = None
+_deepseek_lock = threading.Lock()
 
 
 def parse_snapshot(text: str) -> tuple[int | None, str | None]:
@@ -108,15 +140,50 @@ def claude_budget(now: Callable[[], float] = time.monotonic) -> tuple[int | None
         return value
 
 
+def deepseek_budget(now: Callable[[], float] = time.monotonic) -> bool | None:
+    """True/False from `agt budget available`, or None when unread/unknown."""
+    global _deepseek_cache
+    if _deepseek_cache and now() - _deepseek_cache[0] < BUDGET_TTL:
+        return _deepseek_cache[1]
+    with _deepseek_lock:
+        if _deepseek_cache and now() - _deepseek_cache[0] < BUDGET_TTL:
+            return _deepseek_cache[1]
+        value: bool | None
+        try:
+            # Model id is ignored for deepseek; any non-empty slug satisfies the CLI.
+            out = _run(
+                ["agt", "budget", "available", "--engine", "deepseek", "--model", "deepseek"]
+            ).stdout.strip()
+        except (subprocess.TimeoutExpired, OSError):
+            value = None
+        else:
+            if out == "available":
+                value = True
+            elif out == "unavailable":
+                value = False
+            else:
+                value = None
+        _deepseek_cache = (now(), value)
+        return value
+
+
 def for_entry(entry: dict) -> Reach:
     asker = entry.get("asker") or {}
     sid = asker.get("session_id")
     if not sid:
         return Reach("unreachable")
     view = resolve(sid)
-    budget = claude_budget() if (view or {}).get("agent_type") == "claude" or asker.get("engine") == "claude" else None
+    provider = resolve_provider(
+        (view or {}).get("agent_type"),
+        (view or {}).get("provider"),
+        asker_engine=asker.get("engine"),
+    )
+    budget = claude_budget() if provider == "anthropic" else None
+    deepseek_ok = deepseek_budget() if provider == "deepseek" else None
     last = None
     results = (entry.get("delivery") or {}).get("results") or []
     if results:
         last = results[-1].get("result")
-    return classify(view, budget=budget, last=last)
+    return classify(
+        view, budget=budget, last=last, deepseek_available=deepseek_ok
+    )
