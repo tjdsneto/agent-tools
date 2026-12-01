@@ -110,6 +110,13 @@ cli = ["agt browser"]
 skills = ["chrome-as-me"]
 works_in = "C Cu"
 
+[[tool]]
+name = "whatsapp"
+group = "act"
+summary = "Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send."
+skills = ["whatsapp"]
+works_in = "C Cu Cx H"
+
 # --- Keep going
 
 [[tool]]
@@ -225,6 +232,9 @@ engines = ["claude"]
 
 [skill.chrome-as-me]
 engines = ["claude", "cursor"]
+
+[skill.whatsapp]
+engines = ["claude", "cursor", "codex", "hermes"]
 
 [skill.session-waker]
 engines = ["claude", "cursor"]
