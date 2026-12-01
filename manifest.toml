@@ -3,13 +3,16 @@
 #   scripts/manifest readme writes the README's tool tables from [group.*] and [[tool]].
 #   tests/test_manifest.sh fails when this drifts from skills/, agt/agt or the README.
 #
-# works_in uses the README legend: C Claude Code, Cu Cursor, Cx Codex, H Hermes.
+# works_in uses the README legend: C Claude Code, Cu Cursor, Cx Codex, H Hermes,
+# Ag Antigravity (agy), Dsh DeepSeek Harness.
 
 [engines]
 claude = "~/.claude/skills"
 cursor = "~/.cursor/skills"
 codex = "~/.codex/skills"
 hermes = "~/.hermes/skills"   # linked only when Hermes is installed
+agy = "~/.gemini/config/skills"   # Antigravity / Gemini CLI global skills
+dsh = "~/.dsh/skills"             # DeepSeek Harness user skill root
 
 [group.see]
 title = "See"
@@ -43,7 +46,7 @@ group = "see"
 summary = "Presence for every session: where it runs, its intent and topics, forks, and waking a session by id. Engine hooks keep it current."
 cli = ["agt registry"]
 skills = ["session-awareness", "add-harness"]
-works_in = "C Cu Cx"
+works_in = "C Cu Cx Ag Dsh"
 
 [[tool]]
 name = "sessions"
@@ -133,7 +136,7 @@ group = "keep-going"
 summary = "Reads each provider's account windows or prepaid credit (Claude, Cursor, Codex, DeepSeek)."
 cli = ["agt budget"]
 skills = ["check-usage", "add-harness"]
-works_in = "C Cu"
+works_in = "C Cu Ag Dsh"
 
 [[tool]]
 name = "fresh-continuation"
@@ -267,4 +270,4 @@ engines = ["claude"]
 engines = ["claude", "cursor"]
 
 [skill.add-harness]
-engines = ["claude", "cursor", "codex"]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]

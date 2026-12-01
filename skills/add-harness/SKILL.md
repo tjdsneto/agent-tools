@@ -5,7 +5,8 @@ description: >-
   model family in agent-tools (and what may still need a project-local follow-up).
   Use when Tiago or a session introduces a new runtime (dsh, Antigravity, …),
   a new API/account to budget against, or a model that needs availability gating —
-  or when asking "what do we update to support X?".
+  or when asking "what do we update to support X?". Linked for Claude, Cursor,
+  Codex, Antigravity (`agy`), and DeepSeek Harness (`dsh`).
 ---
 
 # Add a harness, provider, or model
