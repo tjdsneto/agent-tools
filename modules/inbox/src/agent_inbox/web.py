@@ -144,6 +144,8 @@ select {{ min-height: 44px; padding: 0 12px; border: 1px solid var(--field); bor
 .btn.primary {{ width: 100%; min-height: 50px; border: 0; background: var(--accent); color: #fff; }}
 .btn.primary:hover {{ background: var(--accent-press); }}
 .btn.danger {{ color: var(--red-i); }}
+form.dismiss {{ margin: 0 0 20px; }}
+form.dismiss .btn {{ width: 100%; min-height: 50px; }}
 .btn:disabled, fieldset:disabled .btn {{ opacity: .45; cursor: not-allowed; transform: none; }}
 .btn.busy {{ pointer-events: none; }}
 .btn.busy::after {{ content: ""; width: 16px; height: 16px; margin-left: 8px; flex: none; border: 2px solid currentColor;
@@ -1004,7 +1006,7 @@ def _closed_notice(delivery: dict) -> str:
 def _dismiss_form(entry_id: str, then: str) -> str:
     """Clear this entry from the queue: withdraw when open and unreachable, hide when undelivered."""
     return (
-        f'<form method="post" action="/e/{_esc(entry_id)}/dismiss{then}">'
+        f'<form class="dismiss" method="post" action="/e/{_esc(entry_id)}/dismiss{then}">'
         '<button class="btn" type="submit">Dismiss</button></form>'
     )
 
@@ -1167,34 +1169,35 @@ def _entry_page(
     if entry["kind"] == "ask" and entry["state"] == "open":
         delivery = entry.get("delivery") or {}
         parts.append(_closed_notice(delivery))
-        # The store refuses these answers anyway; the fieldset says so before a submit.
-        closed = " disabled" if delivery.get("reachability") in CLOSED_REACH else ""
-        control = entry.get("control") or {}
-        ids = [opt.get("id") for opt in control.get("options") or []]
-        if control.get("type") == "approve":
-            hint = "Comment (a reason is required to revise)"
-        elif control.get("type") == "choice" and "other" not in ids:
-            hint = "Comment (this alone is the reply)"
-        else:
-            hint = "Comment (optional)"
-        # Outside the fieldset, so a held session can still be asked for the missing text.
-        clarify = ""
-        if (entry.get("asker") or {}).get("session_id"):
-            clarify = (
-                f'<div class="pair clarify">'
-                f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="more">More info</button>'
-                f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="simpler">Simplify</button>'
-                f'</div>'
-            )
-        parts.append(
-            f'<form method="post" action="/e/{eid}/answer{then}"><fieldset{closed}><legend>Your answer</legend>'
-            f"{_control_fields(control)}"
-            f'<input class="field" name="comment" placeholder="{hint}" aria-label="Comment">'
-            f"{_control_buttons(control)}</fieldset>{clarify}</form>"
-        )
-        # Spec: unreachable is answer-disabled; dismiss is the way out (withdraws the open ask).
+        # Unreachable: dismiss only — no disabled answer form competing with the way out.
         if delivery.get("reachability") == "unreachable":
             parts.append(_dismiss_form(entry["id"], then))
+        else:
+            # Held keeps the form visible but disabled so he can wait; live/resumable answer normally.
+            closed = " disabled" if delivery.get("reachability") in CLOSED_REACH else ""
+            control = entry.get("control") or {}
+            ids = [opt.get("id") for opt in control.get("options") or []]
+            if control.get("type") == "approve":
+                hint = "Comment (a reason is required to revise)"
+            elif control.get("type") == "choice" and "other" not in ids:
+                hint = "Comment (this alone is the reply)"
+            else:
+                hint = "Comment (optional)"
+            # Outside the fieldset, so a held session can still be asked for the missing text.
+            clarify = ""
+            if (entry.get("asker") or {}).get("session_id"):
+                clarify = (
+                    f'<div class="pair clarify">'
+                    f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="more">More info</button>'
+                    f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="simpler">Simplify</button>'
+                    f'</div>'
+                )
+            parts.append(
+                f'<form method="post" action="/e/{eid}/answer{then}"><fieldset{closed}><legend>Your answer</legend>'
+                f"{_control_fields(control)}"
+                f'<input class="field" name="comment" placeholder="{hint}" aria-label="Comment">'
+                f"{_control_buttons(control)}</fieldset>{clarify}</form>"
+            )
     parts.append(_thread(entry))
     if (entry.get("asker") or {}).get("session_id"):
         parts.append(

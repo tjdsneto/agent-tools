@@ -512,7 +512,7 @@ Softly rounded rectangles for anything you type into or press (10px), slightly s
 - **Shape:** gently rounded (10px).
 - **Primary:** full-width, 50px, Action Blue with white 600 text, no border; Pressed Blue on hover. "Send answer", or "Approve" beside a secondary "Revise" in a two-up pair.
 - **Ask the agent:** under those buttons, a second pair, "More info" and "Simplify", same secondary shape. Each sends a follow-up and leaves the question open. Shown only when the question has a session to wake, and still tappable when the answer fieldset is disabled.
-- **Dismiss:** secondary shape, under the answer form when the session is unreachable, or under the answered card when delivery failed (`undelivered`). On an open unreachable ask it withdraws the question; on undelivered it only hides the row (`delivery.dismissed`). Either way the page walks to Next (or Finish).
+- **Dismiss:** full-width secondary (50px, same width as Send answer), the only action under the unreachable notice — the answer form is omitted there (held still shows the form disabled). Also under the answered card when delivery failed (`undelivered`). On an open unreachable ask it withdraws the question; on undelivered it only hides the row (`delivery.dismissed`). Either way the page walks to Next (or Finish).
 - **Secondary:** 44px, Paper White with the field stroke, 600 ink text, Cool Surface on hover.
 - **Danger:** the secondary button with Unreachable Red ink (Withdraw).
 - **Press:** every button nudges down 1px while pressed, except under reduced motion.
