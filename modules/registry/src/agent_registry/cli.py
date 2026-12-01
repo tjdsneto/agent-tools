@@ -65,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     p_reg.add_argument("--parent-session", default=None)
     p_reg.add_argument("--model", default=None)
     p_reg.add_argument("--title", default=None)
+    p_reg.add_argument("--provider", default=None)
     _add_address_args(p_reg)
     p_reg.add_argument("--replace", action="store_true")
 
@@ -79,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     p_up.add_argument("--branch")
     p_up.add_argument("--directory")
     p_up.add_argument("--model")
+    p_up.add_argument("--provider")
     p_up.add_argument("--goflow-timer", dest="goflow_timer_id")
     p_up.add_argument("--parent-session", dest="parent_session_id")
     p_up.add_argument("--clear-issue", action="store_true")
@@ -89,11 +91,13 @@ def main(argv: list[str] | None = None) -> int:
     p_up.add_argument("--clear-parent-session", action="store_true")
     p_up.add_argument("--clear-model", action="store_true")
     p_up.add_argument("--clear-title", action="store_true")
+    p_up.add_argument("--clear-provider", action="store_true")
 
     p_ping = sub.add_parser("ping")
     p_ping.add_argument("registry_id")
     p_ping.add_argument("--model", default=None)
     p_ping.add_argument("--title", default=None)
+    p_ping.add_argument("--provider", default=None)
     p_un = sub.add_parser("unregister")
     p_un.add_argument("registry_id")
     p_list = sub.add_parser("list")
@@ -113,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ens.add_argument("--parent-session", default=None)
     p_ens.add_argument("--model", default=None)
     p_ens.add_argument("--title", default=None)
+    p_ens.add_argument("--provider", default=None)
     _add_address_args(p_ens)
     p_ens.add_argument("--no-replace", action="store_true")
 
@@ -121,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     p_hb.add_argument("--session-id", required=True)
     p_hb.add_argument("--model", default=None)
     p_hb.add_argument("--title", default=None)
+    p_hb.add_argument("--provider", default=None)
     p_hb.add_argument("--status", default=None)
     _add_address_args(p_hb)
 
@@ -260,6 +266,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "parent_session": args.parent_session,
             "model": args.model,
             "title": args.title,
+            "provider": args.provider,
             "replace": args.replace,
             **_address(args),
         }
@@ -275,6 +282,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "branch": args.branch,
             "directory": args.directory,
             "model": args.model,
+            "provider": args.provider,
             "goflow_timer_id": args.goflow_timer_id,
             "parent_session_id": args.parent_session_id,
             "clear_issue": args.clear_issue,
@@ -285,12 +293,14 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "clear_parent_session": args.clear_parent_session,
             "clear_model": args.clear_model,
             "clear_title": args.clear_title,
+            "clear_provider": args.clear_provider,
         }
     if cmd == "ping":
         return "ping", {
             "registry_id": args.registry_id,
             "model": args.model,
             "title": args.title,
+            "provider": args.provider,
         }
     if cmd == "unregister":
         return "unregister", {"registry_id": args.registry_id}
@@ -311,6 +321,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "parent_session": parent,
             "model": args.model,
             "title": args.title,
+            "provider": args.provider,
             "no_replace": args.no_replace,
             "record_launch": record_launch,
             "launch_pid": _codex_launch_pid(args.agent_type) if record_launch else None,
@@ -322,6 +333,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "session_id": args.session_id,
             "model": args.model,
             "title": args.title,
+            "provider": args.provider,
             "status": args.status,
             **_address(args),
         }

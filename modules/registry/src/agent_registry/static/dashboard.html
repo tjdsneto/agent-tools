@@ -912,18 +912,28 @@
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="' + path + '"/></svg>';
   }
 
+  const DEFAULT_PROVIDERS = {
+    claude: "anthropic",
+    codex: "openai",
+    cursor: "cursor-plan",
+  };
+
   function engineMark(sess) {
     const type = String(sess.agent_type || "").toLowerCase();
     if (!type) return "";
+    const provider = String(sess.provider || "").toLowerCase();
+    const label = (provider && provider !== DEFAULT_PROVIDERS[type])
+      ? type + " · " + provider
+      : type;
     if (ENGINE_ICONS[type]) {
       return (
-        '<span class="engine engine-' + esc(type) + '" title="' + esc(type) +
-        '" aria-label="' + esc(type) + '">' + engineSvg(ENGINE_ICONS[type]) + "</span>"
+        '<span class="engine engine-' + esc(type) + '" title="' + esc(label) +
+        '" aria-label="' + esc(label) + '">' + engineSvg(ENGINE_ICONS[type]) + "</span>"
       );
     }
     return (
-      '<span class="engine engine-' + esc(type) + ' letter" title="' + esc(type) +
-      '" aria-hidden="true">' + esc(type.charAt(0).toUpperCase()) + "</span>"
+      '<span class="engine engine-' + esc(type) + ' letter" title="' + esc(label) +
+      '" aria-label="' + esc(label) + '">' + esc(type.charAt(0).toUpperCase()) + "</span>"
     );
   }
 

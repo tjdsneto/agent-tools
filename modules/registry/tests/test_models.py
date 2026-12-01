@@ -5,6 +5,7 @@ from agent_registry.models import (
     is_stale,
     public_view,
     now_iso,
+    resolve_provider,
 )
 
 def _sess(**kw):
@@ -125,3 +126,38 @@ def test_from_dict_reads_address():
     assert s.pid == 4529
     assert s.peer_status == "idle"
     assert s.status == "working"
+
+
+def test_resolve_provider_defaults_by_harness():
+    assert resolve_provider("claude") == "anthropic"
+    assert resolve_provider("codex") == "openai"
+    assert resolve_provider("cursor") == "cursor-plan"
+    assert resolve_provider("claude", None) == "anthropic"
+
+
+def test_resolve_provider_explicit_wins():
+    assert resolve_provider("claude", "deepseek") == "deepseek"
+    assert resolve_provider("claude", "  deepseek  ") == "deepseek"
+
+
+def test_to_dict_fills_default_provider():
+    s = _sess(agent_type="claude", provider=None)
+    assert s.to_dict()["provider"] == "anthropic"
+
+
+def test_to_dict_keeps_explicit_deepseek_on_claude():
+    s = _sess(agent_type="claude", provider="deepseek")
+    assert s.to_dict()["provider"] == "deepseek"
+    assert s.to_dict()["agent_type"] == "claude"
+
+
+def test_from_dict_missing_provider_stays_none():
+    s = Session.from_dict({
+        "registry_id": "r", "session_id": "s", "agent_type": "claude",
+        "directory": "/p", "status": "idle",
+        "registered_at": "2026-09-24T12:00:00+00:00",
+        "last_ping": "2026-09-24T12:00:00+00:00",
+        "updated_at": "2026-09-24T12:00:00+00:00",
+    })
+    assert s.provider is None
+    assert public_view(s)["provider"] == "anthropic"

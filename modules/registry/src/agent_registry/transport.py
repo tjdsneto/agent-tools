@@ -233,6 +233,7 @@ def resolve_session(
     peer_status = sess.peer_status if sess else None
     directory = sess.directory if sess else None
     agent_type = sess.agent_type if sess else None
+    provider = sess.provider if sess else None
     source = "registry" if sess is not None else None
 
     def _take(harvested: dict, source_name: str, default_agent: str) -> None:
@@ -296,9 +297,12 @@ def resolve_session(
     else:
         alive = bool(alive_check(pid))
 
+    from agent_registry.models import resolve_provider
+
     return {
         "session_id": session_id,
         "agent_type": agent_type,
+        "provider": resolve_provider(agent_type, provider),
         "peer_name": peer_name,
         "socket": socket,
         "pid": pid,
