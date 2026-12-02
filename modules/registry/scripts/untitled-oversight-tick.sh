@@ -3,6 +3,8 @@
 # do not run this as a Cursor Shell background loop (those get aborted).
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 STATE_DIR="${UNTITLED_OVERSIGHT_STATE:-$HOME/.local/share/agent-registry/untitled-oversight}"
 LOG="${UNTITLED_OVERSIGHT_LOG:-$STATE_DIR/tick.log}"
 LAST_IDS="$STATE_DIR/last-untitled-ids"
@@ -81,7 +83,8 @@ printf '%s' "$untitled_ids" >"$LAST_IDS"
 echo "$ts notify detail=$untitled_detail" >>"$LOG"
 
 if command -v agt >/dev/null 2>&1; then
-  COUNT="$untitled_count" LIVE="$live_count" DETAIL="$untitled_detail" python3 - <<'PY' || true
+  COUNT="$untitled_count" LIVE="$live_count" DETAIL="$untitled_detail" ROOT="$ROOT" \
+    python3 - <<'PY' || true
 import json, os, subprocess
 body = {
     "title": f"Live board untitled: {os.environ['COUNT']}",
@@ -96,7 +99,7 @@ subprocess.run(
         "--script",
         "untitled-oversight",
         "--cwd",
-        "/Users/tjdsneto/projects/agent-tools",
+        os.environ["ROOT"],
     ],
     input=json.dumps(body).encode(),
     check=False,

@@ -155,6 +155,18 @@ if [ -f "$BACKUP_PLIST_SRC" ]; then
   reload_agent com.tjdsneto.agent-inbox-backup "$BACKUP_PLIST_DST"
 fi
 
+# untitled Live-board oversight (every 5m; not a Cursor Shell loop).
+UNTITLED_PLIST_SRC="$ROOT/modules/registry/launchd/com.tjdsneto.untitled-oversight.plist"
+UNTITLED_PLIST_DST="$HOME/Library/LaunchAgents/com.tjdsneto.untitled-oversight.plist"
+if [ -f "$UNTITLED_PLIST_SRC" ]; then
+  mkdir -p "$HOME/.local/state/untitled-oversight"
+  mkdir -p "$HOME/.local/share/agent-registry/untitled-oversight"
+  mkdir -p "$(dirname "$UNTITLED_PLIST_DST")"
+  sed -e "s|__ROOT__|$ROOT|g" -e "s|__HOME__|$HOME|g" \
+      "$UNTITLED_PLIST_SRC" > "$UNTITLED_PLIST_DST"
+  reload_agent com.tjdsneto.untitled-oversight "$UNTITLED_PLIST_DST"
+fi
+
 # Inbox UI on the tailnet. 443 stays the existing Funnel; these are extra ports.
 if command -v tailscale >/dev/null; then
   tailscale serve --bg --yes --https=8444 http://127.0.0.1:8797

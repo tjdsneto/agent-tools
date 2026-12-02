@@ -6,22 +6,22 @@
 	<string>com.tjdsneto.untitled-oversight</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/tjdsneto/projects/agent-tools/modules/registry/scripts/untitled-oversight-tick.sh</string>
+		<string>__ROOT__/modules/registry/scripts/untitled-oversight-tick.sh</string>
 	</array>
 	<key>StartInterval</key>
 	<integer>300</integer>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>WorkingDirectory</key>
-	<string>/Users/tjdsneto/projects/agent-tools</string>
+	<string>__ROOT__</string>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
-		<string>/Users/tjdsneto/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+		<string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
 	</dict>
 	<key>StandardOutPath</key>
-	<string>/Users/tjdsneto/.local/state/untitled-oversight/launchd.log</string>
+	<string>__HOME__/.local/state/untitled-oversight/launchd.log</string>
 	<key>StandardErrorPath</key>
-	<string>/Users/tjdsneto/.local/state/untitled-oversight/launchd.log</string>
+	<string>__HOME__/.local/state/untitled-oversight/launchd.log</string>
 </dict>
 </plist>
