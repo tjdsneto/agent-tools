@@ -74,9 +74,9 @@ Decide which column you are adding. Most work touches one; a new product (Antigr
 | `cursor` | `~/.cursor/hooks.json` | same install | conversation id | `cursor-plan` |
 | `codex` | `~/.codex/hooks.json` | same install | thread id | `openai` |
 | `agy` | Antigravity / Gemini `hooks.json` | same install → `~/.gemini/config/hooks.json` | `conversationId` | `google` |
-| `dsh` | **Cordis plugin** (not hooks.json) | manual profile overlay; see `plugin/dsh/README.md` | TBD Cordis session | `deepseek` |
+| `dsh` | **Cordis plugin** (not hooks.json) | `plugin/install` → `~/.dsh/profiles/{tui,web,headless}/cordis.patch.yml` (absolute-path insert; see `plugin/dsh/README.md`) | `session.id` / `session.header.id` | `deepseek` |
 
-Wake: `agy` resumes via `transport.agy_resume_argv` → `agy --conversation <id> --print <msg>`. `dsh` still documents unsupported until Cordis resume lands.
+Wake: `agy` resumes via `transport.agy_resume_argv` → `agy --conversation <id> --print <msg>`. `dsh` resumes via `transport.dsh_resume_argv` → `dsh --profile headless --session-id <id> <msg>` (always resume-only, like `agy` / `cursor`).
 
 ### Antigravity events we use
 
@@ -84,7 +84,7 @@ Wake: `agy` resumes via `transport.agy_resume_argv` → `agy --conversation <id>
 
 ### dsh note
 
-`dsh plugin` needs `pnpm` on PATH. Until the Cordis registry plugin ships, register with:
+Cordis lifecycle is shipped (`plugin/dsh`, events `session/created` → ensure, `user/message` → ping, `turn/end` → heartbeat, `session/disposed` → end). Prefer `modules/registry/plugin/install` for the profile overlay (no pnpm). Manual `dsh plugin add` still needs `pnpm` on PATH. Without the plugin, register with:
 
 `AGENT_REGISTRY_PROVIDER=deepseek agt registry ensure --type dsh --session-id <id> --directory <cwd>`
 
@@ -102,6 +102,7 @@ Wake: `agy` resumes via `transport.agy_resume_argv` → `agy --conversation <id>
 - Printing API keys or upstream error bodies from budget readers.
 - Shipping only a Herdr icon and skipping hooks / wake / inbox.
 - Editing `~/.gemini/config/hooks.json` by hand in a way that drops other named hooks (impeccable, etc.) — always merge via `plugin/install`.
+- Rewriting a whole `cordis.patch.yml` because it starts with `#` — preserve non-managed sequence entries; only replace the agent-registry insert (`merge_cordis_patch`).
 
 ## Related
 
