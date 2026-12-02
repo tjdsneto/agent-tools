@@ -20,7 +20,7 @@ Three different things. Do not collapse them into one name on a session row.
 
 A launch recipe such as Ana's `engines.deepseek` → `claude-deepseek` sets both: harness `claude`, provider `deepseek`. Hooks may set provider from `AGENT_REGISTRY_PROVIDER`, or for Claude from `ANTHROPIC_BASE_URL` containing `deepseek`, without inventing a `claude-deepseek` harness name. Antigravity hooks live in `~/.gemini/config/hooks.json` (host `agy`); dsh uses a Cordis plugin (`plugin/dsh/`), not hooks.json.
 
-Presence, wake, and transcripts still key on the harness. The board icon stays the harness mark; the tooltip / list line may show `provider:…` when it differs from the default for that harness. Wake for `agy` resumes with `agy --conversation <id> --print <message>` (no inbound nudge); `dsh` wake is still unsupported until Cordis resume is wired.
+Presence, wake, and transcripts still key on the harness. The board icon stays the harness mark; the tooltip / list line may show `provider:…` when it differs from the default for that harness. Wake for `agy` resumes with `agy --conversation <id> --print <message>` (no inbound nudge). Wake for `dsh` resumes with `dsh --profile headless --session-id <id> <message>` (no inbound nudge; Cordis plugin owns presence).
 
 Inbox reach / hold keys on **provider**: Anthropic windows via `claude-budget`, DeepSeek prepaid via `agt budget available --engine deepseek`, OpenAI session limits from the registry resolve payload. A Claude harness on DeepSeek credit must not be held by Anthropic windows.
 

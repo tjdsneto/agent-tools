@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Point Claude Code, Codex, Cursor, and Antigravity (agy) at this repo's plugin.
-# Removes the old launcher symlink from tjdsneto-setup when it points here.
-# dsh uses Cordis (see plugin/dsh/README.md); this script only documents that path.
+# Point Claude Code, Codex, Cursor, Antigravity (agy), and DeepSeek Harness (dsh)
+# at this repo's plugin. Removes the old launcher symlink from tjdsneto-setup when
+# it points here. dsh mounts a Cordis plugin into ~/.dsh/profiles (see plugin/dsh/).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -254,8 +254,34 @@ for hook_name, events in template.items():
         block[event] = filtered + kept
     agy[hook_name] = block
 save(agy_path, agy)
+
+# DeepSeek Harness: Cordis insert into profile overlays (absolute path; no pnpm required).
+# Manual `dsh plugin add` still needs pnpm — see plugin/dsh/README.md.
+# cordis.patch.yml must be one YAML sequence (not `[]` plus a second document).
+# Merge preserves non-managed entries; a leading '#' alone must not wipe patches.
+import importlib.util
+import sys
+
+dsh_dir = Path(root) / "plugin" / "dsh"
+spec = importlib.util.spec_from_file_location(
+    "merge_cordis_patch", dsh_dir / "merge_cordis_patch.py"
+)
+mod = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(mod)
+
+dsh_plugin = dsh_dir.resolve()
+profiles_root = Path.home() / ".dsh" / "profiles"
+for profile in ("tui", "web", "headless"):
+    profile_dir = profiles_root / profile
+    if not profile_dir.is_dir():
+        continue
+    patch_path = profile_dir / "cordis.patch.yml"
+    existing = patch_path.read_text(encoding="utf-8") if patch_path.exists() else ""
+    text = mod.merge_cordis_patch(existing, dsh_plugin)
+    patch_path.write_text(text, encoding="utf-8")
 PY
 
 echo "agent-registry plugin installed from $ROOT"
 echo "antigravity hooks: $HOME/.gemini/config/hooks.json (host agy)"
-echo "dsh: Cordis plugin not auto-installed — see $ROOT/plugin/dsh/README.md"
+echo "dsh Cordis: $HOME/.dsh/profiles/{tui,web,headless}/cordis.patch.yml → $ROOT/plugin/dsh"

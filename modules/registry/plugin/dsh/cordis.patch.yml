@@ -1,0 +1,8 @@
+# Sample profile overlay. `plugin/install` writes an equivalent insert into
+# ~/.dsh/profiles/{tui,web,headless}/cordis.patch.yml with an absolute path.
+# Manual alternative (needs pnpm on PATH):
+#   dsh plugin --profile tui add /path/to/modules/registry/plugin/dsh
+# then keep this insert (package name agent-registry-dsh) in cordis.patch.yml.
+- insert:
+    - id: agent-registry
+      name: 'agent-registry-dsh'

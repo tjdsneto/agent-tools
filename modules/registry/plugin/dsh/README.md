@@ -1,19 +1,51 @@
 # dsh registry plugin (Cordis)
 
-DeepSeek Harness does **not** load Gemini/Claude-style `hooks.json`. Presence comes from a Cordis plugin mounted into a profile (`cordis.patch.yml` or `dsh plugin --profile <name> add …`).
+DeepSeek Harness does **not** load Gemini/Claude-style `hooks.json`. Presence comes from this Cordis plugin, mounted into a profile (`cordis.patch.yml` or `dsh plugin --profile <name> add …`).
 
-## Status
+## What it does
 
-Scaffold only. The registry hook binary already accepts host `dsh` (provider defaults to `deepseek`). The Cordis `apply(ctx)` that calls `agent-registry ensure|heartbeat|end` on session lifecycle events is tracked as a follow-up issue — it needs `pnpm` on PATH for `dsh plugin` and a stable session-id field from the Cordis session service.
+`apply(ctx)` injects `sessions` and maps:
 
-## Intended shape
+| Cordis event | registry-hook |
+|---|---|
+| `session/created` | `dsh ensure` |
+| `session/event` with `user/message` | `dsh ping` |
+| `session/event` with `turn/end` | `dsh heartbeat` |
+| `session/disposed` | `dsh end` |
 
-1. Package under this folder (or npm) exporting `apply(ctx)`.
-2. On session create / resume: spawn `registry-hook dsh ensure` with JSON stdin `{conversationId|session_id, cwd, model}`.
-3. On turn boundaries: `ping` / `heartbeat`; on dispose: `end`.
-4. Overlay into `~/.dsh/profiles/tui` and `web` (and any personal profiles Tiago uses).
+Stable session id: `session.id` (same string as `session.header.id` on `@deepseek-ai/dsh-session`). Stdin JSON includes `session_id`, `cwd` (from `session.header.cwd` when set), and `parent_session_id` when the header has `parentSession`. Provider defaults to `deepseek` via `AGENT_REGISTRY_PROVIDER` / registry-hook.
 
-Until that ships, register a headless or TUI session only by wrapping launch:
+## Install
+
+`modules/registry/plugin/install` overlays an absolute-path insert into `~/.dsh/profiles/tui`, `web`, and `headless` `cordis.patch.yml` (no pnpm required for that path).
+
+Manual / marketplace-style install **does** need `pnpm` on `PATH`, because `dsh plugin` forwards to pnpm:
+
+```bash
+# corepack enable && corepack prepare pnpm@9 --activate   # if pnpm is missing
+dsh plugin --profile tui add /path/to/modules/registry/plugin/dsh
+dsh plugin --profile web add /path/to/modules/registry/plugin/dsh
+# then ensure cordis.patch.yml inserts id: agent-registry → agent-registry-dsh
+# (see cordis.patch.yml in this folder)
+```
+
+Confirm the row is composed:
+
+```bash
+dsh --dump-config --profile tui | grep -A1 agent-registry
+```
+
+## Wake / resume
+
+There is no inbound nudge for a live dsh pane. Registry wake resumes headless:
+
+```bash
+dsh --profile headless --session-id "$ID" "$MESSAGE"
+```
+
+(`agt registry wake` uses the same argv for `agent_type=dsh`.)
+
+## Manual ensure (without the plugin)
 
 ```bash
 AGENT_REGISTRY_PROVIDER=deepseek agt registry ensure --type dsh --session-id "$ID" --directory "$PWD"
