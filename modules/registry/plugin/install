@@ -258,46 +258,27 @@ save(agy_path, agy)
 # DeepSeek Harness: Cordis insert into profile overlays (absolute path; no pnpm required).
 # Manual `dsh plugin add` still needs pnpm — see plugin/dsh/README.md.
 # cordis.patch.yml must be one YAML sequence (not `[]` plus a second document).
-import re
+# Merge preserves non-managed entries; a leading '#' alone must not wipe patches.
+import importlib.util
+import sys
 
-dsh_plugin = (Path(root) / "plugin" / "dsh").resolve()
+dsh_dir = Path(root) / "plugin" / "dsh"
+spec = importlib.util.spec_from_file_location(
+    "merge_cordis_patch", dsh_dir / "merge_cordis_patch.py"
+)
+mod = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(mod)
+
+dsh_plugin = dsh_dir.resolve()
 profiles_root = Path.home() / ".dsh" / "profiles"
-marker = "agent-registry Cordis plugin"
-header = (
-    "# Your patch layer for this dsh profile, applied after every bundle layer:\n"
-    "# a top-level YAML array of loader patch entries (id-targeted config\n"
-    "# overrides, disables, and insert lists; `!!js` expressions allowed).\n"
-)
-insert_yaml = (
-    f"# {marker} (managed by modules/registry/plugin/install)\n"
-    "- insert:\n"
-    "    - id: agent-registry\n"
-    f"      name: '{dsh_plugin.as_posix()}'\n"
-)
-managed_re = re.compile(
-    rf"(?:^|\n)# {re.escape(marker)}[^\n]*\n- insert:\n(?:[ \t]+[^\n]*\n)+",
-    re.M,
-)
-bare_insert_re = re.compile(
-    r"(?:^|\n)- insert:\n(?:[ \t]+[^\n]*\n)*?[ \t]+- id: agent-registry\n(?:[ \t]+[^\n]*\n)*",
-    re.M,
-)
 for profile in ("tui", "web", "headless"):
     profile_dir = profiles_root / profile
     if not profile_dir.is_dir():
         continue
     patch_path = profile_dir / "cordis.patch.yml"
     existing = patch_path.read_text(encoding="utf-8") if patch_path.exists() else ""
-    body = managed_re.sub("\n", existing)
-    body = bare_insert_re.sub("\n", body)
-    # Drop an empty-sequence stub so the file is a single sequence of patches.
-    body = re.sub(r"(?m)^\s*\[\s*\]\s*$", "", body)
-    body = body.strip()
-    if not body or body.startswith("#"):
-        # Comments-only (or empty): keep the stock header + our insert.
-        text = header + "\n" + insert_yaml
-    else:
-        text = body.rstrip() + "\n\n" + insert_yaml
+    text = mod.merge_cordis_patch(existing, dsh_plugin)
     patch_path.write_text(text, encoding="utf-8")
 PY
 
