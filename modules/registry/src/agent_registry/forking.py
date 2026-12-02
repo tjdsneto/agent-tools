@@ -23,11 +23,30 @@ def _run(cmd: Sequence[str]) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(list(cmd), 127, stdout="", stderr=reason)
 
 
+def _in_cursor(env: Mapping[str, str]) -> bool:
+    return bool(
+        env.get("CURSOR_AGENT")
+        or env.get("CURSOR_CONVERSATION_ID")
+        or env.get("CURSOR_LAYOUT")
+        or env.get("CURSOR_AGENT_STORE_FILES_DIR")
+    )
+
+
 def default_backend(env: Mapping[str, str] = os.environ) -> str:
+    """Pick a launch path from where this session is running.
+
+    Order: explicit override, Herdr, Cursor/Agents window, else none (print the
+    prompt — Antigravity, bare shells, and other hosts while those launchers are
+    still being tried).
+    """
     override = env.get("AGENT_REGISTRY_FORK_BACKEND")
     if override in BACKENDS:
         return override
-    return "herdr" if env.get("HERDR_ENV") == "1" else "cursor"
+    if env.get("HERDR_ENV") == "1":
+        return "herdr"
+    if _in_cursor(env):
+        return "cursor"
+    return "none"
 
 
 def child_prompt(topic_id: str, brief: str) -> str:
@@ -35,13 +54,18 @@ def child_prompt(topic_id: str, brief: str) -> str:
 
 
 def cursor_url(prompt: str) -> str:
-    query = urllib.parse.urlencode({"prompt": prompt}, quote_via=urllib.parse.quote)
-    return f"cursor://anthropic.claude-code/open?{query}"
+    """Prefill a new Cursor Agents / Grok Build chat (not Claude Code).
+
+    `cursor agent create-chat` only makes an empty chat. The deeplink is what
+    sets pendingPrompt; classic Cursor may show a Create Chat confirm first.
+    """
+    query = urllib.parse.urlencode({"text": prompt, "mode": "agent"}, quote_via=urllib.parse.quote)
+    return f"cursor://anysphere.cursor-deeplink/prompt?{query}"
 
 
 def launch_cursor(directory: str, prompt: str, run: Runner) -> dict:
-    # The link opens in the last-focused window, so bring the project's window forward first.
-    run(["cursor", directory])
+    # Agents window first so the deeplink lands where Tiago expects forks now.
+    run(["cursor", "--glass", directory])
     opened = run(["open", cursor_url(prompt)])
     return {"launched": opened.returncode == 0}
 

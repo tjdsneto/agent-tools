@@ -21,15 +21,17 @@ class FakeRun:
         return subprocess.CompletedProcess(cmd, self.codes.get(key, 0), stdout=self.outputs.get(key, ""), stderr="")
 
 
-def test_cursor_backend_focuses_window_then_opens_tab(tmp_registry):
+def test_cursor_backend_opens_glass_then_agents_deeplink(tmp_registry):
     topics.set_intent("claude", "p", "A")
     run = FakeRun()
     res = forking.fork("claude", "p", "Side", mode="side", brief_text="b", backend="cursor", directory="/proj", run=run)
-    assert run.calls[0] == ["cursor", "/proj"]
+    assert run.calls[0] == ["cursor", "--glass", "/proj"]
     assert run.calls[1][0] == "open"
     url = run.calls[1][1]
-    assert url.startswith("cursor://anthropic.claude-code/open?prompt=")
-    prompt = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["prompt"][0]
+    assert url.startswith("cursor://anysphere.cursor-deeplink/prompt?")
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+    assert query.get("mode") == ["agent"]
+    prompt = query["text"][0]
     assert prompt == res["prompt"]
     assert f"agt registry intent --adopt {res['topic']['id']}" in prompt
     assert res["brief"] in prompt
@@ -76,13 +78,17 @@ def test_unknown_backend_writes_nothing(tmp_registry):
 
 def test_default_backend():
     assert forking.default_backend({"HERDR_ENV": "1"}) == "herdr"
-    assert forking.default_backend({}) == "cursor"
+    assert forking.default_backend({"CURSOR_LAYOUT": "glass"}) == "cursor"
+    assert forking.default_backend({"CURSOR_AGENT": "1"}) == "cursor"
+    assert forking.default_backend({"CURSOR_CONVERSATION_ID": "abc"}) == "cursor"
+    assert forking.default_backend({}) == "none"
 
 
 def test_default_backend_env_override_wins_over_herdr():
     assert forking.default_backend({"AGENT_REGISTRY_FORK_BACKEND": "none", "HERDR_ENV": "1"}) == "none"
     assert forking.default_backend({"AGENT_REGISTRY_FORK_BACKEND": "cursor", "HERDR_ENV": "1"}) == "cursor"
     assert forking.default_backend({"AGENT_REGISTRY_FORK_BACKEND": "bogus", "HERDR_ENV": "1"}) == "herdr"
+    assert forking.default_backend({"AGENT_REGISTRY_FORK_BACKEND": "bogus"}) == "none"
 
 
 def test_run_missing_binary_returns_127():

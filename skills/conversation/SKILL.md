@@ -120,7 +120,15 @@ Do what he chose:
   MD
   ```
 
-  It opens a visible session: a Claude Code tab in Cursor with the prompt filled in (Tiago presses Enter), or a Herdr pane that starts on its own when you run inside Herdr. Tell him which, then go back to the main line and leave the forked thread alone. If the result says `launched: false`, give Tiago the printed `prompt` and brief path in one line so he can start it himself.
+  `agt registry fork` picks the launch backend from where **this** session is running (override with `--backend` or `AGENT_REGISTRY_FORK_BACKEND`):
+
+  | Where you are | Default backend | What he sees |
+  |---|---|---|
+  | Herdr (`HERDR_ENV=1`) | `herdr` | New pane; agent starts and the prompt is sent |
+  | Cursor Agents / Grok Build / Glass (`CURSOR_LAYOUT`, `CURSOR_AGENT`, or `CURSOR_CONVERSATION_ID`) | `cursor` | Agents window via `cursor --glass` + deeplink `cursor://anysphere.cursor-deeplink/prompt?text=…&mode=agent` (prompt filled, not sent; classic Cursor may ask him to confirm Create Chat once) |
+  | Antigravity, bare terminal, or unknown host | `none` | No auto-open; you give him the printed `prompt` and brief path |
+
+  Do not hand-roll `cursor agent create-chat` for forks: it only opens an empty Agents chat with no prompt. The deeplink is what prefills. Tell him which surface opened, then go back to the main line and leave the forked thread alone. If the result says `launched: false`, give him the printed `prompt` and brief path in one line so he can start it himself. Pass `--backend` when the auto pick is wrong for the tool he is trying that day.
 - **Park.** Park the idea with the `parked-ideas` skill (`park add` prints `Parked <id>: <title>`), then record it with that id: `agt registry topic --park --ref <id park add printed>`. If the thread was not yet a topic, open it first (`agt registry topic "…"`) so the park has something to close.
 - **Keep here.** Open it as a topic and work on it.
 
