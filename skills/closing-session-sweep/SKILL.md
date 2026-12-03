@@ -1,6 +1,6 @@
 ---
 name: closing-session-sweep
-description: Use when about to close, finish, or wrap up a work session. First recap the session — its intention, its topics, and what finished — then surface every loose end before stopping (uncommitted or unpushed git changes, running timers, held dev-env locks, stale agent-registry focus, unwritten handoffs, open todos, scratch files in ./tmp). Triggers include "prepare to close", "wrap up", "what's unfinished", "loose ends", "recap the session", and running before /end-session. Not for killing the process — that is end-session.
+description: Use when about to close, finish, or wrap up a work session. First recap the session — its intention, its topics, and what finished — then surface every loose end before stopping (uncommitted or unpushed changes this session made, running timers, held dev-env locks, stale agent-registry focus, unwritten handoffs, open todos, scratch files in ./tmp). Triggers include "prepare to close", "wrap up", "what's unfinished", "loose ends", "recap the session", and running before /end-session. Not for killing the process — that is end-session.
 ---
 
 # Closing Session Sweep
@@ -22,8 +22,8 @@ Run every check below, then report what you found. **Do not act on anything in t
 
 | Category | Check | Flag when |
 |---|---|---|
-| **Git state** | `git status --porcelain` | staged / modified / untracked files remain |
-| | `git log @{upstream}..HEAD --oneline 2>/dev/null` (else `git log origin/$(git branch --show-current)..HEAD --oneline`) | commits exist locally but unpushed; no upstream → branch never pushed |
+| **Git state** | `git status --porcelain` | a file **this session** created, edited, or staged is still uncommitted, and that change belongs to this session's work |
+| | `git log @{upstream}..HEAD --oneline 2>/dev/null` (else `git log origin/$(git branch --show-current)..HEAD --oneline`) | a commit **this session** made is unpushed, and it belongs to this session's work |
 | **Work tracking** | `gtr list --running` | a GoFlow timer is still running |
 | | current TodoWrite list | any `pending` / `in_progress` todo left |
 | | footer items / ideas raised this session | surfaced but never captured anywhere |
@@ -33,6 +33,17 @@ Run every check below, then report what you found. **Do not act on anything in t
 | **Continuity + scratch** | in-flight multi-step work | task unfinished and no handoff written |
 | | `ls -la ./tmp/ 2>/dev/null` | scratch / review artifacts worth keeping or cleaning |
 | | `gh pr list --author @me` (as needed) | a PR you touched this session awaits your action |
+
+### Git changes — only what this session owns
+
+The git commands are the scan, not the loose-end list. A dirty tree is normal. Flag a change only when both are true:
+
+- This session made it. A file this session created, edited, or staged, or a commit this session created. You know that from what you did in this chat. There is no snapshot of the tree at session start.
+- It belongs to this session's work: it serves the intention or a topic in the recap.
+
+Leave out a dirty file or an unpushed commit that was already there, that the user or another session made, or that you are not sure is yours. Do not list it, and do not offer to commit or push it. If nothing this session still has uncommitted or unpushed, git contributes no loose ends.
+
+When he says to tie a commit, stage only the files named in that loose end.
 
 ### Session recap — before the loose ends
 
@@ -79,8 +90,8 @@ Loose ends — your call per item (tie now / save / ignore):
 
 | # | Loose end                                                        | Suggested              |
 |---|------------------------------------------------------------------|------------------------|
-| 1 | 3 uncommitted files in includes/ (the journeys refactor)         | Tie now — commit       |
-| 2 | 2 local commits on tn/fix/foo not pushed                         | Tie now — push         |
+| 1 | includes/journey.php still uncommitted (this session's refactor) | Tie now — commit       |
+| 2 | 2 commits this session made on tn/fix/foo, not pushed            | Tie now — push         |
 | 3 | GoFlow timer "Review PR #2393" still running (1h12m)             | Tie now — offer stop   |
 | 4 | dev-env claim on local-backend held by this session             | Tie now — release      |
 | 5 | tmp/review-notes.md (PR review scratch)                          | Save → file as issue   |
@@ -123,6 +134,7 @@ Disposition → mechanism, once the project's flavor is known:
 ## Common Mistakes
 
 - **Acting during the scan.** Phase 1 is read-only. The user decides every disposition.
+- **Flagging the whole dirty tree.** Other uncommitted files and older unpushed commits are not this session's. Leave them out. A commit you tie stages only the files in that loose end.
 - **Defaulting to global park/tray** when the repo has its own issue or journal system — the whole point is to detect and honor the project's mechanism.
 - **Treating "wrap up" as `end-session`** and killing the process before the sweep even runs.
 - **Auto-stopping the GoFlow timer as a "tie".** The global rule is never stop a timer unless explicitly asked. For a running timer, "tie now" means *offer* to stop — do not stop it yourself.
