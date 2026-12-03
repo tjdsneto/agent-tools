@@ -38,27 +38,35 @@ Run every check below, then report what you found. **Do not act on anything in t
 
 Run `agt registry topics` for this session (no flags). It prints JSON: `intent` (the session's intention, `{title}` or null) and `topics` (every record it touched, in order, each with `title`, `status`, and `notes`). Status is `open`, `done`, `parked`, or `forked`. A note with `event` `note` is a session note: `kind` is `done`, `discussed`, or `decided`, and `text` is the sentence. Any other note is inbox activity. Leave those out of the recap.
 
-Print the recap, then the loose-end table. Copy titles and note text as recorded. There is no line cap: print every topic and every session note.
+Print the recap as markdown, then the loose-end table. Copy titles and note text as recorded. There is no line cap: print every topic and every session note. A heading is a heading, a label is bold, and two or more notes of one kind are a bullet list.
 
+```markdown
+## Session recap
+
+**Intent:** Ship the journeys refactor
+
+**Decided:** The split keeps the old URLs.
+
+### Plan the split — **done**
+
+**Discussed:** The includes move is the risky part.
+
+**Completed:** The split is planned.
+
+### Move the includes — **done**
+
+**Completed:**
+- The includes moved.
+- The old imports still resolve.
+
+### Write the migration note — **open**
+
+**Discussed:** The note should name the old paths.
 ```
-Session recap
-Intent: Ship the journeys refactor
-Decided: The split keeps the old URLs.
 
-Plan the split — done
-Discussed: The includes move is the risky part.
-Completed: The split is planned.
-
-Move the includes — done
-Completed: The includes moved.
-
-Write the migration note — open
-Discussed: The note should name the old paths.
-```
-
-- **Intent** — `intent.title`, then that record's session notes (the topic whose id is the intent's). If the intent is null, or the command fails because this session has no registry identity: `none recorded`, then what this chat was for, discussed, decided, and finished, in the same shape. Do not invent any of it.
-- **Topics** — each topic other than the intent, in order: `title — status`, then its session notes. If there are none: `none recorded`, then the threads this chat actually covered, in the same shape.
-- **Notes** — under the record they belong to. `discussed` under Discussed, `decided` under Decided, `done` under Completed, one note per line, in the order they were written. Omit a heading that has nothing under it. A topic whose status is `done` and that has no `done` note still gets `Completed: <its title>`.
+- **Intent** — a `## Session recap` heading, then `**Intent:**` and `intent.title`, then that record's session notes (the topic whose id is the intent's). If the intent is null, or the command fails because this session has no registry identity: `**Intent:** none recorded`, then what this chat was for, discussed, decided, and finished, in the same shape. Do not invent any of it.
+- **Topics** — each topic other than the intent, in order, as `### <title> — **<status>**`, then its session notes. If there are none: say so in one line, then the threads this chat actually covered, in the same shape.
+- **Notes** — under the record they belong to, in the order they were written. `discussed` under `**Discussed:**`, `decided` under `**Decided:**`, `done` under `**Completed:**`. One note stays on the label's line. Two or more of the same kind become a bullet list under the label. Omit a label that has nothing under it. A topic whose status is `done` and that has no `done` note still gets `**Completed:**` and its title.
 
 The recap is a report. It is not numbered and not a decision. A topic that is still `open`, and is not the intent, also goes in the loose-end table. Parked and forked topics stay in the recap only.
 
@@ -121,5 +129,6 @@ Disposition → mechanism, once the project's flavor is known:
 - **Leaving a coordination lock held.** A dev-env claim you don't release blocks the queue after you're gone; a stale agent-registry focus misleads peers. Surface both even when everything else is clean.
 - **Numbering the recap, capping it, or asking him to confirm it.** The recap is a report, as long as the notes are. Only the loose-end table is a decision.
 - **Treating the intent's open status as unfinished work.** The intention stays open for the life of the session. Flag a topic that is still open; do not flag the intent itself.
+- **Printing the recap as plain labels.** It is markdown: a heading per topic, a bold label per kind, a bullet list when a kind has more than one note.
 - **Paraphrasing recorded titles or notes, or inventing a finish.** Copy them. A Completed line is a `done` note, or the title of a topic marked done that has none.
 - **Putting inbox questions in the recap.** Asked, posted, answered and closed notes are not what was discussed or decided. Leave them out.
