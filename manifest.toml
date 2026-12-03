@@ -157,7 +157,7 @@ works_in = "C Cu (pickup: Cx)"
 [[tool]]
 name = "closing-session-sweep"
 group = "wrap-up"
-summary = "Lists loose ends before stopping: unpushed work, running timers, held locks, open topics."
+summary = "Recaps the session (intent, topics, what finished) and lists loose ends before stopping."
 skills = ["closing-session-sweep"]
 works_in = "C Cu"
 

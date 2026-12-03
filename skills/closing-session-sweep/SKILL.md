@@ -1,13 +1,13 @@
 ---
 name: closing-session-sweep
-description: Use when about to close, finish, or wrap up a work session and you want every loose end surfaced before stopping — uncommitted or unpushed git changes, running timers, held dev-env locks, stale agent-registry focus, unwritten handoffs, open todos, scratch files in ./tmp. Triggers include "prepare to close", "wrap up", "what's unfinished", "loose ends", and running before /end-session. Not for killing the process — that is end-session.
+description: Use when about to close, finish, or wrap up a work session. First recap the session — its intention, its topics, and what finished — then surface every loose end before stopping (uncommitted or unpushed git changes, running timers, held dev-env locks, stale agent-registry focus, unwritten handoffs, open todos, scratch files in ./tmp). Triggers include "prepare to close", "wrap up", "what's unfinished", "loose ends", "recap the session", and running before /end-session. Not for killing the process — that is end-session.
 ---
 
 # Closing Session Sweep
 
 ## Overview
 
-A session ends cleanly only when every loose end has an explicit decision. This skill runs in two strict phases: **scan and report** (read-only, always first), then **dispose** — for each loose end the user chooses to **tie it now**, **save it for later**, or **ignore it**. You never act during the scan, and "save for later" routes to whatever that project actually uses, not a hardwired default.
+A session ends cleanly only when every loose end has an explicit decision. Before that decision, the sweep recaps the session: its intention, the topics under it, and what finished. Then two strict phases: **scan and report** (read-only, always first), then **dispose** — for each loose end the user chooses to **tie it now**, **save it for later**, or **ignore it**. You never act during the scan, and "save for later" routes to whatever that project actually uses, not a hardwired default.
 
 ## When to Use
 
@@ -29,9 +29,29 @@ Run every check below, then report what you found. **Do not act on anything in t
 | | footer items / ideas raised this session | surfaced but never captured anywhere |
 | **Coordination locks** | `dev-env status` | a main-dir claim or queue entry is held by *this* session id |
 | | `agent-registry self …` then `agent-registry status` | focus/status left stale and misleading to peers (hooks unregister on exit, but a wrong focus string lingers) |
+| **Session** | `agt registry topics` | a topic other than the intent is still `open` |
 | **Continuity + scratch** | in-flight multi-step work | task unfinished and no handoff written |
 | | `ls -la ./tmp/ 2>/dev/null` | scratch / review artifacts worth keeping or cleaning |
 | | `gh pr list --author @me` (as needed) | a PR you touched this session awaits your action |
+
+### Session recap — before the loose ends
+
+Run `agt registry topics` for this session (no flags). It prints JSON: `intent` (the session's intention, `{title}` or null) and `topics` (every record it touched, in order, each with `title` and `status`: `open`, `done`, `parked`, or `forked`). The intention is also in `topics`; do not list it again as a topic.
+
+Print three lines, then the loose-end table. Copy titles as recorded.
+
+```
+Session recap
+Intent: Ship the journeys refactor
+Topics: Plan the split (done) · Move the includes (done) · Write the migration note (open)
+Completed: Plan the split; Move the includes
+```
+
+- **Intent** — `intent.title`. If it is null, or the command fails because this session has no registry identity: `none recorded — <one line from this chat of what the session was for>`.
+- **Topics** — each topic other than the intent, as `title (status)`, in order, separated by ` · `. If there are none: `none recorded — <the threads this chat actually covered, one clause>`.
+- **Completed** — topics whose status is `done`, by title. If none are done: `none marked done`. Add work this chat finished that never became a topic only when you can name it from the chat, after an em dash, and only when that work is not already a done topic. Do not invent finishes.
+
+The recap is a report. It is not numbered and not a decision. A topic that is still `open`, and is not the intent, also goes in the loose-end table. Parked and forked topics stay in the recap only.
 
 ### Report format — one numbered table, Suggested column
 
@@ -48,6 +68,7 @@ Loose ends — your call per item (tie now / save / ignore):
 | 4 | dev-env claim on local-backend held by this session             | Tie now — release      |
 | 5 | tmp/review-notes.md (PR review scratch)                          | Save → file as issue   |
 | 6 | half-drafted idea for a batch-dial helper                        | Ignore (or park)       |
+| 7 | topic "Write the migration note" still open                      | Save → handoff         |
 
 Tell me which to tie, save, or drop — or "tie 1-3, ignore rest" and I'll run it.
 ```
@@ -89,3 +110,6 @@ Disposition → mechanism, once the project's flavor is known:
 - **Treating "wrap up" as `end-session`** and killing the process before the sweep even runs.
 - **Auto-stopping the GoFlow timer as a "tie".** The global rule is never stop a timer unless explicitly asked. For a running timer, "tie now" means *offer* to stop — do not stop it yourself.
 - **Leaving a coordination lock held.** A dev-env claim you don't release blocks the queue after you're gone; a stale agent-registry focus misleads peers. Surface both even when everything else is clean.
+- **Numbering the recap, or asking him to confirm it.** The three lines are a report. Only the loose-end table is a decision.
+- **Treating the intent's open status as unfinished work.** The intention stays open for the life of the session. Flag a topic that is still open; do not flag the intent itself.
+- **Paraphrasing recorded titles, or inventing a finish.** Copy the intention and topic titles. A completed line names a `done` topic, or work this chat actually finished.

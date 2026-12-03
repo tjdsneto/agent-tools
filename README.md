@@ -55,7 +55,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
-| closing-session-sweep | Lists loose ends before stopping: unpushed work, running timers, held locks, open topics. | — | `closing-session-sweep` | C Cu |
+| closing-session-sweep | Recaps the session (intent, topics, what finished) and lists loose ends before stopping. | — | `closing-session-sweep` | C Cu |
 | end-session | Ends the Claude Code process, on an explicit request only. | — | `end-session` | C |
 | session hooks | Titles the session and plays a sound when a turn ends; deregisters from the waker on exit. | `agt sessions autorename`, `agt sessions stop-sound`, `agt waker-deregister` | — | C |
 
