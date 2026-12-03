@@ -11,8 +11,10 @@ from dataclasses import dataclass, field
 STATUSES = ("open", "done", "parked", "forked")
 ROLES = ("intent", "topic", "forked")
 SESSION_STATES = ("live", "idle", "ended", "unknown")
-EVENT_FIELDS = ("entry", "title", "value", "via", "state", "ref")
+EVENT_FIELDS = ("entry", "title", "value", "via", "state", "ref", "kind", "text")
 NOTE_EVENTS = ("asked", "posted", "answered", "closed")
+SESSION_NOTE_KINDS = ("done", "discussed", "decided")
+SESSION_NOTE_LINE = {"done": "finished", "discussed": "discussed", "decided": "decided"}
 # The text a timeline line shows for each event: a question or report title, an answer, a state, a park ref.
 TEXT_OF = {"asked": "title", "posted": "title", "answered": "value", "closed": "state", "parked": "ref"}
 # The page indents this many levels; deeper nodes keep this indent and show their depth.
@@ -147,7 +149,12 @@ class View:
         return max((line.at for v in self.walk() for line in v.lines if line.at), default="")
 
 
-def _line(ev: dict) -> Line:
+def _line(ev: dict) -> Line | None:
+    if ev["event"] == "note":
+        shown = SESSION_NOTE_LINE.get(ev.get("kind") or "")
+        if shown is None:
+            return None
+        return Line(shown, ev["at"], ev.get("text"))
     key = TEXT_OF.get(ev["event"])
     entry = ev["entry"] if ev["event"] in NOTE_EVENTS else None
     return Line(ev["event"], ev["at"], ev[key] if key else None, entry, ev["via"])
@@ -166,7 +173,7 @@ def _view(node: dict, depth: int, states: dict[str, str]) -> View:
         (_view(child, depth + 1, states) for child in node["children"]),
         key=lambda v: (v.opened_at is None, v.opened_at or ""),
     )
-    lines = [_line(ev) for ev in node["events"]]
+    lines = [line for ev in node["events"] if (line := _line(ev))]
     for child in children:
         forked = next((line for line in child.lines if line.event == "forked"), None)
         if forked:

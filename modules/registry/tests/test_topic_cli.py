@@ -163,6 +163,22 @@ def test_topic_note_errors(tmp_registry, capsys):
     assert _run(capsys, "topic-note", "asked", "--topic", "tp-zzzz", "--entry", "ib-1", "--title", "t")[0] == EXIT_NOT_FOUND
 
 
+def test_note_on_the_current_topic(tmp_registry, capsys):
+    _run(capsys, "intent", "Ship it", *WHO)
+    _, out, _ = _run(capsys, "topic", "Plan", *WHO)
+    plan = json.loads(out)["topic"]["id"]
+    code, out, _ = _run(capsys, "note", "decided", "Keep the old URLs.", *WHO)
+    assert code == EXIT_OK
+    ev = json.loads(out)
+    assert (ev["event"], ev["kind"], ev["text"], ev["topic"]["id"]) == ("note", "decided", "Keep the old URLs.", plan)
+    code, out, err = _run(capsys, "note", "shrugged", "x", *WHO)
+    assert code == EXIT_USAGE and "note kind" in err
+    code, _, err = _run(capsys, "note", "done", "x" * (topics.SESSION_NOTE_MAX + 1), *WHO)
+    assert code == EXIT_USAGE and "one sentence" in err
+    code, _, err = _run(capsys, "note", "done", "x", "--topic", "tp-zzzz", *WHO)
+    assert code == EXIT_NOT_FOUND and "topic not found" in err
+
+
 def test_done_lists_the_questions_still_open(tmp_registry, capsys):
     _run(capsys, "intent", "Ship it", *WHO)
     _, out, _ = _run(capsys, "topic", "Plan", *WHO)

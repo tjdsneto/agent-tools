@@ -18,6 +18,17 @@ def test_history_in_order_with_statuses(box):
     assert box.log("claude", "s1")[-1]["ref"] == "pk-7"
 
 
+def test_a_session_note_shows_up_under_its_topic(box):
+    box.agt_json("registry", "intent", "Ship it", *WHO)
+    plan = box.agt_json("registry", "topic", "Plan", *WHO)
+    noted = box.agt_json("registry", "note", "done", "The split is planned.", *WHO)
+    assert noted["topic"]["id"] == plan["topic"]["id"]
+    data = box.agt_json("registry", "topics", *WHO)
+    held = next(t for t in data["topics"] if t["id"] == plan["topic"]["id"])
+    assert held["notes"] == [{"event": "note", "at": noted["at"], "kind": "done", "text": "The split is planned."}]
+    assert box.agt("registry", "note", "done", "x" * 501, *WHO).returncode == 1
+
+
 def test_exit_codes(box):
     assert box.agt("registry", "topic", "Plan", *WHO).returncode == 1
     assert box.agt("registry", "intent", "A", *WHO).returncode == 0

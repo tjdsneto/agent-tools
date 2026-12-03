@@ -17,7 +17,7 @@ from agent_registry.constants import (
     SESSION_ENV,
 )
 
-COMMANDS = frozenset({"intent", "topic", "topics", "fork", "topic-context", "session-context", "topic-path", "topic-note"})
+COMMANDS = frozenset({"intent", "topic", "topics", "fork", "topic-context", "session-context", "topic-path", "topic-note", "note"})
 
 
 def _add_who(p: argparse.ArgumentParser) -> None:
@@ -63,6 +63,12 @@ def add_parsers(sub) -> None:
     _add_who(p)
 
     p = sub.add_parser("topic-path")
+    p.add_argument("--topic", default=None, metavar="TOPIC_ID")
+    _add_who(p)
+
+    p = sub.add_parser("note")
+    p.add_argument("kind", metavar="done|discussed|decided")
+    p.add_argument("text")
     p.add_argument("--topic", default=None, metavar="TOPIC_ID")
     _add_who(p)
 
@@ -145,6 +151,10 @@ def _dispatch(args: argparse.Namespace):
             title=args.title, value=args.value, via=args.via, closed_as=args.closed_as,
         )
     agent_type, session_id = _identity(args)
+    if cmd == "note":
+        return topics.add_session_note(
+            args.kind, args.text, agent_type=agent_type, session_id=session_id, topic_id=args.topic,
+        )
     if cmd == "intent":
         _one(args.title, args.adopt)
         if args.adopt:

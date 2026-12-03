@@ -39,7 +39,7 @@ def test_clean_drops_bad_nodes_sessions_and_events():
     assert topic_graph.clean(raw) == [{
         "id": "tp-a", "title": None, "status": "open",
         "sessions": [{"agent_type": "claude", "session_id": "s", "role": "topic", "live": False, "state": "unknown", "directory": None}],
-        "events": [{"event": "asked", "at": None, "entry": None, "title": "Q", "value": None, "via": None, "state": None, "ref": None}],
+        "events": [{"event": "asked", "at": None, "entry": None, "title": "Q", "value": None, "via": None, "state": None, "ref": None, "kind": None, "text": None}],
         "children": [{"id": "tp-b", "title": None, "status": "open", "sessions": [], "events": [], "children": []}],
     }]
 
@@ -63,6 +63,24 @@ def test_build_sets_kind_depth_owners_and_lines():
     assert (fork_v.kind, fork_v.depth) == ("intent", 2)
     assert [s["session_id"] for s in fork_v.owners] == ["c2", "c"]
     assert [l.event for l in fork_v.lines] == ["forked", "adopt"]
+
+
+def test_a_session_note_is_a_timeline_line_and_not_a_question():
+    plan = node("tp-p", "Plan", sessions=[sess("p", role="topic")], events=[
+        ev("topic", 40),
+        ev("note", 30, kind="discussed", text="The includes move is the risky part."),
+        ev("note", 20, kind="decided", text="Keep the old URLs."),
+        ev("note", 10, kind="done", text="The split is planned."),
+        ev("note", 5, kind="nope", text="dropped"),
+    ])
+    (root,) = views(node("tp-r", "Root", sessions=[sess("p")], events=[ev("intent", 50)], children=[plan]))
+    assert [(line.event, line.text, line.entry) for line in root.children[0].lines] == [
+        ("topic", None, None),
+        ("discussed", "The includes move is the risky part.", None),
+        ("decided", "Keep the old URLs.", None),
+        ("finished", "The split is planned.", None),
+    ]
+    assert root.questions() == 0
 
 
 def test_the_inbox_state_wins_over_the_notes():

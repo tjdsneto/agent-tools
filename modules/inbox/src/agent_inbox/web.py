@@ -1244,6 +1244,7 @@ SESSION_CHIP = {"live": ("Live", "green"), "idle": ("Idle", "grey"), "ended": ("
 LINE_LABEL = {
     "intent": "Intent set", "adopt": "Picked up", "topic": "Opened", "forked": "Forked off", "fork": "Forked",
     "asked": "Asked", "posted": "Posted", "answered": "Answered", "closed": "Closed", "done": "Done", "parked": "Parked",
+    "finished": "Finished", "discussed": "Discussed", "decided": "Decided",
 }
 _TWISTY = (
     '<svg class="tw" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '

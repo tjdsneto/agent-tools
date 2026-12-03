@@ -23,7 +23,10 @@ NOTE_KINDS = ("asked", "posted", "answered", "closed")
 NOTE_VIAS = ("web", "telegram", "chat", "cli")
 NOTE_CLOSED_STATES = ("withdrawn", "expired", "superseded")
 NOTE_VALUE_MAX = 200
-NOTE_FIELDS = ("entry", "title", "value", "via", "state")
+NOTE_FIELDS = ("entry", "title", "value", "via", "state", "kind", "text")
+# A session's own notes, for the close recap. One sentence each. Not inbox activity.
+SESSION_NOTE_KINDS = ("done", "discussed", "decided")
+SESSION_NOTE_MAX = 500
 
 # Parsed logs for `topics --tree`, kept beside them. Bump the version when read_events changes what it keeps.
 CACHE_NAME = ".parsed.json"
@@ -110,6 +113,13 @@ def read_events(agent_type: str, session_id: str) -> list[dict]:
                     event[key] = None
             if event.get("value") is not None:
                 event["value"] = event["value"][:NOTE_VALUE_MAX]
+        if event.get("event") == "note":
+            text = event.get("text")
+            if event.get("kind") not in SESSION_NOTE_KINDS or not isinstance(text, str):
+                continue
+            event["text"] = " ".join(text.split())[:SESSION_NOTE_MAX]
+            if not event["text"]:
+                continue
         events.append(event)
     return events
 
@@ -227,8 +237,8 @@ def _note_view(ev: dict) -> dict:
 def _replay(events: list[dict]) -> dict:
     """Fold a log into the session's intent, its current topic, and every topic it touched.
 
-    Inbox notes are history: each lands in its topic's `notes`, and none of them changes a
-    status, an `at`, or which topics the session touched."""
+    Inbox notes and session notes are history: each lands in its topic's `notes`, and none
+    of them changes a status, an `at`, or which topics the session touched."""
     intent = None
     current = None
     seen: dict[str, dict] = {}
@@ -237,7 +247,7 @@ def _replay(events: list[dict]) -> dict:
         tid = ev["topic"].get("id")
         if not tid:
             continue
-        if kind in NOTE_KINDS:
+        if kind in NOTE_KINDS or kind == "note":
             if tid in seen:
                 seen[tid]["notes"].append(_note_view(ev))
             continue
@@ -548,6 +558,39 @@ def add_note(
         log_type, log_session, topic_title = where
         return _append(log_type, log_session, {
             "event": kind, "at": now_iso(), "topic": {"id": topic_id, "title": topic_title}, **fields,
+        })
+
+
+def add_session_note(
+    kind: str, text: str, *, agent_type: str, session_id: str, topic_id: str | None = None,
+) -> dict:
+    """Record one sentence on the current topic, or on the intent when no topic is open.
+
+    kind is done (something finished), discussed (a point the close should remember), or
+    decided. A session note is not inbox activity: it has no entry, and it never changes
+    which questions are still open."""
+    if kind not in SESSION_NOTE_KINDS:
+        raise TopicUsageError(f"note kind must be one of {', '.join(SESSION_NOTE_KINDS)}")
+    text = " ".join((text or "").split())
+    if not text:
+        raise TopicUsageError("a note needs text")
+    if len(text) > SESSION_NOTE_MAX:
+        raise TopicUsageError(f"a note is one sentence ({SESSION_NOTE_MAX} characters)")
+    with _locked():
+        if topic_id:
+            where = _note_log(topic_id, agent_type, session_id)
+            if where is None:
+                raise TopicNotFoundError(topic_id)
+            log_type, log_session, title = where
+            tid = topic_id
+        else:
+            st = state(agent_type, session_id)
+            current = st["topic"] or st["intent"]
+            if current is None:
+                raise NoIntentError('set an intent first: agt registry intent "<title>"')
+            log_type, log_session, title, tid = agent_type, session_id, current["title"], current["id"]
+        return _append(log_type, log_session, {
+            "event": "note", "at": now_iso(), "topic": {"id": tid, "title": title}, "kind": kind, "text": text,
         })
 
 

@@ -130,6 +130,60 @@ def test_note_fields_are_text_or_none_and_value_is_capped_on_read(tmp_registry):
     assert topics.tree()[0]["notes"] == [want]
 
 
+def test_a_session_note_lands_on_the_current_topic(tmp_registry):
+    topics.set_intent("claude", "s1", "Ship it")
+    plan = topics.open_topic("claude", "s1", "Plan")["topic"]["id"]
+    ev = topics.add_session_note("decided", "Keep the old URLs.", agent_type="claude", session_id="s1")
+    assert ev["event"] == "note" and ev["kind"] == "decided" and ev["text"] == "Keep the old URLs."
+    assert ev["topic"] == {"id": plan, "title": "Plan"}
+    held = next(t for t in topics.state("claude", "s1")["topics"] if t["id"] == plan)
+    assert held["notes"] == [{"event": "note", "at": ev["at"], "kind": "decided", "text": "Keep the old URLs."}]
+    assert held["status"] == "open"
+    assert topics.open_questions(plan) == []
+
+
+def test_a_session_note_lands_on_the_intent_when_no_topic_is_open(tmp_registry):
+    intent = topics.set_intent("claude", "s1", "Ship it")["topic"]["id"]
+    ev = topics.add_session_note("discussed", "  Three lines\nis too small.  ", agent_type="claude", session_id="s1")
+    assert ev["text"] == "Three lines is too small."
+    assert ev["topic"]["id"] == intent
+
+
+def test_a_session_note_can_name_its_topic(tmp_registry):
+    topics.set_intent("claude", "s1", "Ship it")
+    plan = topics.open_topic("claude", "s1", "Plan")["topic"]["id"]
+    topics.close_topic("claude", "s1", "done")
+    ev = topics.add_session_note("done", "The split is planned.", agent_type="claude", session_id="s1", topic_id=plan)
+    assert ev["topic"]["id"] == plan
+    held = next(t for t in topics.state("claude", "s1")["topics"] if t["id"] == plan)
+    assert held["status"] == "done"
+    assert held["notes"] == [{"event": "note", "at": ev["at"], "kind": "done", "text": "The split is planned."}]
+
+
+def test_a_session_note_rejects_bad_input(tmp_registry):
+    with pytest.raises(topics.NoIntentError):
+        topics.add_session_note("done", "x", agent_type="claude", session_id="s1")
+    tid = topics.set_intent("claude", "s1", "Ship it")["topic"]["id"]
+    for kind, text in (("shrugged", "x"), ("done", "   "), ("done", "x" * (topics.SESSION_NOTE_MAX + 1))):
+        with pytest.raises(topics.TopicUsageError):
+            topics.add_session_note(kind, text, agent_type="claude", session_id="s1")
+    with pytest.raises(topics.TopicNotFoundError):
+        topics.add_session_note("done", "x", agent_type="claude", session_id="s1", topic_id="tp-zzzz")
+    assert [e["event"] for e in topics.read_events("claude", "s1")] == ["intent"]
+    assert topics.open_questions(tid) == []
+
+
+def test_a_session_note_without_text_is_skipped(tmp_registry):
+    _write(
+        "claude", "s1",
+        {"event": "intent", "topic": {"id": "tp-root", "title": "R"}},
+        {"event": "note", "topic": {"id": "tp-root", "title": "R"}, "kind": "done"},
+        {"event": "note", "topic": {"id": "tp-root", "title": "R"}, "kind": "done", "text": "  "},
+        {"event": "note", "topic": {"id": "tp-else", "title": "x"}, "kind": "done", "text": "no topic"},
+    )
+    assert topics.state("claude", "s1")["topics"][0]["notes"] == []
+
+
 def test_a_note_without_a_date_sorts_last_in_the_tree(tmp_registry):
     _write(
         "claude", "s1",

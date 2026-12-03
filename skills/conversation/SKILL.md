@@ -50,6 +50,24 @@ agt registry topic --done
 
 `topic --done` also prints `open_questions`: the ids of inbox questions you asked under that topic that are still waiting for Tiago. If the list isn't empty, withdraw each one you no longer need (`agt inbox withdraw ib-…`), or say in one line of chat which ones are still waiting and why. Answered, withdrawn, superseded and expired questions normally don't show up there, but the note is best effort, so a question can still be listed after it was answered. If `agt inbox withdraw` fails with "already answered" or a conflict, it was already settled: move on.
 
+### Notes the recap reads
+
+When something under the current topic should survive the close, note it. Silently, the same way you open a topic. It lands on the current topic, or on the intent when no topic is open. Pass `--topic` only to attach a note to one you already closed.
+
+```bash
+agt registry note done "The includes moved."
+agt registry note discussed "The includes move is the risky part."
+agt registry note decided "Keep the old URLs."
+```
+
+| Kind | Write it when |
+|---|---|
+| `done` | Something finished. One sentence of what. A topic can have several before you close it. Closing the topic does not record this. |
+| `discussed` | A point that was talked through and should be in the recap, including when nothing was built. |
+| `decided` | A decision made here, including one you posted to the inbox. One sentence of what was decided. The inbox post stays the veto; the note is so the recap can say it. |
+
+Not every turn. Skip tool output, retries, and a step the topic title already says. One sentence. A note longer than 500 characters is rejected: shorten it, don't split a paste into many notes. Write the note before `agt registry topic --done`. After the topic is closed, a note with no `--topic` lands on the intent.
+
 ### Drift check
 
 Run it only when the work changes subject, not when it takes another step toward the same goal. A bug found along the way, a follow-up question, or a retry is the same thread. When you can't tell, treat it as the main line: open a topic and don't ask.
