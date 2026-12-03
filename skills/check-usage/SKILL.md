@@ -35,4 +35,4 @@ When invoked as a background check rather than an explicit request (e.g. from a 
 
 ## Related
 
-- `claude-budget check` reads the same two windows for scripts (`agt budget`), and session-waker gates its wakes on them. Each `claude -p "/usage"` call leaves a small transcript in `~/.claude/projects/-/`.
+- `claude-budget check` reads the same two windows for scripts (`agt budget`), and session-waker gates its wakes on them. That poll passes `--no-session-persistence`, so it does not leave a transcript. A direct `claude -p "/usage"` still does, under `~/.claude/projects/`.

@@ -23,7 +23,7 @@ class BudgetTests(unittest.TestCase):
         self.raw.write_text(FIXTURE)
         self.count = self.path / 'reads'
         stub = self.path / 'claude'
-        stub.write_text('#!/bin/bash\n[ "$*" = "-p /usage" ] || exit 9\necho read >> "$READS"\ncat "$USAGE"\nexit "${READER_EXIT:-0}"\n')
+        stub.write_text('#!/bin/bash\n[ "$*" = "-p /usage --no-session-persistence" ] || exit 9\necho read >> "$READS"\ncat "$USAGE"\nexit "${READER_EXIT:-0}"\n')
         stub.chmod(0o755)
         self.env = dict(os.environ, CLAUDE_BIN=str(stub), READS=str(self.count),
                         USAGE=str(self.raw), BUDGET_CACHE_DIR=str(self.path / 'cache'),
