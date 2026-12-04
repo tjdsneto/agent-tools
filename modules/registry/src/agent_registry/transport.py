@@ -348,6 +348,45 @@ def read_dialer_notice(session_id: str, projects_dir: Path | None = None) -> str
     return notice_snippet(text)
 
 
+# Modes a dialer can take on with --permission-mode. bypassPermissions is not here: the
+# dialer keeps --dangerously-skip-permissions for it, as it always has.
+DIALER_MODES = frozenset({"default", "manual", "acceptEdits", "auto", "plan", "dontAsk"})
+_MODE_RE = re.compile(rb'"permissionMode"\s*:\s*"([A-Za-z]+)"')
+_MODE_CHUNK = 1 << 20
+
+
+def read_permission_mode(session_id: str, projects_dir: Path | None = None) -> str | None:
+    """The mode on the newest message of a Claude session's transcript, or None.
+
+    Claude Code stamps permissionMode on each user message, so a switch shows up at the
+    next message. Reads backwards a chunk at a time: transcripts run to many megabytes.
+    """
+    root = projects_dir if projects_dir is not None else claude_projects_dir()
+    if not root.is_dir():
+        return None
+    matches = sorted(root.glob(f"*/{session_id}.jsonl"))
+    if not matches:
+        return None
+    try:
+        with matches[-1].open("rb") as f:
+            f.seek(0, os.SEEK_END)
+            end = f.tell()
+            tail = b""
+            while end > 0:
+                start = max(0, end - _MODE_CHUNK)
+                f.seek(start)
+                # Keep a little of the later chunk so a match split at the edge is whole.
+                buf = f.read(end - start) + tail[:64]
+                found = list(_MODE_RE.finditer(buf))
+                if found:
+                    return found[-1].group(1).decode()
+                tail = buf
+                end = start
+    except OSError:
+        return None
+    return None
+
+
 def _settle_seconds() -> float:
     raw = os.environ.get("AGENT_REGISTRY_WAKE_SETTLE_SECONDS")
     if raw is None or raw == "":
@@ -397,8 +436,12 @@ def nudge_argv(
     message: str,
     claude: str = "claude",
     session_id: str | None = None,
+    permission_mode: str | None = None,
 ) -> list[str]:
     """Send only. Delivery is judged from the dialer transcript, not this turn.
+
+    The dialer takes on the target's permission mode: a session that asks for approval
+    holds a message from a bypass sender. An unknown or bypass target gets a bypass dialer.
 
     The model is told to print `submitted`. A held target writes
     `[Cross-session delivery notice] Your message ... was held` into this
@@ -418,11 +461,15 @@ def nudge_argv(
         "Use only ListAgents and SendMessage. Output no other prose.\n"
         f"<wake-message>\n{message}\n</wake-message>"
     )
+    if permission_mode in DIALER_MODES:
+        mode_args = ["--permission-mode", permission_mode]
+    else:
+        mode_args = ["--dangerously-skip-permissions"]
     return [
         claude,
         "--session-id",
         session_id,
-        "--dangerously-skip-permissions",
+        *mode_args,
         "--allowedTools",
         "ListAgents,SendMessage",
         "-p",
@@ -668,7 +715,10 @@ def wake(
         return {**base, "mode": "none", "result": "undelivered", "reason": "no_address"}
     if view["alive"]:
         dialer_id = str(uuid.uuid4())
-        argv = nudge_argv(view["peer_name"], message, session_id=dialer_id)
+        argv = nudge_argv(
+            view["peer_name"], message, session_id=dialer_id,
+            permission_mode=read_permission_mode(session_id, projects_dir),
+        )
         mode = "nudge"
         stdout, code = run(argv, view.get("directory"))
         result = _claude_nudge_result(

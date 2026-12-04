@@ -227,6 +227,80 @@ def test_nudge_argv_addresses_exact_name():
     assert "--session-id" in argv
 
 
+def _write_transcript(projects_dir, session_id, *modes, filler=0):
+    proj = projects_dir / "-proj"
+    proj.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for mode in modes:
+        lines.append(json.dumps({"type": "user", "permissionMode": mode}))
+        lines.extend(json.dumps({"type": "assistant", "text": "x" * 1000}) for _ in range(filler))
+    (proj / f"{session_id}.jsonl").write_text("\n".join(lines) + "\n")
+
+
+def test_read_permission_mode_takes_the_latest(tmp_path):
+    from agent_registry.transport import read_permission_mode
+
+    _write_transcript(tmp_path, "uuid-1", "auto", "bypassPermissions", "acceptEdits")
+    assert read_permission_mode("uuid-1", tmp_path) == "acceptEdits"
+
+
+def test_read_permission_mode_finds_one_far_from_the_end(tmp_path):
+    from agent_registry.transport import read_permission_mode
+
+    # ~3 MB of assistant output after the last user message: past one read chunk.
+    _write_transcript(tmp_path, "uuid-1", "plan", "auto", filler=3000)
+    assert read_permission_mode("uuid-1", tmp_path) == "auto"
+
+
+def test_read_permission_mode_none_without_a_transcript_or_a_mode(tmp_path):
+    from agent_registry.transport import read_permission_mode
+
+    assert read_permission_mode("missing", tmp_path) is None
+    _write_transcript(tmp_path, "uuid-2")
+    assert read_permission_mode("uuid-2", tmp_path) is None
+    assert read_permission_mode("uuid-2", tmp_path / "nope") is None
+
+
+@pytest.mark.parametrize("mode", ["auto", "acceptEdits", "plan", "default", "manual", "dontAsk"])
+def test_nudge_argv_matches_the_target_mode(mode):
+    argv = nudge_argv("exact-name", "keep going", claude="claude", permission_mode=mode)
+    assert argv[argv.index("--permission-mode") + 1] == mode
+    assert "--dangerously-skip-permissions" not in argv
+    assert argv[argv.index("--allowedTools") + 1] == "ListAgents,SendMessage"
+
+
+@pytest.mark.parametrize("mode", [None, "bypassPermissions", "", "bogus; rm -rf /"])
+def test_nudge_argv_bypass_when_target_bypasses_or_is_unknown(mode):
+    argv = nudge_argv("exact-name", "keep going", claude="claude", permission_mode=mode)
+    assert "--dangerously-skip-permissions" in argv
+    assert "--permission-mode" not in argv
+
+
+def test_wake_live_session_dials_in_the_target_mode(tmp_registry, tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_REGISTRY_WAKE_SETTLE_SECONDS", "0")
+    lifecycle.ensure(
+        "claude", "uuid-1", "/proj",
+        peer_name="exact-name", socket="/s.sock", pid=3, peer_status="idle",
+    )
+    _write_transcript(tmp_path, "uuid-1", "bypassPermissions", "auto")
+    calls = []
+
+    def runner(argv, cwd):
+        calls.append(argv)
+        return "wake_result: submitted", 0
+
+    out = wake(
+        "uuid-1", "continue",
+        sessions_dir=tmp_path, alive_check=lambda pid: True, runner=runner,
+        projects_dir=tmp_path,
+    )
+    assert out["mode"] == "nudge"
+    assert out["result"] == "landed"
+    argv = calls[0]
+    assert argv[argv.index("--permission-mode") + 1] == "auto"
+    assert "--dangerously-skip-permissions" not in argv
+
+
 def test_wake_live_session_nudges(tmp_registry, tmp_path):
     lifecycle.ensure(
         "claude", "uuid-1", "/proj",
