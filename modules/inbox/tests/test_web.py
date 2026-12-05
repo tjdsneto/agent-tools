@@ -778,6 +778,7 @@ def test_review_stays_on_the_entry_and_does_not_wake_the_agent(conn, http):
     e = store.create_entry(conn, "ask", validate_request({"title": "Nightly", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     page = _get(http, f"/e/{e['id']}")[1]
     assert "Revisar" in page and 'data-open-review' in page and "<dialog" in page
+    assert page.index("<h1") < page.index("More info") < page.index("data-open-review")
     status, location, _ = _post(http, f"/e/{e['id']}/review", "verdict=failed")
     assert status == 400
     status, location, _ = _post(

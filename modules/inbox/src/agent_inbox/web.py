@@ -257,8 +257,7 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
 .follow .pair {{ align-items: flex-start; }}
 .follow .field {{ margin: 0; flex: 1; min-height: 48px; }}
 .follow .btn {{ flex: none; min-height: 48px; }}
-.review-launch {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }}
-.review-launch .saved {{ color: var(--mute); font-size: 14px; }}
+.review-saved {{ margin: 8px 0 0; color: var(--mute); font-size: 14px; }}
 dialog.review {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
   width: min(32rem, calc(100vw - 32px)); }}
 dialog.review::backdrop {{ background: rgba(0, 0, 0, .45); }}
@@ -519,11 +518,19 @@ def _md(text: str) -> str:
     return _MD.render(text)
 
 
+def _env_origins(name: str) -> list[str]:
+    raw = os.environ.get(name, "")
+    return [p.strip().rstrip("/") for p in raw.split(",") if p.strip()]
+
+
 def _frame_origin(host_header: str | None = None) -> str:
-    configured = os.environ.get("INBOX_FRAME_ORIGIN")
-    if configured:
-        return configured.rstrip("/")
     host = (host_header or "").split(":")[0]
+    # Pretty Tailnet names via local-sites / dnsmasq (inbox.home → frame.home).
+    if host == "inbox.home" or host.endswith(".home"):
+        return os.environ.get("INBOX_FRAME_HOME_ORIGIN", "http://frame.home").rstrip("/")
+    configured = _env_origins("INBOX_FRAME_ORIGIN")
+    if configured:
+        return configured[0]
     if host.endswith(".ts.net"):
         https_port = os.environ.get("INBOX_FRAME_HTTPS_PORT", "8445")
         return f"https://{host}:{https_port}"
@@ -543,10 +550,8 @@ def _authorized(handler: BaseHTTPRequestHandler) -> bool:
 
 def _allowed_origins(handler: BaseHTTPRequestHandler) -> set[str]:
     port = handler.server.server_address[1]
-    origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
-    configured = os.environ.get("INBOX_UI_ORIGIN")
-    if configured:
-        origins.add(configured.rstrip("/"))
+    origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", "http://inbox.home"}
+    origins.update(_env_origins("INBOX_UI_ORIGIN"))
     return origins
 
 
@@ -1160,9 +1165,9 @@ def _review_box(entry: dict, then: str) -> str:
         label = dict(_REVIEW_VERDICT).get(verdict, verdict)
         note = (review.get("note") or "").strip()
         extra = f" — {_esc(note)}" if note else ""
-        saved = f'<span class="saved">Última revisão: {_esc(label)}{extra}</span>'
-    return (
-        f'<div class="review-launch"><button class="btn" type="button" data-open-review>Revisar</button>{saved}</div>'
+        saved = f'<p class="review-saved">Última revisão: {_esc(label)}{extra}</p>'
+    button = '<button class="btn" type="button" data-open-review>Revisar</button>'
+    dialog = (
         f'<dialog class="review"><form method="post" action="/e/{_esc(entry["id"])}/review{then}">'
         f"<h2>Revisar esta entrada</h2>"
         f'<p class="hint">Isto fica guardado para melhorar as skills. Não chama o agente.</p>'
@@ -1173,6 +1178,7 @@ def _review_box(entry: dict, then: str) -> str:
         f'<menu><button class="btn" type="button" data-close-review>Cancelar</button>'
         f'<button class="btn primary" type="submit">Salvar</button></menu></form></dialog>'
     )
+    return button, saved, dialog
 
 
 def _crumbs(entry: dict) -> str:
@@ -1241,7 +1247,7 @@ def _entry_page(
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
         f'<p class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span></p>'
     )
-    parts.append(_review_box(entry, then))
+    review_button, review_saved, review_dialog = _review_box(entry, then)
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md(entry["summary"])}</div>')
     if store.current_html(entry) or entry.get("artifacts"):
@@ -1286,24 +1292,29 @@ def _entry_page(
             clarify = ""
             if (entry.get("asker") or {}).get("session_id"):
                 clarify = (
-                    f'<div class="pair clarify">'
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="more">More info</button>'
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="simpler">Simplify</button>'
-                    f'</div>'
                 )
             parts.append(
                 f'<form method="post" action="/e/{eid}/answer{then}"><fieldset{closed}><legend>Your answer</legend>'
                 f"{_control_fields(control)}"
                 f'<input class="field" name="comment" placeholder="{hint}" aria-label="Comment">'
-                f"{_control_buttons(control)}</fieldset>{clarify}</form>"
+                f"{_control_buttons(control)}</fieldset>"
+                f'<div class="pair clarify">{clarify}{review_button}</div>{review_saved}</form>'
             )
+            review_button = ""
+            review_saved = ""
     parts.append(_thread(entry))
     if (entry.get("asker") or {}).get("session_id"):
         parts.append(
             f'<form class="follow" method="post" action="/e/{eid}/followup{then}"><h2>Follow up</h2><div class="pair">'
             '<textarea class="field" name="text" rows="1" placeholder="Message the agent" aria-label="Follow-up message"></textarea>'
-            '<button class="btn" type="submit">Send</button></div></form>'
+            f'<button class="btn" type="submit">Send</button>{review_button}</div>{review_saved}</form>'
         )
+        review_button = ""
+    elif review_button:
+        parts.append(f'<div class="pair clarify">{review_button}</div>{review_saved}')
+    parts.append(review_dialog)
     # After the follow-up form, so the thread and its reply box stay together.
     parts.append(_on_topic(related or []))
     parts.append("</main>" + ("</div>" if sidebar is not None else "") + _SCRIPT)
