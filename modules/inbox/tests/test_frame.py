@@ -37,6 +37,7 @@ def test_frame_serves_the_agent_document(conn):
     assert status == 200
     assert "<p>diagram</p>" in body
     assert '<base target="_blank">' in body
+    assert "background: transparent" in body and "overflow: hidden" in body
     csp = headers["Content-Security-Policy"]
     assert "frame-ancestors http://127.0.0.1:8797" in csp
     assert "sandbox allow-scripts allow-popups" in csp

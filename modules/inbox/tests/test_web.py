@@ -759,7 +759,8 @@ def test_entry_frame_carries_its_version_and_choices(conn, http):
     assert 'data-choices="[&quot;a&quot;, &quot;b&quot;]"' in body
     assert "Click a choice in the picture" in body
     assert "e.source !== frame.contentWindow" in body and "catchUp()" in body
-    assert 'e.data.inbox === "height"' in body and 'Math.max(280' in body
+    assert 'e.data.inbox === "height"' in body and 'Math.ceil(h)' in body
+    assert "border: 0" in body and "background: transparent" in body and 'scrolling="no"' in body
     reply = store.add_reply(conn, e["id"], "v2 is up", html="<p>v2</p>")
     body = _get(http, f"/e/{e['id']}")[1]
     assert f"/h/{e['id']}?v={reply['seq']}" in body

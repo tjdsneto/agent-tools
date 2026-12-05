@@ -12,9 +12,16 @@ DEFAULT_UI_ORIGIN = f"http://127.0.0.1:{HTTP_PORT}"
 
 
 def _ancestors() -> str:
-    configured = os.environ.get("INBOX_UI_ORIGIN", DEFAULT_UI_ORIGIN).rstrip("/")
+    raw = os.environ.get("INBOX_UI_ORIGIN", DEFAULT_UI_ORIGIN)
+    configured = [p.strip().rstrip("/") for p in raw.split(",") if p.strip()]
     ancestors: list[str] = []
-    for origin in (configured, DEFAULT_UI_ORIGIN, f"http://localhost:{HTTP_PORT}"):
+    for origin in (
+        *configured,
+        DEFAULT_UI_ORIGIN,
+        f"http://localhost:{HTTP_PORT}",
+        "http://inbox.home",
+        "https://inbox.home",
+    ):
         if origin not in ancestors:
             ancestors.append(origin)
     return " ".join(ancestors)
@@ -36,7 +43,7 @@ _HEIGHT = """<script>
       if (r.height) bottom = Math.max(bottom, r.bottom);
     }
     const style = getComputedStyle(body);
-    const h = Math.ceil(bottom + (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.marginBottom) || 0));
+    const h = Math.ceil(bottom + (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.marginBottom) || 0)) + 2;
     if (!Number.isFinite(h) || h <= 0 || h === last) return;
     last = h;
     parent.postMessage({ inbox: "height", value: h }, "*");
@@ -67,9 +74,18 @@ def bridged(entry: dict) -> bool:
     return bool(control.get("bridge")) and control.get("type") in ("choice", "multi") and entry.get("state") == "open"
 
 
+# The page around the frame supplies the ground. A border, a scrollbar, or a white
+# canvas is what makes the frame read as a box.
+_GROUND = """<style>
+html, body { margin: 0; background: transparent; color-scheme: light dark; }
+html { overflow: hidden; }
+</style>
+"""
+
+
 def _document(html: str, bridge: bool = False) -> bytes:
     page = "<!doctype html>\n<meta charset=\"utf-8\">\n<base target=\"_blank\">\n"
-    page += _HEIGHT + (_BRIDGE if bridge else "") + (html or "")
+    page += _GROUND + _HEIGHT + (_BRIDGE if bridge else "") + (html or "")
     return page.encode()
 
 

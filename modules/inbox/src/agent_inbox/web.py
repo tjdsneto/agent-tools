@@ -208,7 +208,7 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .md th, .md td {{ border: 1px solid var(--line); padding: 6px 10px; text-align: left; }}
 .detail {{ margin: 0 0 20px; }}
 .frame {{ margin: 0 0 20px; }}
-.frame iframe {{ display: block; width: 100%; min-height: 280px; border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }}
+.frame iframe {{ display: block; width: 100%; height: 0; border: 0; background: transparent; color-scheme: light dark; overflow: hidden; }}
 .frame p {{ margin: 6px 0 0; color: var(--mute); font-size: 14px; }}
 .source {{ margin: 0 0 20px; }}
 fieldset {{ border: 0; margin: 0; padding: 0; min-width: 0; }}
@@ -458,7 +458,7 @@ if (frame) {
     if (e.data.inbox === "height") {
       const h = Number(e.data.value);
       if (!Number.isFinite(h) || h <= 0) return;
-      frame.style.height = Math.max(280, Math.ceil(h)) + "px";
+      frame.style.height = Math.ceil(h) + "px";
       return;
     }
     // A click on a choice inside the picture pre-selects that option and never sends: only the form answers.
@@ -527,7 +527,7 @@ def _frame_origin(host_header: str | None = None) -> str:
     host = (host_header or "").split(":")[0]
     # Pretty Tailnet names via local-sites / dnsmasq (inbox.home → frame.home).
     if host == "inbox.home" or host.endswith(".home"):
-        return os.environ.get("INBOX_FRAME_HOME_ORIGIN", "http://frame.home").rstrip("/")
+        return os.environ.get("INBOX_FRAME_HOME_ORIGIN", "https://frame.home").rstrip("/")
     configured = _env_origins("INBOX_FRAME_ORIGIN")
     if configured:
         return configured[0]
@@ -550,7 +550,12 @@ def _authorized(handler: BaseHTTPRequestHandler) -> bool:
 
 def _allowed_origins(handler: BaseHTTPRequestHandler) -> set[str]:
     port = handler.server.server_address[1]
-    origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", "http://inbox.home"}
+    origins = {
+        f"http://127.0.0.1:{port}",
+        f"http://localhost:{port}",
+        "http://inbox.home",
+        "https://inbox.home",
+    }
     origins.update(_env_origins("INBOX_UI_ORIGIN"))
     return origins
 
@@ -1259,7 +1264,7 @@ def _entry_page(
             choices = f' data-choices="{_esc(json.dumps(ids))}"'
             note = "Click a choice in the picture to pick it below. Nothing is sent until you send the answer."
         parts.append(
-            f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" src="{_esc(src)}"{choices} title="Agent attachment"></iframe>'
+            f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" scrolling="no" src="{_esc(src)}"{choices} title="Agent attachment"></iframe>'
             f"<p>{_esc(note)}</p></div>"
         )
     if entry.get("detail"):
