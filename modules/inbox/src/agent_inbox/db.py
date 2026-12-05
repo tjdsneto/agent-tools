@@ -51,6 +51,20 @@ MIGRATIONS = (
         "AND pg_get_constraintdef(oid) LIKE '%update%'",
     ),
     (ARTIFACTS_TABLE, "SELECT 1 WHERE to_regclass('artifacts') IS NOT NULL"),
+    # A review is for later skill work. It is not an event, so it does not wake the asking session.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS reviews (
+            entry_id   text PRIMARY KEY REFERENCES entries (id) ON DELETE CASCADE,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            updated_at timestamptz NOT NULL DEFAULT now(),
+            verdict    text NOT NULL CHECK (verdict IN ('worked', 'mixed', 'failed')),
+            note       text NOT NULL DEFAULT '',
+            tags       jsonb NOT NULL DEFAULT '[]'::jsonb
+        )
+        """,
+        "SELECT 1 WHERE to_regclass('reviews') IS NOT NULL",
+    ),
 )
 OPS = """
 CREATE TABLE IF NOT EXISTS ops (

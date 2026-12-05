@@ -772,3 +772,26 @@ def test_a_reply_page_alone_shows_the_frame(conn, http):
     store.add_reply(conn, e["id"], "a picture", html="<p>pic</p>")
     body = _get(http, f"/e/{e['id']}")[1]
     assert "<iframe" in body and "data-choices" not in body and "Reference only" in body
+
+
+def test_review_stays_on_the_entry_and_does_not_wake_the_agent(conn, http):
+    e = store.create_entry(conn, "ask", validate_request({"title": "Nightly", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    page = _get(http, f"/e/{e['id']}")[1]
+    assert "Revisar" in page and 'data-open-review' in page and "<dialog" in page
+    status, location, _ = _post(http, f"/e/{e['id']}/review", "verdict=failed")
+    assert status == 400
+    status, location, _ = _post(
+        http, f"/e/{e['id']}/review",
+        "verdict=mixed&tag=context&tag=digest&note=faltou+o+texto+na+pagina",
+    )
+    assert status == 303 and location == f"/e/{e['id']}"
+    saved = store.get_entry(conn, e["id"])
+    assert saved["review"]["verdict"] == "mixed"
+    assert saved["review"]["tags"] == ["context", "digest"]
+    assert saved["review"]["note"] == "faltou o texto na pagina"
+    assert saved["thread"] == []
+    events = conn.execute("SELECT type FROM events WHERE entry_id = %s", (e["id"],)).fetchall()
+    assert events == []
+    body = _get(http, f"/e/{e['id']}")[1]
+    assert "Última revisão: Mais ou menos" in body
+    assert "faltou o texto na pagina" in body

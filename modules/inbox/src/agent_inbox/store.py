@@ -192,10 +192,59 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
     ).fetchone()
 
 
+REVIEW_VERDICTS = ("worked", "mixed", "failed")
+REVIEW_TAGS = ("context", "digest", "visual-missing", "visual-noise", "channel")
+REVIEW_NOTE_MAX = 4000
+
+
 def get_entry(conn: psycopg.Connection, entry_id: str) -> dict:
     row = _row(conn, entry_id)
     events = conn.execute("SELECT * FROM events WHERE entry_id = %s ORDER BY seq", (entry_id,)).fetchall()
-    return _shape(row, events, artifacts.listing(conn, entry_id))
+    entry = _shape(row, events, artifacts.listing(conn, entry_id))
+    entry["review"] = _load_review(conn, entry_id)
+    return entry
+
+
+def _load_review(conn: psycopg.Connection, entry_id: str) -> dict | None:
+    row = conn.execute(
+        "SELECT verdict, note, tags, updated_at FROM reviews WHERE entry_id = %s",
+        (entry_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "verdict": row["verdict"],
+        "note": row["note"] or "",
+        "tags": list(row["tags"] or []),
+        "updated_at": _iso(row["updated_at"]),
+    }
+
+
+def save_review(
+    conn: psycopg.Connection, entry_id: str, verdict: str, note: str, tags: list[str],
+) -> dict:
+    """Record how the entry read, for later skill work. Does not write an event or wake the asker."""
+    if verdict not in REVIEW_VERDICTS:
+        raise ValidationError("escolha se a entrada funcionou")
+    text = (note or "").strip()
+    if len(text) > REVIEW_NOTE_MAX:
+        raise ValidationError("a nota passou de 4000 caracteres")
+    if verdict != "worked" and not text:
+        raise ValidationError("diga o que não funcionou, para as skills")
+    kept = [tag for tag in tags if tag in REVIEW_TAGS]
+    with conn.transaction():
+        _row(conn, entry_id, lock=True)
+        conn.execute(
+            """
+            INSERT INTO reviews (entry_id, verdict, note, tags)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (entry_id) DO UPDATE
+            SET verdict = EXCLUDED.verdict, note = EXCLUDED.note, tags = EXCLUDED.tags, updated_at = now()
+            """,
+            (entry_id, verdict, text, Jsonb(kept)),
+        )
+    review = _load_review(conn, entry_id)
+    return {"entry": entry_id, "event": "review", "review": review}
 
 
 def list_entries(

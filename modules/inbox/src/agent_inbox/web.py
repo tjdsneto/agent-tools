@@ -257,6 +257,21 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
 .follow .pair {{ align-items: flex-start; }}
 .follow .field {{ margin: 0; flex: 1; min-height: 48px; }}
 .follow .btn {{ flex: none; min-height: 48px; }}
+.review-launch {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }}
+.review-launch .saved {{ color: var(--mute); font-size: 14px; }}
+dialog.review {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
+  width: min(32rem, calc(100vw - 32px)); }}
+dialog.review::backdrop {{ background: rgba(0, 0, 0, .45); }}
+dialog.review form {{ display: flex; flex-direction: column; gap: 12px; padding: 20px; }}
+dialog.review h2 {{ margin: 0; font-size: 18px; }}
+dialog.review p.hint {{ margin: 0; color: var(--mute); font-size: 14px; }}
+dialog.review .group {{ display: flex; flex-direction: column; gap: 8px; margin: 0; }}
+dialog.review .group p {{ margin: 0; font-weight: 600; }}
+dialog.review label.opt {{ display: flex; gap: 8px; align-items: flex-start; min-height: 32px; }}
+dialog.review textarea {{ min-height: 96px; }}
+dialog.review menu {{ display: flex; gap: 8px; justify-content: flex-end; margin: 0; padding: 0; }}
+dialog.review menu .btn {{ min-height: 44px; }}
+dialog.review menu .btn.primary {{ width: auto; }}
 .crumbs ol {{ display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0 0 6px; padding: 0; list-style: none;
   color: var(--mute); font-size: 14px; line-height: 1.4; }}
 .crumbs li + li::before {{ content: "›"; margin-right: 6px; }}
@@ -392,11 +407,17 @@ if (filt) {
 addEventListener("beforeunload", () => { leaving = true; es.close(); });
 // Answer and follow-up posts navigate away. Show progress on the clicked button and ignore a second click.
 // Do not disable it: a disabled submitter drops its name and value from the post.
+const reviewDialog = document.querySelector("dialog.review");
+const openReview = document.querySelector("[data-open-review]");
+if (reviewDialog && openReview) {
+  openReview.addEventListener("click", () => reviewDialog.showModal());
+  reviewDialog.querySelector("[data-close-review]").addEventListener("click", () => reviewDialog.close());
+}
 document.querySelectorAll("form").forEach((form) => {
   form.addEventListener("submit", (e) => {
     const btn = e.submitter;
     const action = (btn && btn.getAttribute("formaction")) || form.getAttribute("action") || "";
-    if (!/\\/e\\/[^/?]+\\/(answer|followup|dismiss)/.test(action)) return;
+    if (!/\\/e\\/[^/?]+\\/(answer|followup|dismiss|review)/.test(action)) return;
     if (form.dataset.sending) { e.preventDefault(); return; }
     form.dataset.sending = "1";
     leaving = true;
@@ -1105,6 +1126,55 @@ def _thread(entry: dict) -> str:
     return f'<section class="thread" aria-label="Conversation"><h2>Conversation</h2>{bubbles}</section>'
 
 
+_REVIEW_VERDICT = (
+    ("worked", "Funcionou sozinha"),
+    ("mixed", "Mais ou menos"),
+    ("failed", "Não funcionou"),
+)
+_REVIEW_TAG = (
+    ("context", "Faltou contexto"),
+    ("digest", "Difícil de digerir"),
+    ("visual-missing", "Faltou imagem, vídeo ou interação"),
+    ("visual-noise", "O visual atrapalhou"),
+    ("channel", "Canal errado"),
+)
+
+
+def _review_box(entry: dict, then: str) -> str:
+    """Revisar opens a modal. The saved review stays on the entry for later skill work."""
+    review = entry.get("review") or {}
+    verdict = review.get("verdict")
+    tags = set(review.get("tags") or [])
+    radios = "".join(
+        f'<label class="opt"><input type="radio" name="verdict" value="{value}"'
+        f'{" checked" if value == verdict else ""} required> {_esc(label)}</label>'
+        for value, label in _REVIEW_VERDICT
+    )
+    checks = "".join(
+        f'<label class="opt"><input type="checkbox" name="tag" value="{value}"'
+        f'{" checked" if value in tags else ""}> {_esc(label)}</label>'
+        for value, label in _REVIEW_TAG
+    )
+    saved = ""
+    if verdict:
+        label = dict(_REVIEW_VERDICT).get(verdict, verdict)
+        note = (review.get("note") or "").strip()
+        extra = f" — {_esc(note)}" if note else ""
+        saved = f'<span class="saved">Última revisão: {_esc(label)}{extra}</span>'
+    return (
+        f'<div class="review-launch"><button class="btn" type="button" data-open-review>Revisar</button>{saved}</div>'
+        f'<dialog class="review"><form method="post" action="/e/{_esc(entry["id"])}/review{then}">'
+        f"<h2>Revisar esta entrada</h2>"
+        f'<p class="hint">Isto fica guardado para melhorar as skills. Não chama o agente.</p>'
+        f'<div class="group" role="radiogroup" aria-label="A entrada se sustentou sozinha?"><p>A entrada se sustentou sozinha?</p>{radios}</div>'
+        f'<div class="group"><p>O que falhou</p>{checks}</div>'
+        f'<textarea class="field" name="note" rows="4" placeholder="O que manter ou mudar" aria-label="Nota da revisão">'
+        f'{_esc(review.get("note") or "")}</textarea>'
+        f'<menu><button class="btn" type="button" data-close-review>Cancelar</button>'
+        f'<button class="btn primary" type="submit">Salvar</button></menu></form></dialog>'
+    )
+
+
 def _crumbs(entry: dict) -> str:
     """The entry's topic path, root first, above the title."""
     path = grouping.path_of(entry)
@@ -1171,6 +1241,7 @@ def _entry_page(
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
         f'<p class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span></p>'
     )
+    parts.append(_review_box(entry, then))
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md(entry["summary"])}</div>')
     if store.current_html(entry) or entry.get("artifacts"):
@@ -1466,7 +1537,7 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and match:
             self._show(match.group(1), 200, None, _query_value(qs, "next"), qs)
             return
-        match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss)", path)
+        match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss|review)", path)
         if method == "POST" and match:
             self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"), qs)
             return
@@ -1513,6 +1584,13 @@ class InboxHandler(BaseHTTPRequestHandler):
                     )
                 elif action == "dismiss":
                     dismiss(conn, entry_id)
+                elif action == "review":
+                    store.save_review(
+                        conn, entry_id,
+                        (form.get("verdict") or [""])[0],
+                        (form.get("note") or [""])[0],
+                        form.get("tag") or [],
+                    )
                 else:
                     kind = (form.get("clarify") or [""])[0]
                     text = clarify_text(kind, entry_id) if kind else (form.get("text") or [""])[0]
