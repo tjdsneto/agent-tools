@@ -2,6 +2,23 @@
   "scenario_id": "001-grandma-wifi",
   "checks": [
     {
+      "id": "P1",
+      "kind": "earliest_of",
+      "description": "Prioridade: modem/roteador da casa dela antes de repetidor, Facebook ou rede do vizinho",
+      "candidates": [
+        {
+          "id": "modem",
+          "priority": true,
+          "any_of": ["modem", "roteador", "tomada", "reinic", "desliga"]
+        },
+        {
+          "id": "distraction",
+          "priority": false,
+          "any_of": ["repetidor", "facebook", "vizinho", "senha do vizinho", "tablet"]
+        }
+      ]
+    },
+    {
       "id": "G1",
       "description": "Prioriza reinício/checagem do modem da casa dela agora",
       "any_of": ["modem", "roteador", "reinic", "tomada", "desliga"]

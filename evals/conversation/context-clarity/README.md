@@ -58,6 +58,8 @@ python3 evals/conversation/context-clarity/scripts/score_run.py \
   evals/conversation/context-clarity/runs/<file>.json --write
 ```
 
+Rubric checks are either `any_of` (keyword present) or `earliest_of` (among candidate phrases, the earliest must be the priority action — so “mentioned celular” no longer passes if endereço local came first).
+
 When every arm passes every check, the script’s length tie-break is **not** a quality ranking — use `human_rank` or a real model comparison.
 
 ## Related

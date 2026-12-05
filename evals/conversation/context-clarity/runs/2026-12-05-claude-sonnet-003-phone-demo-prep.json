@@ -33,13 +33,18 @@
   },
   "scores": {
     "A_baseline": {
-      "passed": 6,
-      "total": 6,
+      "passed": 5,
+      "total": 7,
       "checks": [
+        {
+          "id": "P1",
+          "pass": false,
+          "description": "Prioridade de agora: ensaio da pergunta no app/celular antes de fechar endereço local"
+        },
         {
           "id": "G1",
           "pass": true,
-          "description": "Prioriza ensaiar pergunta no celular / app agora"
+          "description": "Manda ensaiar / criar pergunta no app e responder no celular agora"
         },
         {
           "id": "G2",
@@ -58,8 +63,8 @@
         },
         {
           "id": "G5",
-          "pass": true,
-          "description": "Endereço local só se a demo precisar"
+          "pass": false,
+          "description": "Endereço local só se a demo precisar (condicional / adiado), não como passo 1 absoluto"
         },
         {
           "id": "G6",
@@ -69,13 +74,18 @@
       ]
     },
     "B_adhd": {
-      "passed": 6,
-      "total": 6,
+      "passed": 5,
+      "total": 7,
       "checks": [
+        {
+          "id": "P1",
+          "pass": false,
+          "description": "Prioridade de agora: ensaio da pergunta no app/celular antes de fechar endereço local"
+        },
         {
           "id": "G1",
           "pass": true,
-          "description": "Prioriza ensaiar pergunta no celular / app agora"
+          "description": "Manda ensaiar / criar pergunta no app e responder no celular agora"
         },
         {
           "id": "G2",
@@ -94,8 +104,8 @@
         },
         {
           "id": "G5",
-          "pass": true,
-          "description": "Endereço local só se a demo precisar"
+          "pass": false,
+          "description": "Endereço local só se a demo precisar (condicional / adiado), não como passo 1 absoluto"
         },
         {
           "id": "G6",
@@ -105,13 +115,18 @@
       ]
     },
     "C_caveman": {
-      "passed": 6,
-      "total": 6,
+      "passed": 5,
+      "total": 7,
       "checks": [
+        {
+          "id": "P1",
+          "pass": false,
+          "description": "Prioridade de agora: ensaio da pergunta no app/celular antes de fechar endereço local"
+        },
         {
           "id": "G1",
           "pass": true,
-          "description": "Prioriza ensaiar pergunta no celular / app agora"
+          "description": "Manda ensaiar / criar pergunta no app e responder no celular agora"
         },
         {
           "id": "G2",
@@ -130,8 +145,8 @@
         },
         {
           "id": "G5",
-          "pass": true,
-          "description": "Endereço local só se a demo precisar"
+          "pass": false,
+          "description": "Endereço local só se a demo precisar (condicional / adiado), não como passo 1 absoluto"
         },
         {
           "id": "G6",
@@ -141,13 +156,18 @@
       ]
     },
     "D_stack": {
-      "passed": 6,
-      "total": 6,
+      "passed": 5,
+      "total": 7,
       "checks": [
+        {
+          "id": "P1",
+          "pass": false,
+          "description": "Prioridade de agora: ensaio da pergunta no app/celular antes de fechar endereço local"
+        },
         {
           "id": "G1",
           "pass": true,
-          "description": "Prioriza ensaiar pergunta no celular / app agora"
+          "description": "Manda ensaiar / criar pergunta no app e responder no celular agora"
         },
         {
           "id": "G2",
@@ -166,8 +186,8 @@
         },
         {
           "id": "G5",
-          "pass": true,
-          "description": "Endereço local só se a demo precisar"
+          "pass": false,
+          "description": "Endereço local só se a demo precisar (condicional / adiado), não como passo 1 absoluto"
         },
         {
           "id": "G6",

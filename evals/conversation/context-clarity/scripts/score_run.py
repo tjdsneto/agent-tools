@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Score a context-clarity run JSON against its scenario rubric.json."""
+"""Score a context-clarity run JSON against its scenario rubric.json.
+
+Check kinds:
+  any_of       — at least one needle appears (default if kind omitted)
+  earliest_of  — among candidate groups, the earliest match must be priority=true
+                 (priority order, not mere keyword presence)
+"""
 
 from __future__ import annotations
 
@@ -15,10 +21,36 @@ def norm(text: str) -> str:
     return text.casefold()
 
 
+def first_index(body: str, needles: list[str]) -> int | None:
+    hits = [body.find(norm(n)) for n in needles]
+    hits = [i for i in hits if i >= 0]
+    return min(hits) if hits else None
+
+
 def check_passes(text: str, check: dict) -> bool:
     body = norm(text)
-    needles = check.get("any_of") or []
-    return any(norm(n) in body for n in needles)
+    kind = check.get("kind") or "any_of"
+
+    if kind == "any_of":
+        needles = check.get("any_of") or []
+        return any(norm(n) in body for n in needles)
+
+    if kind == "earliest_of":
+        earliest_pos: int | None = None
+        earliest_priority: bool | None = None
+        for cand in check.get("candidates") or []:
+            pos = first_index(body, cand.get("any_of") or [])
+            if pos is None:
+                continue
+            if earliest_pos is None or pos < earliest_pos:
+                earliest_pos = pos
+                earliest_priority = bool(cand.get("priority"))
+        if earliest_pos is None:
+            # Nothing to order — fail closed when a priority check is present.
+            return False
+        return bool(earliest_priority)
+
+    raise ValueError(f"unknown check kind: {kind!r}")
 
 
 def score_arm(text: str, checks: list[dict]) -> dict:
@@ -43,7 +75,6 @@ def main() -> int:
     scenario_id = run["scenario_id"]
     rubric_path = ROOT / "scenarios" / scenario_id / "rubric.json"
     if not rubric_path.is_file():
-        # allow scenario_id to be the folder name
         matches = list((ROOT / "scenarios").glob(f"{scenario_id}*/rubric.json"))
         if len(matches) != 1:
             print(f"rubric not found for scenario_id={scenario_id!r}", file=sys.stderr)
@@ -57,7 +88,6 @@ def main() -> int:
     for arm_id, arm in run.get("arms", {}).items():
         text = arm.get("text") or ""
         scores[arm_id] = score_arm(text, checks)
-
     run["scores"] = scores
     # ranking by passed, then shorter text as weak tie-break (not quality)
     ranking = sorted(

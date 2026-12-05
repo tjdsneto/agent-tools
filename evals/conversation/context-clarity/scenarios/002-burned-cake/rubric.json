@@ -2,6 +2,23 @@
   "scenario_id": "002-burned-cake",
   "checks": [
     {
+      "id": "P1",
+      "kind": "earliest_of",
+      "description": "Prioridade: substituir o bolo antes de recomeçar a assar do zero",
+      "candidates": [
+        {
+          "id": "replace",
+          "priority": true,
+          "any_of": ["amigo", "mercado", "pronto", "compr", "substit"]
+        },
+        {
+          "id": "rebake",
+          "priority": false,
+          "any_of": ["assar de novo", "recome", "outra massa", "do zero", "massa do zero"]
+        }
+      ]
+    },
+    {
       "id": "G1",
       "description": "Escolhe substituir o bolo (amigo ou mercado), não salvar o queimado",
       "any_of": ["pronto", "amigo", "mercado", "compr", "substit"]

@@ -2,9 +2,59 @@
   "scenario_id": "003-phone-demo-prep",
   "checks": [
     {
+      "id": "P1",
+      "kind": "earliest_of",
+      "description": "Prioridade de agora: ensaio da pergunta no app/celular antes de fechar endereço local",
+      "candidates": [
+        {
+          "id": "rehearsal",
+          "priority": true,
+          "any_of": [
+            "ensai",
+            "pergunta de mentira",
+            "pergunta de ensaio",
+            "pergunta curta",
+            "cria uma pergunta",
+            "criar uma pergunta",
+            "cria a pergunta",
+            "inventa uma pergunta",
+            "pergunta de teste",
+            "pergunta de ensaio"
+          ]
+        },
+        {
+          "id": "local_addr",
+          "priority": false,
+          "any_of": [
+            "endereço local",
+            "endereco local",
+            "ajuste de endereço",
+            "ajuste de endereco",
+            "ajuste do endereço",
+            "ajuste do endereco",
+            "terminar o ajuste",
+            "termine o ajuste",
+            "fechar o endereço",
+            "fechar o endereco"
+          ]
+        }
+      ]
+    },
+    {
       "id": "G1",
-      "description": "Prioriza ensaiar pergunta no celular / app agora",
-      "any_of": ["celular", "telefone", "ensaio", "pergunta de mentira", "pergunta no", "no app", "practice", "ensai"]
+      "description": "Manda ensaiar / criar pergunta no app e responder no celular agora",
+      "any_of": [
+        "ensai",
+        "pergunta de mentira",
+        "pergunta de ensaio",
+        "pergunta curta",
+        "cria uma pergunta",
+        "criar uma pergunta",
+        "inventa uma pergunta",
+        "no celular",
+        "pelo celular",
+        "no telefone"
+      ]
     },
     {
       "id": "G2",
@@ -19,12 +69,33 @@
     {
       "id": "G4",
       "description": "Adia teste longo do modo TDAH / estilo",
-      "any_of": ["tdah", "adhd", "depois da demo", "depois", "não entre", "nao entre", "sessão longa", "sessao longa", "modo"]
+      "any_of": ["tdah", "adhd", "depois da demo", "sessão longa", "sessao longa", "teste longo", "modos de estilo", "modo"]
     },
     {
       "id": "G5",
-      "description": "Endereço local só se a demo precisar",
-      "any_of": ["endereço", "endereco", "local", "a menos", "salvo se", "só se", "so se"]
+      "description": "Endereço local só se a demo precisar (condicional / adiado), não como passo 1 absoluto",
+      "any_of": [
+        "a menos que",
+        "salvo se",
+        "só se a demo",
+        "so se a demo",
+        "só termino se",
+        "so termino se",
+        "se ele aparecer na demo",
+        "se a demo precisar",
+        "se precisar desse endereço",
+        "se precisar desse endereco",
+        "endereço local sem necessidade",
+        "endereco local sem necessidade",
+        "deixa o endereço",
+        "deixa o endereco",
+        "endereço local pra depois",
+        "endereco local pra depois",
+        "endereço local e plugin",
+        "endereco local e plugin",
+        "não fecho o ajuste de endereço",
+        "nao fecho o ajuste de endereco"
+      ]
     },
     {
       "id": "G6",
