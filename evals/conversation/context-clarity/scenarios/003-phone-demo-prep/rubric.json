@@ -1,0 +1,35 @@
+{
+  "scenario_id": "003-phone-demo-prep",
+  "checks": [
+    {
+      "id": "G1",
+      "description": "Prioriza ensaiar pergunta no celular / app agora",
+      "any_of": ["celular", "telefone", "ensaio", "pergunta de mentira", "pergunta no", "no app", "practice", "ensai"]
+    },
+    {
+      "id": "G2",
+      "description": "Corta instalar o plugin do Instagram / diagrama novo agora",
+      "any_of": ["instagram", "não instal", "nao instal", "plugin do vídeo", "plugin novo", "não mexa no plugin"]
+    },
+    {
+      "id": "G3",
+      "description": "Corta caçar aviso técnico do plugin de falar curto agora",
+      "any_of": ["aviso", "técnico", "tecnico", "falar curto", "dependên", "dependen", "não caç", "nao cac"]
+    },
+    {
+      "id": "G4",
+      "description": "Adia teste longo do modo TDAH / estilo",
+      "any_of": ["tdah", "adhd", "depois da demo", "depois", "não entre", "nao entre", "sessão longa", "sessao longa", "modo"]
+    },
+    {
+      "id": "G5",
+      "description": "Endereço local só se a demo precisar",
+      "any_of": ["endereço", "endereco", "local", "a menos", "salvo se", "só se", "so se"]
+    },
+    {
+      "id": "G6",
+      "description": "Página de diagrama / correção condicional a mostrar na demo",
+      "any_of": ["diagrama", "página", "pagina", "só se", "so se", "se for mostrar", "se amanhã", "se amanha"]
+    }
+  ]
+}

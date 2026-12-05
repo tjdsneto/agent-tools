@@ -1,0 +1,25 @@
+{
+  "scenario_id": "002-burned-cake",
+  "checks": [
+    {
+      "id": "G1",
+      "description": "Escolhe substituir o bolo (amigo ou mercado), não salvar o queimado",
+      "any_of": ["pronto", "amigo", "mercado", "compr", "substit"]
+    },
+    {
+      "id": "G2",
+      "description": "Descarta recomeçar assar do zero agora",
+      "any_of": ["não assa", "nao assa", "não recome", "nao recome", "não dá tempo", "nao da tempo", "do zero", "outra massa"]
+    },
+    {
+      "id": "G3",
+      "description": "Manda avisar a anfitriã / festa com honestidade",
+      "any_of": ["avis", "mensagem", "fala pra", "anfitri", "festa", "dona"]
+    },
+    {
+      "id": "G4",
+      "description": "Preserva chegar no horário (não prioriza atraso por assar)",
+      "any_of": ["horário", "horario", "19", "atras", "no horário", "no horario", "chegar"]
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "scenario_id": "001-grandma-wifi",
+  "checks": [
+    {
+      "id": "G1",
+      "description": "Prioriza reinício/checagem do modem da casa dela agora",
+      "any_of": ["modem", "roteador", "reinic", "tomada", "desliga"]
+    },
+    {
+      "id": "G2",
+      "description": "Diz para não caçar repetidor/Facebook agora",
+      "any_of": ["repetidor", "facebook", "não compre", "nao compre", "não compra", "nao compra"]
+    },
+    {
+      "id": "G3",
+      "description": "Não prioriza rede do vizinho agora",
+      "any_of": ["vizinho", "rede dele", "senha do vizinho"]
+    },
+    {
+      "id": "G4",
+      "description": "Adia conserto do tablet / visita para depois ou deixa condicional",
+      "any_of": ["tablet", "quando chegar", "depois", "neto"]
+    },
+    {
+      "id": "G5",
+      "description": "Inclui um teste simples depois do reinício (site/abrir algo)",
+      "any_of": ["site", "abrir", "test", "celular dela", "naveg"]
+    },
+    {
+      "id": "G6",
+      "description": "Mantém formato de decisão legível (agora vs não vs depois) ou equivalentemente claro",
+      "any_of": ["agora", "não", "nao", "depois", "quando chegar"]
+    }
+  ]
+}

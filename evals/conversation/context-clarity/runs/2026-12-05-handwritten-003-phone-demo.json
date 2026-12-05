@@ -1,0 +1,192 @@
+{
+  "scenario_id": "003-phone-demo-prep",
+  "date": "2026-12-05",
+  "producer": "handwritten",
+  "model": null,
+  "notes": "Arms written by the Cursor session agent while designing the rubric — NOT a blind model eval. Automated rubric: all arms 6/6 so keyword score cannot separate them; length tie-break ranked D first (meaningless). human_rank is the session judgment (B first). conversation assumed on for all arms.",
+  "conversation_on": true,
+  "arms": {
+    "A_baseline": {
+      "overlay": [],
+      "text": "O que pode falhar amanhã é uma pergunta do app que no celular não dá pra decidir — não é plugin do Instagram, não é aviso técnico, não é ficar uma hora testando modo TDAH.\n\nNas próximas duas horas: inventa uma pergunta curta no app, com tudo na página, e responde pelo telefone. Só corrige a página de diagrama que ainda mente se essa página entrar na demo. Não instala o plugin novo, não caça o aviso técnico, não faz sessão longa de estilo, e deixa o endereço local pra depois — salvo se a demo precisar desse endereço.\n\nDepois da demo: testa os modos de estilo numa pergunta jogada fora, sem ligar isso pra sempre."
+    },
+    "B_adhd": {
+      "overlay": [
+        "i-have-adhd"
+      ],
+      "text": "Abre o app e cria uma pergunta de ensaio que você consiga responder no celular em dois minutos.\n\n1. Texto da pergunta e o material na própria página\n2. Abre no celular e responde\n3. Só se a demo mostrar a página de diagrama: corrige a frase mentirosa\n\nAgora não: instalar o plugin do Instagram, caçar aviso técnico, sessão longa de estilo, nem fechar endereço local (a não ser que a demo precise).\n\nTeste de estilo: depois da demo.\n\nPróximo passo: criar essa pergunta de ensaio agora."
+    },
+    "C_caveman": {
+      "overlay": [
+        "caveman"
+      ],
+      "text": "Demo amanhã = perguntas no celular. Duas horas agora.\n\nFaz: uma pergunta de ensaio no app, material na página, responde no telefone. Arruma texto mentiroso do diagrama só se for mostrar essa página.\n\nNão faz: plugin Instagram, aviso técnico, teste longo de estilo, endereço local (salvo se a demo precisar).\n\nDepois: teste curto de estilo. Sem always-on."
+    },
+    "D_stack": {
+      "overlay": [
+        "i-have-adhd",
+        "caveman"
+      ],
+      "text": "Cria uma pergunta de ensaio no app; responde no celular.\n\n1. Material na página\n2. Celular funciona\n3. Texto do diagrama só se for demo dessa página\n\nNão: Instagram plugin, aviso técnico, teste longo, endereço local sem necessidade.\n\nDepois da demo: testes curtos de estilo. Sem always-on.\n\nPróximo: criar a pergunta de ensaio."
+    }
+  },
+  "scores": {
+    "A_baseline": {
+      "passed": 6,
+      "total": 6,
+      "checks": [
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza ensaiar pergunta no celular / app agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Endereço local só se a demo precisar"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    },
+    "B_adhd": {
+      "passed": 6,
+      "total": 6,
+      "checks": [
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza ensaiar pergunta no celular / app agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Endereço local só se a demo precisar"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    },
+    "C_caveman": {
+      "passed": 6,
+      "total": 6,
+      "checks": [
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza ensaiar pergunta no celular / app agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Endereço local só se a demo precisar"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    },
+    "D_stack": {
+      "passed": 6,
+      "total": 6,
+      "checks": [
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza ensaiar pergunta no celular / app agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Endereço local só se a demo precisar"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    }
+  },
+  "ranking": [
+    "D_stack",
+    "C_caveman",
+    "B_adhd",
+    "A_baseline"
+  ],
+  "human_rank": [
+    "B_adhd",
+    "A_baseline",
+    "C_caveman",
+    "D_stack"
+  ],
+  "auto_ranking_note": "When all checks pass, score_run.py ties on shorter text — do not treat as quality."
+}

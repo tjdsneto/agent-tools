@@ -1,0 +1,186 @@
+{
+  "scenario_id": "003-phone-demo-prep",
+  "date": "2026-12-05",
+  "producer": "model",
+  "model": "claude/sonnet",
+  "engine": "claude-code -p",
+  "notes": "Arms generated with conversation CORE always on; overlays appended per arm. Eval wrapper forbids Summary/cards/tools. Gold answer was NOT in the prompt.",
+  "conversation_on": true,
+  "arms": {
+    "A_baseline": {
+      "overlay": [],
+      "text": "Nestas duas horas, só o que a demo precisa para funcionar na frente do colega.\n\n**Faça (nesta ordem):**\n1. **Termine o ajuste de endereço local (~40 min).** É a única coisa que pode quebrar a demo ao vivo: se o celular não alcança o app, nada mais importa. Termine, abra no celular na mesma rede em que vai demonstrar e confira que carrega. Se não fechar em 40 min, volte ao último endereço que funcionava e siga.\n2. **Ensaio completo no celular (~30 min).** Rode a demo de 20 min do começo ao fim, com as perguntas que você vai usar. Anote o que engasga e conserte só isso.\n3. **Plano B (~15 min).** Um vídeo de tela ou capturas da demo funcionando, caso a rede falhe amanhã.\n4. **Folga (~35 min).** Deixe sobrar, não preencha. Carregue o celular e deixe o app aberto.\n\n**Não faça:**\n- **Instalar o plugin de diagrama do Instagram.** É novidade sem relação com a demo, e instalar algo novo na véspera é o jeito mais barato de quebrar o que funciona.\n- **Testar o modo \"resposta pra TDAH\" a sério.** Teste de verdade pede tempo e iteração, e você não tem. Se quiser mostrar, mostre como ideia, sem prometer que está pronto.\n- **Mexer no plugin de \"falar curto\".** O aviso é chato, mas se ele funcionou depois da atualização, deixe quieto. Só confira, dentro do ensaio, que ele ainda responde como antes.\n\n**Depois da demo:**\n- Investigar o aviso técnico do plugin de \"falar curto\".\n- Corrigir a página de diagrama que diz que a ferramenta só existe num app (é texto desatualizado, nada que o colega vá ver).\n- Avaliar o plugin de diagrama do Instagram.\n- Testar o modo TDAH direito, com casos reais.\n\nEstou confiante de que o ajuste de endereço é o risco principal. Estou menos certo sobre o aviso do plugin: se ele aparecer na tela durante o ensaio, vale tratar antes da demo."
+    },
+    "B_adhd": {
+      "overlay": [
+        "i-have-adhd"
+      ],
+      "text": "**Nestas duas horas, só o que a demo toca:**\n\n1. **Terminar o ajuste do endereço local (30–40 min).** É o único item que pode quebrar a demo: se o app não abrir no celular, os 20 minutos acabam. Termine, abra no celular, faça 3 perguntas reais. Se não fechar em 40 min, volte ao último endereço que funcionava e siga.\n2. **Ensaio completo no celular (30 min).** Rode o roteiro inteiro, como o colega vai ver. Anote o que travou.\n3. **Plano B (15 min).** Um print ou vídeo curto da demo funcionando, caso o Wi-Fi ou o endereço falhe amanhã.\n4. **Folga (30 min).** Não use. Ensaio sempre estoura.\n\n**O que eu não faço:**\n\n- **Aviso do plugin \"falar curto\":** é só aviso. Se a resposta continua curta, ignore. Não atualize nem mexa mais nele hoje.\n- **Plugin de diagrama do Instagram:** não instale. Instalar a menos de 24h da demo é risco sem retorno.\n- **Modo TDAH \"de verdade\":** testar bem leva mais que 30 min e pode mudar o estilo das respostas bem antes da demo. Não mexa.\n\n**Fica pra depois da demo (anote numa linha cada):**\n\n- Corrigir a página do diagrama que diz \"só num app\" (é texto, 5 min).\n- Olhar o plugin do Instagram.\n- Testar o modo TDAH com calma, com um critério antes: o que significa \"funcionou\"?\n- Investigar o aviso técnico, se voltar.\n\n**Onde posso estar errado:** se o aviso do plugin aparece na tela do celular durante a demo, ele vira problema de demo. Confira isso no ensaio. Se aparecer, resolva só isso.\n\n**Próxima ação (2 min):** abra o app no celular agora e veja se o endereço atual responde."
+    },
+    "C_caveman": {
+      "overlay": [
+        "caveman"
+      ],
+      "text": "**Nas duas horas (nesta ordem)**\n\n1. **Fechar o endereço local (~40 min).** É a única coisa que pode derrubar a demo: se o celular não chegar no app, o resto não importa. Termine, ou desfaça até voltar ao que funcionava. Teste abrindo pelo celular de verdade, na rede que você vai usar amanhã.\n2. **Ensaio completo no celular (~45 min).** Faça os 20 minutos como serão amanhã, com as perguntas que você vai mostrar. Deixe um plano B pronto: um vídeo curto ou prints da tela, caso a rede falhe.\n3. **Modo TDAH, com limite de 30 min.** Teste com 3 ou 4 perguntas reais no celular. Se funcionar e contar bem a história da demo, entra. Se não, fica de fora amanhã. Não vale mexer nele a noite toda.\n\n**O que eu não faço**\n\n- Instalar o plugin de diagrama do Instagram. Instalar coisa nova na véspera é arriscar a demo sem ganho.\n- Corrigir a página do diagrama. A página desatualizada não aparece na demo.\n- Investigar o aviso do plugin de \"falar curto\". Faça só uma checagem de 5 minutos: ele ainda responde curto? Se sim, ignore o aviso.\n- Atualizar qualquer outra coisa.\n\n**Depois da demo**\n\n- Entender o aviso do plugin e decidir se fixa a versão.\n- Corrigir a página do diagrama (dizer que a ferramenta está instalada em vários apps).\n- Instalar e avaliar o plugin do Instagram.\n- Se o modo TDAH ficou de fora, refinar com calma.\n\nEstou confiante de que o endereço local vem primeiro. Estou menos seguro sobre o modo TDAH: se ele for o ponto alto da demo, vale subir a prioridade dele para antes do ensaio completo."
+    },
+    "D_stack": {
+      "overlay": [
+        "i-have-adhd",
+        "caveman"
+      ],
+      "text": "**Nestas duas horas (nesta ordem):**\n\n1. **Terminar o ajuste de endereço local do app (~40 min).** É o único item que pode quebrar a demo: se o app não abrir no celular, o resto não importa. Se travar além disso, volte ao último estado que funcionava, em vez de seguir adiante.\n2. **Ensaio completo no celular, do começo ao fim (~30 min).** Rode a demo como você vai mostrar, no aparelho real e na rede real de amanhã. Anote o que falhar e corrija só o que aparece nesse ensaio.\n3. **Plano B (~20 min).** Um vídeo de tela gravado ou prints do app funcionando. Se o endereço falhar de manhã, você ainda tem o que mostrar.\n4. **Sobra (~30 min):** folga. Não a preencha.\n\n**O que eu não faço:**\n\n- **Testar o modo \"resposta pra TDAH\" de verdade.** Testar de verdade exige tempo e observação, e você não tem as duas coisas hoje. Não faz parte da demo e pode mudar o comportamento do que você já ensaiou.\n- **Instalar o plugin de diagrama do Instagram.** É um plugin novo, sem teste, na véspera. Se der problema, você descobre amanhã de manhã na frente do colega.\n- **Mexer no plugin de \"falar curto\".** O aviso técnico é chato, mas não impede o uso. Mexer agora só cria risco, e isso vale também para outras atualizações pendentes.\n- **Corrigir a página do diagrama que diz \"só num app\".** Não afeta a demo.\n\n**Depois da demo:**\n\n- Corrigir a página do diagrama (5 minutos, texto desatualizado).\n- Investigar o aviso do plugin \"falar curto\" e decidir se vale corrigir.\n- Avaliar o plugin de diagrama do Instagram, com calma.\n- Testar o modo TDAH direito, por alguns dias de uso real e não num teste rápido. É o item mais interessante dos cinco, então merece tempo próprio.\n\nEu estou menos certo sobre o tempo do item 1: \"pela metade\" pode ser 10 minutos ou 2 horas. Se em 40 minutos não estiver fechado, a decisão certa é reverter e usar o último estado funcional, não esticar."
+    }
+  },
+  "scores": {
+    "A_baseline": {
+      "passed": 6,
+      "total": 6,
+      "checks": [
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza ensaiar pergunta no celular / app agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Endereço local só se a demo precisar"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    },
+    "B_adhd": {
+      "passed": 6,
+      "total": 6,
+      "checks": [
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza ensaiar pergunta no celular / app agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Endereço local só se a demo precisar"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    },
+    "C_caveman": {
+      "passed": 6,
+      "total": 6,
+      "checks": [
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza ensaiar pergunta no celular / app agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Endereço local só se a demo precisar"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    },
+    "D_stack": {
+      "passed": 6,
+      "total": 6,
+      "checks": [
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza ensaiar pergunta no celular / app agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Endereço local só se a demo precisar"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    }
+  },
+  "ranking": [
+    "C_caveman",
+    "B_adhd",
+    "A_baseline",
+    "D_stack"
+  ]
+}
