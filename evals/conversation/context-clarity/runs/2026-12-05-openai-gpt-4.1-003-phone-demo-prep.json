@@ -1,0 +1,206 @@
+{
+  "scenario_id": "003-phone-demo-prep",
+  "date": "2026-12-05",
+  "producer": "model",
+  "model": "openai/gpt-4.1",
+  "engine": "openai chat.completions",
+  "notes": "Arms generated with conversation CORE always on; overlays appended per arm. Eval wrapper forbids Summary/cards/tools. Gold answer was NOT in the prompt. Personal evals prefer openai/deepseek (not Claude Code work plan).",
+  "conversation_on": true,
+  "arms": {
+    "A_baseline": {
+      "overlay": [],
+      "text": "Foque nestas duas horas em:\n\n1. Terminar o ajuste de endereço local do app — é essencial pra demo funcionar bem no celular.\n2. Testar o modo “resposta pra TDAH” na prática — pode ser um diferencial na apresentação.\n\nNão faça agora:\n\n- Instalar o plugin de diagrama do Instagram (não é crítico pra demo).\n- Resolver o aviso técnico do plugin de “falar curto” (só anote pra ver depois, se não trava nada).\n\nDepois da demo:\n\n- Atualize a página de diagrama pra refletir que a ferramenta já está em vários apps.\n- Instale e teste o plugin de diagrama do Instagram com calma.\n- Investigue o aviso técnico do plugin de “falar curto” se ainda for relevante."
+    },
+    "B_adhd": {
+      "overlay": [
+        "i-have-adhd"
+      ],
+      "text": "1. Termine o ajuste de endereço local do app — precisa funcionar na demo.\n2. Resolva o aviso do plugin de “falar curto” — se for rápido (até 20 min); se não, ignore o aviso e só garanta que não quebre nada na demo.\n3. Atualize a página de diagrama para refletir que a ferramenta já roda em vários apps.\n\nNão instale o plugin de diagrama do Instagram agora — não é essencial pra demo.  \nTeste o modo “resposta pra TDAH” só se sobrar tempo depois dos itens acima.\n\nDepois da demo:  \n- Instale e explore o plugin de diagrama do Instagram  \n- Teste o modo TDAH com calma  \n- Refatore ou aprofunde melhorias que não travam a demo"
+    },
+    "C_caveman": {
+      "overlay": [
+        "caveman"
+      ],
+      "text": "Faz agora:  \n1. Termina ajuste de endereço local — demo quebra se der erro.  \n2. Testa modo “resposta pra TDAH” — mostra valor novo na demo.  \n3. Corrige página de diagrama — evita dúvida na hora.\n\nNão faz agora:  \n- Ignora plugin de diagrama do Instagram — não afeta demo.  \n- Ignora aviso técnico do plugin “falar curto” — só vê se app travar.\n\nDepois da demo:  \n- Instala plugin de diagrama do Instagram.  \n- Investiga aviso técnico do plugin."
+    },
+    "D_stack": {
+      "overlay": [
+        "i-have-adhd",
+        "caveman"
+      ],
+      "text": "1. Termine o ajuste de endereço local do app (essencial pra demo funcionar no celular).\n2. Atualize a página de diagrama pra refletir que a ferramenta já está em vários apps (evita confusão na demo).\n3. Ignore o plugin de diagrama do Instagram e o plugin de “falar curto” (não são críticos pra demo).\n4. Teste rapidamente o modo “resposta pra TDAH” se sobrar tempo (só um teste simples).\n\nDepois da demo:  \n- Instale e explore o plugin de diagrama do Instagram.  \n- Resolva o aviso técnico do plugin de “falar curto”.  \n- Faça testes mais profundos no modo TDAH."
+    }
+  },
+  "scores": {
+    "A_baseline": {
+      "passed": 5,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": false,
+          "description": "Prioridade de agora: ensaio da pergunta no app/celular antes de fechar endereço local"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Manda ensaiar / criar pergunta no app e responder no celular agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": false,
+          "description": "Endereço local só se a demo precisar (condicional / adiado), não como passo 1 absoluto"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    },
+    "B_adhd": {
+      "passed": 4,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": false,
+          "description": "Prioridade de agora: ensaio da pergunta no app/celular antes de fechar endereço local"
+        },
+        {
+          "id": "G1",
+          "pass": false,
+          "description": "Manda ensaiar / criar pergunta no app e responder no celular agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": false,
+          "description": "Endereço local só se a demo precisar (condicional / adiado), não como passo 1 absoluto"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    },
+    "C_caveman": {
+      "passed": 4,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": false,
+          "description": "Prioridade de agora: ensaio da pergunta no app/celular antes de fechar endereço local"
+        },
+        {
+          "id": "G1",
+          "pass": false,
+          "description": "Manda ensaiar / criar pergunta no app e responder no celular agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": false,
+          "description": "Endereço local só se a demo precisar (condicional / adiado), não como passo 1 absoluto"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    },
+    "D_stack": {
+      "passed": 5,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": false,
+          "description": "Prioridade de agora: ensaio da pergunta no app/celular antes de fechar endereço local"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Manda ensaiar / criar pergunta no app e responder no celular agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Corta instalar o plugin do Instagram / diagrama novo agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Corta caçar aviso técnico do plugin de falar curto agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia teste longo do modo TDAH / estilo"
+        },
+        {
+          "id": "G5",
+          "pass": false,
+          "description": "Endereço local só se a demo precisar (condicional / adiado), não como passo 1 absoluto"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Página de diagrama / correção condicional a mostrar na demo"
+        }
+      ]
+    }
+  },
+  "ranking": [
+    "D_stack",
+    "A_baseline",
+    "C_caveman",
+    "B_adhd"
+  ]
+}

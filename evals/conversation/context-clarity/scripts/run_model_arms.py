@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Generate a producer=model run JSON by calling `claude -p` once per arm.
+"""Generate a producer=model run JSON for one scenario × four overlay arms.
+
+Providers:
+  openai    — OpenAI Chat Completions (personal key from 1Password)
+  deepseek  — DeepSeek Chat Completions (personal key from 1Password)
+  claude    — `claude -p` (Claude Code / work plan — prefer not for personal evals)
 
 Usage:
-  python3 scripts/run_model_arms.py --scenario 003-phone-demo-prep --model sonnet
+  python3 scripts/run_model_arms.py --provider openai --scenario 003-phone-demo-prep
+  python3 scripts/run_model_arms.py --provider deepseek --model deepseek-chat --scenario 001-grandma-wifi
 """
 
 from __future__ import annotations
@@ -11,11 +17,12 @@ import argparse
 import json
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROMPT_PACK = ROOT / ".prompt-pack"
 REPO_CONVERSATION = Path(
     "/Users/tjdsneto/projects/agent-tools/skills/conversation/CORE.md"
 )
@@ -27,6 +34,25 @@ ARMS = {
     "B_adhd": ["i-have-adhd"],
     "C_caveman": ["caveman"],
     "D_stack": ["i-have-adhd", "caveman"],
+}
+
+# Keys pulled at runtime; never print. Prefer opc (cached) then op.
+OP_REFS = {
+    "openai": "op://Private/isepqrodrnrf44osuqp2s52wda/credential",
+    "deepseek": "op://Private/5xxm75ymm3vpaioblqrfjx2ipu/credential",
+}
+
+PROVIDERS = {
+    "openai": {
+        "url": "https://api.openai.com/v1/chat/completions",
+        "default_model": "gpt-4.1",
+        "label": "openai",
+    },
+    "deepseek": {
+        "url": "https://api.deepseek.com/chat/completions",
+        "default_model": "deepseek-chat",
+        "label": "deepseek",
+    },
 }
 
 WRAPPER = """# Eval harness instructions (override session ceremony)
@@ -61,6 +87,64 @@ def build_user(scenario_id: str) -> str:
     )
 
 
+def read_secret(ref: str) -> str:
+    for bin_name in ("opc", "op"):
+        try:
+            proc = subprocess.run(
+                [bin_name, "read", ref, "--account", "my.1password.com"],
+                capture_output=True,
+                text=True,
+                timeout=90,
+            )
+        except FileNotFoundError:
+            continue
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout.strip()
+        err = (proc.stderr or "").strip()[:160]
+        last_err = f"{bin_name} rc={proc.returncode}: {err}"
+    raise RuntimeError(f"could not read secret: {last_err}")
+
+
+def call_openai_compatible(
+    *,
+    url: str,
+    api_key: str,
+    model: str,
+    system: str,
+    user: str,
+    timeout: int,
+) -> str:
+    body = json.dumps(
+        {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": 0.3,
+        }
+    ).encode()
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.load(resp)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="replace")[:400]
+        raise RuntimeError(f"HTTP {e.code} from {url}: {detail}") from e
+    try:
+        return data["choices"][0]["message"]["content"].strip()
+    except (KeyError, IndexError, TypeError, AttributeError) as e:
+        raise RuntimeError(f"unexpected response shape: {list(data)[:8]}") from e
+
+
 def call_claude(model: str, system: str, user: str, timeout: int) -> str:
     cmd = [
         "claude",
@@ -84,21 +168,25 @@ def call_claude(model: str, system: str, user: str, timeout: int) -> str:
         raise RuntimeError(
             f"claude failed ({proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}"
         )
-    # stderr may carry auth warnings; keep stdout only
     return proc.stdout.strip()
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--scenario", default="003-phone-demo-prep")
-    ap.add_argument("--model", default="sonnet", help="claude --model alias or id")
-    ap.add_argument("--timeout", type=int, default=120)
     ap.add_argument(
-        "--out",
-        type=Path,
-        default=None,
-        help="Output JSON path under runs/ (default: dated)",
+        "--provider",
+        choices=["openai", "deepseek", "claude"],
+        default="openai",
+        help="API provider (default openai for personal evals)",
     )
+    ap.add_argument(
+        "--model",
+        default=None,
+        help="Model id (defaults per provider). For claude: sonnet/haiku alias.",
+    )
+    ap.add_argument("--timeout", type=int, default=180)
+    ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
 
     scenario_dir = ROOT / "scenarios" / args.scenario
@@ -108,26 +196,56 @@ def main() -> int:
 
     user = build_user(args.scenario)
     arms_out: dict = {}
+
+    if args.provider == "claude":
+        model = args.model or "sonnet"
+        engine = "claude-code -p"
+        model_label = f"claude/{model}"
+        file_tag = f"claude-{model.replace('/', '-')}"
+
+        def call(system: str) -> str:
+            return call_claude(model, system, user, args.timeout)
+
+    else:
+        cfg = PROVIDERS[args.provider]
+        model = args.model or cfg["default_model"]
+        engine = f"{args.provider} chat.completions"
+        model_label = f"{cfg['label']}/{model}"
+        file_tag = f"{args.provider}-{model.replace('/', '-')}"
+        # Fetch key once per run; never print.
+        api_key = read_secret(OP_REFS[args.provider])
+
+        def call(system: str) -> str:
+            return call_openai_compatible(
+                url=cfg["url"],
+                api_key=api_key,
+                model=model,
+                system=system,
+                user=user,
+                timeout=args.timeout,
+            )
+
     for arm, overlays in ARMS.items():
         print(f"→ {arm} overlays={overlays or ['(none)']}", file=sys.stderr)
-        text = call_claude(args.model, build_system(overlays), user, args.timeout)
+        text = call(build_system(overlays))
         arms_out[arm] = {"overlay": overlays, "text": text}
         print(f"  {len(text)} chars", file=sys.stderr)
 
     today = date.today().isoformat()
     out = args.out or (
-        ROOT / "runs" / f"{today}-claude-{args.model.replace('/', '-')}-{args.scenario}.json"
+        ROOT / "runs" / f"{today}-{file_tag}-{args.scenario}.json"
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "scenario_id": args.scenario,
         "date": today,
         "producer": "model",
-        "model": f"claude/{args.model}",
-        "engine": "claude-code -p",
+        "model": model_label,
+        "engine": engine,
         "notes": (
             "Arms generated with conversation CORE always on; overlays appended per arm. "
-            "Eval wrapper forbids Summary/cards/tools. Gold answer was NOT in the prompt."
+            "Eval wrapper forbids Summary/cards/tools. Gold answer was NOT in the prompt. "
+            "Personal evals prefer openai/deepseek (not Claude Code work plan)."
         ),
         "conversation_on": True,
         "arms": arms_out,

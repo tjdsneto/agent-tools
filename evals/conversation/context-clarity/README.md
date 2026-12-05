@@ -43,12 +43,22 @@ context-clarity/
 
 ## Generate a model run
 
-Calls `claude -p` once per arm (conversation CORE always on; overlays appended). Gold is not in the prompt.
+Calls one chat completion per arm (conversation CORE always on; overlays appended). Gold is not in the prompt.
+
+**Personal evals** use OpenAI or DeepSeek (API keys from 1Password at runtime). Prefer these over Claude Code — that plan is for work.
 
 ```bash
+# OpenAI (default provider) — gpt-4.1
 python3 evals/conversation/context-clarity/scripts/run_model_arms.py \
-  --scenario 003-phone-demo-prep \
-  --model sonnet
+  --provider openai --scenario 003-phone-demo-prep
+
+# DeepSeek — deepseek-chat
+python3 evals/conversation/context-clarity/scripts/run_model_arms.py \
+  --provider deepseek --scenario 001-grandma-wifi
+
+# Claude Code (work plan — avoid for personal runs)
+python3 evals/conversation/context-clarity/scripts/run_model_arms.py \
+  --provider claude --model sonnet --scenario 003-phone-demo-prep
 ```
 
 ## Score a run
