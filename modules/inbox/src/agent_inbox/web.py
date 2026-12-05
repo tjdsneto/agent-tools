@@ -1166,7 +1166,7 @@ def _review_box(entry: dict, then: str) -> str:
         note = (review.get("note") or "").strip()
         extra = f" — {_esc(note)}" if note else ""
         saved = f'<p class="review-saved">Última revisão: {_esc(label)}{extra}</p>'
-    button = '<button class="btn" type="button" data-open-review>Revisar</button>'
+    button = '<button class="btn" type="button" data-open-review>Review</button>'
     dialog = (
         f'<dialog class="review"><form method="post" action="/e/{_esc(entry["id"])}/review{then}">'
         f"<h2>Revisar esta entrada</h2>"
