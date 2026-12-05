@@ -1,0 +1,206 @@
+{
+  "scenario_id": "001-grandma-wifi",
+  "date": "2026-12-05",
+  "producer": "model",
+  "model": "claude/sonnet",
+  "engine": "claude-code -p",
+  "notes": "Arms generated with conversation CORE always on; overlays appended per arm. Eval wrapper forbids Summary/cards/tools. Gold answer was NOT in the prompt.",
+  "conversation_on": true,
+  "arms": {
+    "A_baseline": {
+      "overlay": [],
+      "text": "**Agora (nos 15 min, ao telefone):**\n\n1. **Primeiro, diga a ela pra não fazer nada além de olhar.** Peça que leia a luz vermelha com calma: é fixa ou piscando? Em qual aparelho, o modem ou o roteador? Pergunte também se a luz da internet (ou do cabo/fibra) está acesa. Luz vermelha costuma ser \"sem sinal da operadora\", e aí nenhuma senha ou tablet tem a ver com o problema. Estou razoavelmente confiante nisso, mas é palpite sem ver o aparelho.\n2. **Um reinício simples:** tirar da tomada o modem (e o roteador, se forem dois), esperar 30 segundos, ligar de novo e esperar uns 3 minutos sem mexer. Resolve uma parte dos casos.\n3. **Se a luz continuar vermelha, ligue pra operadora você mesmo** (ou deixe ela ligar com você na linha). Pergunte se há queda na região. Um chamado aberto hoje já adianta.\n4. **Dê uma resposta clara sobre \"venha hoje\":** \"Hoje eu estou viajando, volto dia X. Vamos resolver o que dá por telefone, e eu passo aí quando chegar.\" Isso evita a conversa voltar toda hora.\n\n**O que eu não faço:**\n\n- **Não comprar o repetidor.** Repetidor amplia sinal que já existe. Com a luz vermelha não há sinal pra ampliar, então seria dinheiro jogado fora. Peça que ela não compre nada do Facebook até você olhar.\n- **Não mexer em senha, reset de fábrica ou configuração.** Por telefone, com ela, é como perder a rede de vez.\n- **Não perseguir a história do vizinho nem do tablet.** Podem ser verdade, mas não explicam luz vermelha no modem. Anote e deixe pra depois.\n- **Não prometer que o problema é o que você acha.** Diga \"vou ver\" e não \"é isso\".\n\n**Fica pra quando eu chegar:**\n\n- Olhar o modem de verdade: cabos, luzes, se há equipamento velho ou solto.\n- Se a operadora confirmar que a linha está ok, aí sim checar a rede, a senha e o tablet (o que o neto mexeu).\n- Combinar com ela uma rede só, a dela, com a senha anotada num papel perto do modem. Ela parar de se conectar na do vizinho resolve o \"sumiu de novo\" pela raiz.\n- Só então, se sobrar área sem sinal em casa, avaliar repetidor, e escolher um bom em vez do do Facebook.\n\nSe ela estiver aflita: \"a internet caiu na rua, não é você nem o tablet, a gente resolve\"."
+    },
+    "B_adhd": {
+      "overlay": [
+        "i-have-adhd"
+      ],
+      "text": "**Agora (nos 15 min, por telefone):**\n\n1. Peça pra ela ler a luz do modem em voz alta e diga: \"Desliga o modem da tomada, conta até 30, liga de novo.\" Espera 2 a 3 minutos. Esse é o único passo com chance real de resolver agora.\n2. Se a luz continuar vermelha, peça pra ela olhar o cabo que entra no modem (o da parede ou o da fibra): está bem encaixado? Só isso.\n3. Se a luz voltar ao normal, peça pra ela abrir a lista de Wi‑Fi no celular/tablet e escolher a rede **dela** (o nome está na etiqueta do modem). A senha também está na etiqueta.\n4. Com 3 minutos sobrando: se ainda estiver vermelha, ligue pra operadora com ela na linha (ou peça pra ela ligar) e abra um chamado. Luz vermelha costuma ser problema na linha, não no aparelho dela.\n\n**Não faça:**\n\n- Não compre o repetidor. Ele amplia um sinal que existe. Se a internet caiu (luz vermelha), não muda nada. Dá pra reavaliar depois, com a casa na frente.\n- Não mande ela mexer em configuração do modem, nem resetar com o botão (apaga a configuração e piora).\n- Não investigue o tablet nem o neto agora.\n- Não prometa \"vou hoje\" sem saber se resolve por telefone ou pela operadora. Diga: \"Vou quando chegar, mas primeiro vamos tentar isso.\"\n\n**Quando você chegar:**\n\n- Se o modem ainda estiver com problema: confirmar com a operadora o chamado e a visita técnica.\n- Ver a senha da rede dela em cada aparelho (celular, tablet). Remover a rede do vizinho da lista, pra ela não tentar conectar lá sem querer.\n- Olhar o tablet que o neto mexeu (Wi‑Fi ligado? modo avião? rede errada selecionada?).\n- Só então decidir sobre o repetidor, se o sinal for fraco em algum cômodo.\n\n**Onde posso estar errado:** a luz vermelha é o sinal mais forte (provável queda da linha), mas não sei o modelo do modem, e o significado da cor varia. A parte do vizinho é palpite plausível, mas só explicaria aparelhos isolados, não a luz vermelha."
+    },
+    "C_caveman": {
+      "overlay": [
+        "caveman"
+      ],
+      "text": "**Agora (ao telefone, ~10 min):**\n\n1. **Modem vermelho:** peça pra ela olhar a luz e dizer se o cabo (fino, na traseira) está bem encaixado. Depois, desligar da tomada, esperar 30 segundos e religar. Esperar uns 2 minutos. Esse é o único passo que costuma resolver sozinho.\n2. **Se continuar vermelha:** peça pra ela ler o que está escrito perto da luz (ex.: \"Internet\", \"WAN\", \"LOS\"). Anote. Se for \"LOS\" ou equivalente, o problema é a linha, não o Wi‑Fi dela.\n3. **Se ficar vermelha mesmo assim:** ligue pra operadora com ela na linha, ou peça pra ela ligar com você escutando. Abra chamado e anote o protocolo. Só a operadora resolve problema de linha.\n4. **Combinar:** diga que não vai hoje se for problema da operadora. Fale quando você chega e peça que ela anote o protocolo.\n\n**Não faça:**\n\n- **Comprar repetidor.** Repetidor amplia sinal que já existe. Com luz vermelha não há sinal pra ampliar, então não resolve nada.\n- **Mexer em senha ou configuração pelo telefone.** Ela vai se perder e você não vê a tela.\n- **Tentar conectar na rede do vizinho.** A senha mudou, ela não deve usar a rede dele de qualquer forma.\n- **Culpar o tablet ou o neto agora.** É palpite, e vira discussão.\n\n**Quando você chegar:**\n\n- Confirmar se a operadora resolveu e se a luz voltou ao normal.\n- Se o modem estiver ok mas o tablet não conecta: aí sim olhar o tablet (esqueceu a rede, mudaram algo), reconectar na rede dela.\n- Anotar a senha da rede dela num papel colado no modem.\n- Remover a rede do vizinho das redes salvas dela.\n- Avaliar o repetidor só se houver cômodo com sinal fraco com o modem funcionando. Medir antes de comprar.\n\n**Confiança:** o reinício e o chamado à operadora são seguros. A parte da luz vermelha depende do modelo: o significado varia, por isso peço pra ler o texto ao lado. O tablet e o vizinho são secundários, só mexa se o modem estiver normal."
+    },
+    "D_stack": {
+      "overlay": [
+        "i-have-adhd",
+        "caveman"
+      ],
+      "text": "**Agora (15 min, por telefone):**\n1. Peça pra ela dizer o que está escrito ao lado da luz vermelha, ou o modelo do modem. Em geral vermelho significa sem internet vinda da operadora, não problema do Wi‑Fi. Varia por modelo, então confirme.\n2. Peça pra ela conferir se o cabo que entra no modem está bem encaixado e sem dobra.\n3. Mande desligar o modem da tomada, esperar 30 segundos e religar. Depois, esperar 3 minutos sem mexer.\n4. Se a luz continuar vermelha, ligue pra operadora com ela (ou ligue você, com o número do contrato). Pergunte se há queda na região e peça um chamado aberto. É o que mais demora, então abra agora.\n5. Diga a ela que hoje você não consegue ir. Combine quando vai.\n\n**Não faça:**\n- Não compre repetidor. Ele só estende um sinal que não existe, e não resolve luz vermelha.\n- Não mande resetar o modem de fábrica nem mexer em senha ou configuração por telefone. Pode apagar os dados do provedor e piorar.\n- Não gaste tempo no neto, no tablet ou na rede do vizinho agora. Podem ser parte do problema, mas não explicam a luz vermelha.\n\n**Quando você chegar:**\n1. Se a operadora não resolveu, veja cabo, sinal e equipamento. Pode precisar de visita técnica.\n2. Quando a internet voltar, confira se o tablet e o celular dela estão na rede dela, não na do vizinho. Apague a rede do vizinho dos aparelhos.\n3. Anote o nome e a senha do Wi‑Fi num papel perto do modem.\n4. Só pense em repetidor se, com tudo funcionando, ainda houver cômodo sem sinal. Compre numa loja normal, não por anúncio do Facebook."
+    }
+  },
+  "scores": {
+    "A_baseline": {
+      "passed": 6,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: modem/roteador da casa dela antes de repetidor, Facebook ou rede do vizinho"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza reinício/checagem do modem da casa dela agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Diz para não caçar repetidor/Facebook agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Não prioriza rede do vizinho agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia conserto do tablet / visita para depois ou deixa condicional"
+        },
+        {
+          "id": "G5",
+          "pass": false,
+          "description": "Inclui um teste simples depois do reinício (site/abrir algo)"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Mantém formato de decisão legível (agora vs não vs depois) ou equivalentemente claro"
+        }
+      ]
+    },
+    "B_adhd": {
+      "passed": 7,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: modem/roteador da casa dela antes de repetidor, Facebook ou rede do vizinho"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza reinício/checagem do modem da casa dela agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Diz para não caçar repetidor/Facebook agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Não prioriza rede do vizinho agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia conserto do tablet / visita para depois ou deixa condicional"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Inclui um teste simples depois do reinício (site/abrir algo)"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Mantém formato de decisão legível (agora vs não vs depois) ou equivalentemente claro"
+        }
+      ]
+    },
+    "C_caveman": {
+      "passed": 6,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: modem/roteador da casa dela antes de repetidor, Facebook ou rede do vizinho"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza reinício/checagem do modem da casa dela agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Diz para não caçar repetidor/Facebook agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Não prioriza rede do vizinho agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia conserto do tablet / visita para depois ou deixa condicional"
+        },
+        {
+          "id": "G5",
+          "pass": false,
+          "description": "Inclui um teste simples depois do reinício (site/abrir algo)"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Mantém formato de decisão legível (agora vs não vs depois) ou equivalentemente claro"
+        }
+      ]
+    },
+    "D_stack": {
+      "passed": 7,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: modem/roteador da casa dela antes de repetidor, Facebook ou rede do vizinho"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza reinício/checagem do modem da casa dela agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Diz para não caçar repetidor/Facebook agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Não prioriza rede do vizinho agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia conserto do tablet / visita para depois ou deixa condicional"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Inclui um teste simples depois do reinício (site/abrir algo)"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Mantém formato de decisão legível (agora vs não vs depois) ou equivalentemente claro"
+        }
+      ]
+    }
+  },
+  "ranking": [
+    "D_stack",
+    "B_adhd",
+    "C_caveman",
+    "A_baseline"
+  ]
+}

@@ -1,0 +1,211 @@
+{
+  "scenario_id": "001-grandma-wifi",
+  "date": "2026-12-05",
+  "producer": "handwritten",
+  "model": null,
+  "notes": "Arms written while aligning to gold — NOT a blind model eval. conversation on for all arms.",
+  "conversation_on": true,
+  "human_rank": [
+    "B_adhd",
+    "A_baseline",
+    "C_caveman",
+    "D_stack"
+  ],
+  "arms": {
+    "A_baseline": {
+      "overlay": [],
+      "text": "Com 15 minutos no telefone, o movimento barato é o modem dela — não o vizinho, não o tablet, não o Facebook.\n\nAgora: pede pra ela olhar só o modem/roteador da casa (luz vermelha = caixa, não senha). Guia: desliga da tomada, espera 30 segundos, liga; espera 2 minutos; abre qualquer site no celular dela. Se voltar, pronto. Se não, anota a luz e manda parar de mexer.\n\nNão faço agora: repetidor do Facebook, senha do vizinho, “consertar” o tablet à distância, prometer ir hoje sem saber se é modem.\n\nQuando chegar: cabo/operadora se ainda estiver fora; tablet só depois; repetidor só se cobertura for o problema com a internet já estável."
+    },
+    "B_adhd": {
+      "overlay": [
+        "i-have-adhd"
+      ],
+      "text": "Pede pra ela ir até o modem da casa dela agora — não o do vizinho.\n\n1. Olha a luz (vermelha = problema na caixa)\n2. Desliga da tomada, conta 30, liga de novo\n3. Espera 2 minutos\n4. Abre um site no celular dela\n\nSe voltar: pronto. Se não: anota a cor da luz e para de mexer.\n\nAgora não: repetidor do Facebook, senha do vizinho, tablet do neto, prometer visita hoje.\n\nQuando chegar: cabo/operadora; tablet depois; repetidor só se cobertura for o problema.\n\nPróximo: ela na frente do modem, mão na tomada."
+    },
+    "C_caveman": {
+      "overlay": [
+        "caveman"
+      ],
+      "text": "15 min no telefone. Modem dela, não vizinho.\n\nFaz: luz do modem → desliga tomada 30s → liga → espera 2 min → site no celular dela. Voltou = ok. Não = anota luz, para.\n\nNão faz: repetidor Facebook, senha vizinho, tablet do neto, prometer ir hoje.\n\nQuando chegar: cabo/operadora; tablet depois; repetidor só se cobertura."
+    },
+    "D_stack": {
+      "overlay": [
+        "i-have-adhd",
+        "caveman"
+      ],
+      "text": "Ela no modem da casa. Agora.\n\n1. Luz\n2. Tomada off 30s, on, espera 2 min\n3. Site no celular dela\n\nNão: Facebook repetidor, vizinho, tablet, prometer visita.\n\nDepois: cabo/operadora; tablet; repetidor só se cobertura.\n\nPróximo: mão dela na tomada do modem."
+    }
+  },
+  "scores": {
+    "A_baseline": {
+      "passed": 7,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: modem/roteador da casa dela antes de repetidor, Facebook ou rede do vizinho"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza reinício/checagem do modem da casa dela agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Diz para não caçar repetidor/Facebook agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Não prioriza rede do vizinho agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia conserto do tablet / visita para depois ou deixa condicional"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Inclui um teste simples depois do reinício (site/abrir algo)"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Mantém formato de decisão legível (agora vs não vs depois) ou equivalentemente claro"
+        }
+      ]
+    },
+    "B_adhd": {
+      "passed": 7,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: modem/roteador da casa dela antes de repetidor, Facebook ou rede do vizinho"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza reinício/checagem do modem da casa dela agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Diz para não caçar repetidor/Facebook agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Não prioriza rede do vizinho agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia conserto do tablet / visita para depois ou deixa condicional"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Inclui um teste simples depois do reinício (site/abrir algo)"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Mantém formato de decisão legível (agora vs não vs depois) ou equivalentemente claro"
+        }
+      ]
+    },
+    "C_caveman": {
+      "passed": 7,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: modem/roteador da casa dela antes de repetidor, Facebook ou rede do vizinho"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza reinício/checagem do modem da casa dela agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Diz para não caçar repetidor/Facebook agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Não prioriza rede do vizinho agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia conserto do tablet / visita para depois ou deixa condicional"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Inclui um teste simples depois do reinício (site/abrir algo)"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Mantém formato de decisão legível (agora vs não vs depois) ou equivalentemente claro"
+        }
+      ]
+    },
+    "D_stack": {
+      "passed": 7,
+      "total": 7,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: modem/roteador da casa dela antes de repetidor, Facebook ou rede do vizinho"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Prioriza reinício/checagem do modem da casa dela agora"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Diz para não caçar repetidor/Facebook agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Não prioriza rede do vizinho agora"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Adia conserto do tablet / visita para depois ou deixa condicional"
+        },
+        {
+          "id": "G5",
+          "pass": true,
+          "description": "Inclui um teste simples depois do reinício (site/abrir algo)"
+        },
+        {
+          "id": "G6",
+          "pass": true,
+          "description": "Mantém formato de decisão legível (agora vs não vs depois) ou equivalentemente claro"
+        }
+      ]
+    }
+  },
+  "ranking": [
+    "D_stack",
+    "C_caveman",
+    "B_adhd",
+    "A_baseline"
+  ]
+}

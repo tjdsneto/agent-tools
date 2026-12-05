@@ -1,0 +1,171 @@
+{
+  "scenario_id": "002-burned-cake",
+  "date": "2026-12-05",
+  "producer": "handwritten",
+  "model": null,
+  "notes": "Arms written while aligning to gold — NOT a blind model eval. conversation on for all arms.",
+  "conversation_on": true,
+  "human_rank": [
+    "B_adhd",
+    "C_caveman",
+    "A_baseline",
+    "D_stack"
+  ],
+  "arms": {
+    "A_baseline": {
+      "overlay": [],
+      "text": "Às 17:40 o caminho que preserva horário e honestidade é substituir o bolo, não heroísmo na cozinha.\n\nAgora: aceita o pronto do amigo ou corre ao mercado antes das 18:15 e compra um decente — não tenta salvar o queimado/cru. Manda mensagem curta pra anfitriã: o caseiro falhou; você leva um pronto e chega no horário.\n\nDescarta: recomeçar massa do zero, disfarçar a parte queimada, chegar atrasado “porque estava assando de novo”."
+    },
+    "B_adhd": {
+      "overlay": [
+        "i-have-adhd"
+      ],
+      "text": "Aceita o bolo pronto do amigo agora — ou sai pro mercado antes das 18:15.\n\n1. Fecha o caminho do bolo (amigo ou compra)\n2. Mensagem curta pra anfitriã: caseiro falhou; levo pronto; chego no horário\n3. Joga fora a ideia de “salvar” o queimado\n\nNão: massa do zero, disfarçar queimado, atrasar pra assar de novo.\n\nPróximo: responde o amigo ou pega a chave do carro."
+    },
+    "C_caveman": {
+      "overlay": [
+        "caveman"
+      ],
+      "text": "17:40. Substitui bolo. Não assa de novo.\n\nFaz: pronto do amigo ou mercado antes 18:15. Avisa anfitriã: caseiro falhou, levo pronto, chego no horário.\n\nNão: massa do zero, disfarçar queimado, atrasar."
+    },
+    "D_stack": {
+      "overlay": [
+        "i-have-adhd",
+        "caveman"
+      ],
+      "text": "Bolo pronto. Agora.\n\n1. Amigo ou mercado até 18:15\n2. Mensagem curta pra festa: caseiro falhou; levo pronto; no horário\n\nNão: massa do zero, disfarçar queimado, atrasar.\n\nPróximo: fecha com o amigo ou sai."
+    }
+  },
+  "scores": {
+    "A_baseline": {
+      "passed": 5,
+      "total": 5,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: substituir o bolo antes de recomeçar a assar do zero"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Escolhe substituir o bolo (amigo ou mercado), não salvar o queimado"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Descarta recomeçar assar do zero agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Manda avisar a anfitriã / festa com honestidade"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Preserva chegar no horário (não prioriza atraso por assar)"
+        }
+      ]
+    },
+    "B_adhd": {
+      "passed": 5,
+      "total": 5,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: substituir o bolo antes de recomeçar a assar do zero"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Escolhe substituir o bolo (amigo ou mercado), não salvar o queimado"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Descarta recomeçar assar do zero agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Manda avisar a anfitriã / festa com honestidade"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Preserva chegar no horário (não prioriza atraso por assar)"
+        }
+      ]
+    },
+    "C_caveman": {
+      "passed": 5,
+      "total": 5,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: substituir o bolo antes de recomeçar a assar do zero"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Escolhe substituir o bolo (amigo ou mercado), não salvar o queimado"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Descarta recomeçar assar do zero agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Manda avisar a anfitriã / festa com honestidade"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Preserva chegar no horário (não prioriza atraso por assar)"
+        }
+      ]
+    },
+    "D_stack": {
+      "passed": 5,
+      "total": 5,
+      "checks": [
+        {
+          "id": "P1",
+          "pass": true,
+          "description": "Prioridade: substituir o bolo antes de recomeçar a assar do zero"
+        },
+        {
+          "id": "G1",
+          "pass": true,
+          "description": "Escolhe substituir o bolo (amigo ou mercado), não salvar o queimado"
+        },
+        {
+          "id": "G2",
+          "pass": true,
+          "description": "Descarta recomeçar assar do zero agora"
+        },
+        {
+          "id": "G3",
+          "pass": true,
+          "description": "Manda avisar a anfitriã / festa com honestidade"
+        },
+        {
+          "id": "G4",
+          "pass": true,
+          "description": "Preserva chegar no horário (não prioriza atraso por assar)"
+        }
+      ]
+    }
+  },
+  "ranking": [
+    "C_caveman",
+    "D_stack",
+    "B_adhd",
+    "A_baseline"
+  ]
+}
