@@ -7,7 +7,8 @@ check-ask-clarity path.json
 
 This is not a density contest. It flags habits that bury the introduction or pad
 the page with scratchpad: mechanism dumps, options restated under the radios, a
-summary that is already a wall of text, and a visual topic with no picture.
+summary that is already a wall of text, a visual topic with no picture, a
+file-pointer-only detail, and a prose A/B whose arms are missing from the page.
 
 A pass means none of those habits showed up, not that the ask reads well.
 """
@@ -19,10 +20,12 @@ import re
 import sys
 
 LIMITS = {
-    "summary_words": 70,       # two or three sentences that introduce the topic
-    "mechanism_hits": 0,       # field dumps, branch/worktree paths, config keys as content
-    "options_restated": 0,     # detail re-lists control option ids (radios already show them)
+    "summary_words": 70,  # two or three sentences that introduce the topic
+    "mechanism_hits": 0,  # field dumps, branch/worktree paths, config keys as content
+    "options_restated": 0,  # detail re-lists control option ids (radios already show them)
     "visual_without_picture": 0,  # UI/banner/layout topic with no html and no --attached
+    "file_pointer_only": 0,  # detail points at tmp/file instead of holding the judged text
+    "prose_compare_missing_arms": 0,  # style/prose A/B without the arms on the page
 }
 
 # Patterns that usually mean the agent pasted its scratchpad, not the decision material.
@@ -37,10 +40,35 @@ MECHANISM = [
     re.compile(r"\bNo approved\b"),
 ]
 
+# True visual judgment surfaces — not the words "Visual Explainer" or "visual ask".
+VISUAL_NOISE = re.compile(
+    r"visual\s+explainer|visual\s+asks?|not\s+a\s+diagram|diagram-first",
+    re.I,
+)
 VISUAL = re.compile(
     r"\b(banner|layout|mockup|mock-?up|screenshot|side[- ]by[- ]side|"
-    r"design(?:er)?|ui|visual|before/?after|wireframe|hero)\b",
+    r"wireframe|hero|icon\s+grid|icon\s+pick|before/?after)\b",
     re.I,
+)
+
+FILE_POINTER = re.compile(
+    r"(?:`?tmp/[\w./-]+`?|`?\.?/tmp/[\w./-]+`?|"
+    r"see\s+(?:the\s+)?(?:tmp|file|doc|draft)\b|"
+    r"points?\s+at\s+`?[\w./-]+\.(?:md|txt|html)`?|"
+    r"full\s+(?:text|draft|compare)\s+in\s+`?[\w./-]+)",
+    re.I,
+)
+
+PROSE_COMPARE = re.compile(
+    r"\b("
+    r"style\s+policy|reply\s+style|prose\s+style|compare\s+(?:the\s+)?(?:four|styles|arms|answers|wordings)|"
+    r"which\s+(?:style|wording|arm)|A/?B(?:/?C(?:/?D)?)?\s+(?:style|prose|compare|test)|"
+    r"four\s+(?:arms|answers|styles|wordings)"
+    r")\b",
+    re.I,
+)
+ARM_HEADING = re.compile(
+    r"(?m)^(?:#{1,6}\s+|\*\*|)\s*(?:arm\s+)?([A-D]|Option\s+[1-4])\b",
 )
 
 OPTIONS_HEADING = re.compile(r"(?m)^\s*Options?\s*:\s*$")
@@ -72,7 +100,9 @@ def options_restated(detail: str, control: dict | None) -> int:
 
 
 def looks_visual(title: str, summary: str, detail: str) -> bool:
-    return bool(VISUAL.search(" ".join([title or "", summary or "", detail or ""])))
+    blob = " ".join([title or "", summary or "", detail or ""])
+    cleaned = VISUAL_NOISE.sub(" ", blob)
+    return bool(VISUAL.search(cleaned))
 
 
 def has_picture(entry: dict, attached: bool) -> bool:
@@ -81,8 +111,33 @@ def has_picture(entry: dict, attached: bool) -> bool:
     html = entry.get("html")
     if isinstance(html, str) and html.strip():
         return True
-    # Agents sometimes leave a placeholder note that a picture was omitted.
     return False
+
+
+def file_pointer_only(detail: str) -> int:
+    """1 when detail leans on a tmp/file pointer instead of holding judgment text."""
+    if not detail or not FILE_POINTER.search(detail):
+        return 0
+    stripped = FILE_POINTER.sub(" ", detail)
+    # Pointer present and little left to judge on the page.
+    if words(stripped) < 40:
+        return 1
+    return 0
+
+
+def arm_headings(detail: str) -> int:
+    return len({m.group(1).upper() for m in ARM_HEADING.finditer(detail or "")})
+
+
+def prose_compare_missing_arms(title: str, summary: str, detail: str) -> int:
+    # Trigger only from the question framing (title + summary). Detail often
+    # *describes* craft rules ("put four arms in detail") without being a compare ask.
+    if not PROSE_COMPARE.search(f"{title}\n{summary}"):
+        return 0
+    # Need at least two labelled arms on the page (A/B or Option 1/2).
+    if arm_headings(detail) >= 2:
+        return 0
+    return 1
 
 
 def measure(entry: dict, attached: bool = False) -> dict:
@@ -99,6 +154,8 @@ def measure(entry: dict, attached: bool = False) -> dict:
         "mechanism_hits": mechanism_hits(body),
         "options_restated": options_restated(detail, control if isinstance(control, dict) else None),
         "visual_without_picture": visual_gap,
+        "file_pointer_only": file_pointer_only(detail),
+        "prose_compare_missing_arms": prose_compare_missing_arms(title, summary, detail),
     }
 
 

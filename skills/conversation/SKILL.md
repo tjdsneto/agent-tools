@@ -152,15 +152,24 @@ Do what he chose:
 
 ## Asking through the inbox
 
-Every decision you ask Tiago, except the drift ask, is an inbox question (the `agent-inbox` skill has the commands), plus a card in chat. The inbox files it under your session's intent and topic by itself.
+Not every attended decision goes to the inbox. Pick the channel, then craft the ask (or the chat-only card).
 
-The inbox entry is the card's long form, written for someone who has never seen the repo and is reading on a phone hours later. Introduce the topic clearly and include the necessary material — not a scratchpad dump. The same bar applies to reports (`agt inbox post`). The `agent-inbox` skill owns the full rule under "Self-contained entries" (and `scripts/check-ask-clarity`).
+| Situation | Channel |
+|---|---|
+| **Unattended** (nobody reading chat; script / autopilot) | Inbox only (`--script`). Required. |
+| **Attended, short text** (yes/no, keep/drop, pick a token when the material is already in this reply) | **Chat only.** Decision card in the ending. Do **not** open an inbox entry “for the ledger.” |
+| **Attended, durable page** (he may answer from the phone, the material is long, or the judgment needs a picture) | Inbox ask with the material on the page. Chat still gets a short card + link. Use `--attach` / `--html-file` only when seeing something *is* the judgment (layouts, icons, mockups). Comparing prose styles or reply arms is durable-page text: put the full arms in `detail` (or a simple HTML table), not a diagram-first Visual Explainer. |
+| Drift ask (fork / park / keep) | Chat only (unchanged). |
+
+Hard don’t: a text-only inbox twin that merely repeats a chat card while he is active in the session; a visual choice without the pictures on the entry; judgment material only in a `tmp/` file or “see above in chat.”
+
+When the channel is inbox, use the `agent-inbox` skill. The inbox files the ask under your session's intent and topic by itself. The entry is the card's long form for someone who has never seen the repo and is reading on a phone hours later. Introduce the topic clearly and include the necessary material — not a scratchpad dump. The same bar applies to reports (`agt inbox post`). The `agent-inbox` skill owns the full rule under "Self-contained entries" and "Craft" (and `scripts/check-ask-clarity`).
 
 - `title`: the question itself, one line.
 - `summary`: two or three plain sentences that introduce what happened and why it matters. Spell out what an id refers to ("PR #92, which fixes the wrong exit code in …"), never just the number.
 - `detail`: the material he is judging (prompt, diff, wording, list, or the short facts), plus consequences the option labels do not already say, and your recommendation with one sentence of why. Do **not** re-list the `control` options here — the page already shows them as radios.
 - `control`: a `choice` whose option ids are the card's tokens, with your recommendation marked `recommended`.
-- Picture when the decision is visual (`--attach` or `--html-file`); see agent-inbox "Pictures".
+- Picture when the decision is visual (`--attach` or `--html-file`); see agent-inbox "Pictures". Skip the picture for prose compares — put the arms in `detail`.
 
 He answers from the entry alone, on a phone, with no repo and no other file. Naming a path, issue, or backup is fine when it orients him; leaving the judged text only there is not. Spell an id out so he knows what it is, and still include the part he has to judge. The summary stays short and does not replace the material. The chat card stays one paragraph and points at the entry; the material lives in the entry, not in the chat. The chat card still names the option tokens (chat has no radios); the inbox entry does not re-list them in `detail`.
 
@@ -168,11 +177,12 @@ If he follows up that he cannot answer from the page, or that he wants it simple
 
 Then:
 
-- **Two or fewer decisions:** both go in the reply's `**Next for you:**` group as cards, each with its inbox link.
-- **More than two:** merge related ones first. Show the two most consequential as cards; ask the others in the inbox only, and end the group with `+N more waiting under this topic: <inbox host>/topics#<topic id>`. The inbox host is the one in the `url` the ask printed. After he answers, bring up the next waiting one in your next reply.
-- **He answers in chat:** record it (`agt inbox answer ib-… --value <token> --via chat`), so the inbox shows it answered. If that fails with `already answered via …`, his inbox answer came first and wins: use it and say so.
+- **Two or fewer decisions:** both go in the reply's `**Next for you:**` group as cards. Inbox-channel cards include the entry link; chat-only cards do not.
+- **More than two:** merge related ones first. Show the two most consequential as cards; ask the others that need inbox in the inbox only, and end the group with `+N more waiting under this topic: <inbox host>/topics#<topic id>`. The inbox host is the one in the `url` the ask printed. After he answers, bring up the next waiting one in your next reply.
+- **He answers in chat (inbox channel):** record it (`agt inbox answer ib-… --value <token> --via chat`), so the inbox shows it answered. If that fails with `already answered via …`, his inbox answer came first and wins: use it and say so.
+- **He answers in chat (chat-only channel):** that is the decision; there is no inbox entry to update.
 - **Decisions you can make yourself:** don't ask. Decide, say so in one line, and post it (`agt inbox post`) as "Decided: … Veto here if you disagree."
-- **Inbox unavailable** (the ask fails): put the full card in chat, and in place of the `+N more waiting` link list the extra decisions' questions, one line each.
+- **Inbox unavailable** (the ask fails) when the channel needed it: put the full card in chat, and in place of the `+N more waiting` link list the extra decisions' questions, one line each.
 
 ## When you orchestrate other agents
 

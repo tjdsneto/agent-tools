@@ -1,0 +1,14 @@
+{
+  "title": "Which reply style should stay the default for ana 0062?",
+  "summary": "Four arms were drafted for the Caveman / ADHD / Visual Explainer style policy. Need a verdict on which stack to keep before the skill edits land.",
+  "detail": "Full compare is in `tmp/0062-style-ab-test.md`. Also opened a Visual Explainer diagram of the four styles so you can glance at structure. Pick a radio when you have looked at the file.",
+  "control": {
+    "type": "choice",
+    "options": [
+      {"id": "conversation-only", "label": "Keep conversation always; others opt-in", "recommended": true},
+      {"id": "stack-default", "label": "Stack Caveman + ADHD by default"},
+      {"id": "opt-in-either", "label": "Opt-in either add-on; no stack default"},
+      {"id": "drop-both", "label": "Drop Caveman and ADHD skills"}
+    ]
+  }
+}

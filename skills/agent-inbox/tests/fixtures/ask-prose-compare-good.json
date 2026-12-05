@@ -1,0 +1,14 @@
+{
+  "title": "Which reply style should stay the default for ana 0062?",
+  "summary": "Four short arms below are the same policy choice that once lived only in a tmp file. No arm was clearly better in the live try, so the recommendation is opt-in add-ons with conversation always on.",
+  "detail": "## A — conversation only\nKeep the conversation skill always. Do not load Caveman or i-have-adhd unless Tiago asks. Lowest surprise; no stacked voice.\n\n## B — stack by default\nLoad conversation + Caveman + i-have-adhd every session. Densest compression; highest risk of fighting the conversation card rules.\n\n## C — opt-in either add-on\nConversation always. Caveman or i-have-adhd only when he opts in for that session. No stack-as-default.\n\n## D — drop both add-ons\nRemove Caveman and i-have-adhd from the harness list; conversation alone.\n\nRecommended: C — matches the live read that no arm clearly won, and keeps the add-ons available without forcing them.",
+  "control": {
+    "type": "choice",
+    "options": [
+      {"id": "conversation-only", "label": "A — conversation only"},
+      {"id": "stack-default", "label": "B — stack by default"},
+      {"id": "opt-in-either", "label": "C — opt-in either add-on", "recommended": true},
+      {"id": "drop-both", "label": "D — drop both add-ons"}
+    ]
+  }
+}

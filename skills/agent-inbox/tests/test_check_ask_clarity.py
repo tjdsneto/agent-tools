@@ -93,3 +93,36 @@ def test_file_arg_works():
         text=True,
     )
     assert r.returncode == 0, r.stdout
+
+
+def test_prose_compare_bad_fails_pointer_and_arms():
+    r = run(fixture("ask-prose-compare-bad.json"))
+    assert r.returncode == 1, r.stdout
+    flags = over(r)
+    assert "file_pointer_only" in flags
+    assert "prose_compare_missing_arms" in flags
+    # Mentions Visual Explainer but is not a UI judgment — must not demand a picture.
+    assert "visual_without_picture" not in flags
+
+
+def test_prose_compare_good_passes():
+    r = run(fixture("ask-prose-compare-good.json"))
+    assert r.returncode == 0, r.stdout
+
+
+def test_policy_ask_mentioning_visual_explainer_needs_no_picture():
+    data = {
+        "title": "Widen ana 0023 for inbox craft, or file a sibling?",
+        "summary": "Channel lives in 0023; craft is organization on the page. A live miss bolted on Visual Explainer for a prose compare.",
+        "detail": "Recommend sibling so craft gets its own done criteria.",
+        "control": {
+            "type": "choice",
+            "options": [
+                {"id": "sibling", "label": "Sibling", "recommended": True},
+                {"id": "widen", "label": "Widen"},
+            ],
+        },
+    }
+    r = run(data)
+    assert r.returncode == 0, r.stdout
+    assert "visual_without_picture" not in over(r)

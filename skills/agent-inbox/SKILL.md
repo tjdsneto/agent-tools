@@ -1,6 +1,6 @@
 ---
 name: agent-inbox
-description: Use whenever you need a decision, approval or answer from Tiago, or want to leave him a report. Every question and report must stand alone on its page — introduce the topic clearly, include the necessary material (not a scratchpad dump), and show a picture when the decision is visual. Ask through `agt inbox` and ask the same question in the chat; whichever way he answers, record it so both sides agree. The inbox delivers its answers back to this session, even after it exits.
+description: Use when the conversation channel rules say inbox (durable page, visual judgment, or unattended), or when leaving Tiago a report. Every question and report must stand alone on its page — introduce the topic clearly, include the necessary material (not a scratchpad dump or tmp pointer), organize multi-option text on the page, and show a picture only when the decision is visual. When the session is attended and the channel is inbox, also put a short card in chat; record whichever way he answers. The inbox delivers its answers back to this session, even after it exits.
 ---
 
 # agent-inbox
@@ -9,7 +9,11 @@ The inbox is where agents leave Tiago questions and reports. He answers on its w
 
 ## When to use it
 
-- Every question that needs Tiago's decision goes through the inbox, whether or not he is watching this chat. He may answer from his phone instead. The one exception is the `conversation` skill's drift ask (fork / park / keep here), which stays a plain chat line.
+Ask in the inbox when the `conversation` skill's channel table says inbox — not for every attended decision:
+
+- **Unattended** (script / autopilot): always inbox via `--script`.
+- **Attended, durable page:** he may answer from the phone, the material is long, or the judgment needs a picture. File the ask with the material on the page; chat gets a short card + link.
+- **Attended, short text** with the material already in the reply: **chat only** — do not open an inbox twin. Drift asks stay chat-only too.
 - Use a post for a result he should read later: a run summary, what you found, what is blocked.
 - Do not ask about something you can decide yourself or look up.
 
@@ -17,7 +21,7 @@ The inbox is where agents leave Tiago questions and reports. He answers on its w
 
 Every ask and every post stands alone on its page. He opens it on a phone hours later, with no chat scrollback and no repo open. Introduce him into the topic, then give the necessary material — not everything you know.
 
-**Necessary, not maximal.** Self-contained means the thing he must decide or read is in the entry (`summary` and `detail`), not only pointed at. It does **not** mean paste the agent's scratchpad. Leave out frontmatter dumps, branch and worktree paths, config key names, and other mechanism unless that *is* the decision. A link, a path, an id, or "see the changelog / the backup / the issue" without the judged text is still not enough.
+**Necessary, not maximal.** Self-contained means the thing he must decide or read is in the entry (`summary` and `detail`), not only pointed at. It does **not** mean paste the agent's scratchpad. Leave out frontmatter dumps, branch and worktree paths, config key names, and other mechanism unless that *is* the decision. A link, a path, an id, or "see the changelog / the backup / the issue / the tmp file" without the judged text is still not enough.
 
 **Shape.** `title` is the question (one line). `summary` is two or three plain sentences that introduce what happened and why it matters — enough to orient him before the detail. `detail` holds only what the decision turns on (the prompt, the diff, the wording, the list, or the short facts) plus consequences the option labels do not already say, and your recommendation with one sentence of why. Spell ids out next to their names ("issue 0010, the Now page banner"). Option labels stand on their own.
 
@@ -25,9 +29,22 @@ Every ask and every post stands alone on its page. He opens it on a phone hours 
 
 For a report, the necessary material is what he needs to understand the result without opening anything else (what ran, what failed and the actual output, what is blocked and why) — still without a field dump.
 
-**Specimen (bad → good).** A real ask once put this in `detail`: "Frontmatter today: state review, reviewVerdict pass, branch tn/feat/…, worktree ../…. shipMode: ship" and then re-listed the three radio options, with no picture of the banner being approved. The clear version: a three-sentence summary of the pass and why ship is waiting; a short detail on what approve vs re-review does; a screenshot or html of the banner via `--attach` or `--html-file`; options only in `control`.
+**Specimen (bad → good, mechanism dump).** A real ask once put this in `detail`: "Frontmatter today: state review, reviewVerdict pass, branch tn/feat/…, worktree ../…. shipMode: ship" and then re-listed the three radio options, with no picture of the banner being approved. The clear version: a three-sentence summary of the pass and why ship is waiting; a short detail on what approve vs re-review does; a screenshot or html of the banner via `--attach` or `--html-file`; options only in `control`.
 
-## Ask in both places
+## Craft (organization on the page)
+
+Channel picks *whether* to use the inbox; craft is *how the page is written* once you do.
+
+1. **Material on the page.** Put the judged text in `summary` / `detail` (and `html` when visual). Do not file an ask whose real payload is "see `tmp/….md`" or a chat scrollback pointer.
+2. **Match the artifact to the judgment.** Comparing prose, reply styles, or long text arms → full arms in `detail` under clear headings (or a simple HTML table). Do **not** open Visual Explainer or a diagram as the primary surface for comparing text. Comparing layouts, icons, mockups, or UI → `--attach` or `--html-file` is required (see Pictures).
+3. **Ask only when readable.** Do not expect a radio answer until the compared material is on the entry (include it in the first ask, or `update` / `reply` before treating it as answerable).
+4. **Organization over chrome.** Structure so he can scan and pick. Mid-flight HTML swaps without a stable “here is what you are judging” block make it worse.
+
+**Specimen (bad → good, prose compare).** Bad: title asks which reply style to keep; `detail` points at `tmp/0062-style-ab-test.md` and bolts on a Visual Explainer diagram; radios fire before the four arms are on the page. Good: `detail` has four short headed arms (A–D) with the full wording to judge, recommendation in one sentence, options only in `control`, no diagram. Fixtures: `tests/fixtures/ask-prose-compare-bad.json` and `ask-prose-compare-good.json`.
+
+## Ask in chat when the channel is inbox
+
+When conversation's table says inbox and the session is attended:
 
 1. Ask through the inbox (below) and keep the `entry` id and the `url` it prints.
 2. Ask the same question in the chat as a decision card, the short form the `conversation` skill defines: its topic, the question, why it matters, the option ids with one-letter aliases, your recommendation, what you do next, and the link to its page, so he can answer either way. At most two cards per reply; any more are asked in the inbox only (see `conversation`). Do not use a blocking question tool (such as AskUserQuestion) for it: an inbox answer cannot close that dialog.
@@ -36,6 +53,8 @@ For a report, the necessary material is what he needs to understand the result w
    - F1. *Registry refactor › Deploy order.* Merge the registry refactor before the inbox restart? CI is green; restarting first keeps the old board until the next deploy. Answer `merge` (m) or `restart` (r). Recommended: `merge`, because one restart picks up both. Next: merge, then restart the inbox. https://…:8444/e/ib-xxxx
    ```
 3. End your turn.
+
+Skip this section for chat-only attended decisions (no inbox entry) and for unattended `--script` asks (no chat).
 
 Then exactly one of these happens:
 
@@ -100,13 +119,13 @@ Optional fields:
 - `expires_at`: an ISO time with an offset, after which the question closes.
 - `topic`: a topic id (`tp-xxxx`, from `agt registry topics`). You rarely need it: with `--engine` and `--session-id` the inbox records your session's intent and topic by itself, and shows them on the entry. Any asker can pass it to file the question under that discussion, and it wins over your session's own topic. An unknown id is exit 1.
 
-Apply "Self-contained entries" above. The summary and detail are the card's long form for the phone: introduce the topic, include the material and the recommendation — not a second copy of the radio options. The `conversation` skill owns the short chat card; this skill owns the entry's clarity bar.
+Apply "Self-contained entries" and "Craft" above. The summary and detail are the card's long form for the phone: introduce the topic, include the material and the recommendation — not a second copy of the radio options. The `conversation` skill owns the channel table and the short chat card; this skill owns the entry's clarity bar.
 
-Before you send, draft the JSON and run this skill's `scripts/check-ask-clarity` on it (add `--attached` when you will pass `--attach`). It flags a long summary, mechanism dumps, options restated under the radios, and a visual topic with no picture — not a density contest; a pass means none of those habits showed up, not that the ask reads well.
+Before you send, draft the JSON and run this skill's `scripts/check-ask-clarity` on it (add `--attached` when you will pass `--attach`). It flags a long summary, mechanism dumps, options restated under the radios, a visual topic with no picture, a file-pointer-only detail, and a prose A/B whose arms are missing from the page — not a density contest; a pass means none of those habits showed up, not that the ask reads well.
 
 ## Pictures
 
-**Required** when the decision is about something he sees: a banner, layout, mockup, side-by-side, design, or UI change. Soft "when easier" is what agents skip — without the picture he is approving a description. Use `--attach` for a screenshot of the real page, or `--html-file` / `html` for a mock or interactive page in the sandboxed frame (scripts run; it cannot reach the inbox, submit the form, or record the answer). The answer is still the control below it. Skip the picture for a fact or a one-line choice that is not visual.
+**Required** when the decision is about something he sees: a banner, layout, mockup, side-by-side UI, icon grid, or screenshot of a real page. Soft "when easier" is what agents skip — without the picture he is approving a description. Use `--attach` for a screenshot of the real page, or `--html-file` / `html` for a mock or interactive page in the sandboxed frame (scripts run; it cannot reach the inbox, submit the form, or record the answer). The answer is still the control below it. Skip the picture for a fact, a one-line choice, or a **prose / style compare** — those need the text arms in `detail`, not a diagram (see Craft). The retired `visual-ask` path is not used; inbox + `html` is the visual surface.
 
 A new version is a reply that carries the page: `agt inbox reply ib-xxxx --text "Moved the legend to the left." --html-file v2.html`. The frame always shows the newest version. If he has started typing an answer, the open page swaps the picture and the conversation in place and keeps what he typed. `agt inbox update` with `html` replaces the page the same way, without a message in the thread.
 
@@ -143,7 +162,7 @@ agt inbox wait ib-xxxx --after <seq>    # only if you are waiting in the foregro
 An unattended agent runs with no chat and must never be woken by the inbox: for example, an agent the ana autopilot starts with `claude -p`. A wake resumes the session with its saved launch flags, or with `--dangerously-skip-permissions` when none were saved, which can drop the tool limits its launcher gave it. So it asks differently:
 
 - Ask with `--script <name>` (ana uses `--script autopilot`) and pass neither `--engine` nor `--session-id`. The inbox wakes any ask that carries a session id, even with `--script`.
-- Skip "Ask in both places": there is no chat to ask in, so ask only in the inbox.
+- Skip "Ask in chat when the channel is inbox": there is no chat to ask in, so ask only in the inbox.
 - **The task cannot go on without the answer:** add `--wait`. Exit 0 with `"event": "answer"` is the answer. Exit 0 with `"event": "followup"` is a follow-up: if it asks for the missing material or a simpler version, `agt inbox update` (see "Update a question"), otherwise `agt inbox reply`, then `agt inbox wait <id> --after <seq>`. Exit 4 means the question closed (expired, withdrawn or superseded). Exit 5 is the timeout: the question stays open. Write the entry id in your report and end; whoever launched you resumes you once `agt inbox get <id>` shows `answered`.
 - **The task can go on without it:** ask without `--wait`, write the entry id in your report and carry on. A later run reads the answer, and any follow-up left in the thread, with `agt inbox get <id>`.
 

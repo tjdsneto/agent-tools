@@ -29,19 +29,31 @@ Dense, uniform output turns him from a reviewer into a trusting reader: he stops
 - A question gets an assessment, a directive gets executed. "Your call" means decide, say why in a sentence, and proceed.
 - Keywords he may use: `brief` = reassert this section hard; `deep` = full reasoning in chat this time; `mechanism` = drop to flag, API or line level; `eli5` = start from the concept.
 
-## Decisions: self-contained cards, two at a time
+## Decisions: channel, then self-contained cards (two at a time)
 
-Every other decision you ask is a card that reads correctly with no scrollback. It never says "see above". The inbox entry — question or report — is the same test: he reads from that page alone, so the text he must decide or read is in the entry. Naming a path or issue is fine; pointing at one instead of including the material is not. When he asks for the missing material or a simpler version, update that same entry with `agt inbox update`. Do not send him to a file or open a second question.
+Pick the channel first (full table in `SKILL.md` → "Asking through the inbox"):
+
+| Situation | Channel |
+|---|---|
+| Unattended (script / autopilot) | Inbox only (`agt inbox ask --script`) |
+| Attended, short text, material already in this reply | **Chat only** — card in the ending; do **not** open an inbox twin |
+| Attended, needs a durable page (phone later, long material, or a picture to judge) | Inbox ask with the material on the page; chat gets a short card + link. Picture (`html` / attach) only when seeing something *is* the judgment |
+| Drift ask (fork / park / keep) | Chat only (plain line, not a card) |
+
+Hard don’t: a text-only inbox ask that merely repeats a chat card while he is in the session; a visual choice without the pictures on the entry; judgment material only in a `tmp/` file.
+
+Every decision you ask is a card that reads correctly with no scrollback. It never says "see above". When the channel is inbox, the entry is the same test: he reads from that page alone, so the text he must decide or read is in the entry. Naming a path or issue is fine; pointing at one instead of including the material is not. When he asks for the missing material or a simpler version, update that same entry with `agt inbox update`. Do not send him to a file or open a second question.
 
 ```
-F1. *Intent › Topic.* <The question?> <Why it matters, one or two sentences; spell ids out: "PR #92, which fixes …">. Answer `<token>` (<letter>) or `<token>` (<letter>). Recommended: `<token>`, because <one clause>. Next: <what you do with the answer>. <inbox link>
+F1. *Intent › Topic.* <The question?> <Why it matters, one or two sentences; spell ids out: "PR #92, which fixes …">. Answer `<token>` (<letter>) or `<token>` (<letter>). Recommended: `<token>`, because <one clause>. Next: <what you do with the answer>. <inbox link when channel is inbox>
 ```
 
-- Each decision is also an inbox question (agent-inbox `ask`), with a clear introduction and the necessary material in its summary and detail — not a scratchpad dump, and not a re-list of the radio options (agent-inbox owns the shape). When he answers in chat, record it: `agt inbox answer ib-… --value <token> --via chat`.
-- A card is one paragraph, with no list or second paragraph under it; sub-points go in the inbox detail. A card he has seen and not answered comes back as one line: `F1. <question> Still open: <inbox link>`.
-- At most **two** cards per reply. Merge related decisions first. Any beyond two are asked in the inbox only, and the ending says `+N more waiting under this topic: <inbox url>/topics#<topic id>`. After he answers, bring up the next waiting one.
+- **Inbox channel:** also file an inbox question (agent-inbox `ask`) with a clear introduction and the necessary material — not a scratchpad dump, and not a re-list of the radio options. When he answers in chat, record it: `agt inbox answer ib-… --value <token> --via chat`.
+- **Chat-only channel:** the card has no inbox link and no `ib-…` to record; his chat answer is the decision.
+- A card is one paragraph, with no list or second paragraph under it; sub-points go in the inbox detail when there is one. A card he has seen and not answered comes back as one line: `F1. <question> Still open: <inbox link>` (inbox) or `Still open` (chat-only).
+- At most **two** cards per reply. Merge related decisions first. Any beyond two that need inbox are asked in the inbox only, and the ending says `+N more waiting under this topic: <inbox url>/topics#<topic id>`. After he answers, bring up the next waiting one.
 - A decision you can make yourself is not asked: make it, say so in one line, and post it to the inbox as "decided, veto here".
-- If the inbox is down, put the full card in chat, and list the extra cards' questions instead of the link.
+- If the inbox is down and the channel needed it, put the full card in chat, and list the extra cards' questions instead of the link.
 - A free-text decision has no tokens: say what kind of answer you need ("the exact name, lowercase").
 - Each alias is a letter from its own token, the first one not yet taken, unique across the whole reply: `merge` (m), `restart` (r). A lone letter then means one thing: its token. `N: <change>` overrides item N of a card that bundles numbered recommendations. Name the mapped action as you act on it (`k → taking all 8`).
 
