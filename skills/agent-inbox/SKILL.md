@@ -1,6 +1,6 @@
 ---
 name: agent-inbox
-description: Use when the conversation channel rules say inbox (durable page, visual judgment, or unattended), or when leaving Tiago a report. Every question and report must stand alone on its page — introduce the topic clearly, include the necessary material (not a scratchpad dump or tmp pointer), organize multi-option text on the page, and show a picture only when the decision is visual. When the session is attended and the channel is inbox, also put a short card in chat; record whichever way he answers. The inbox delivers its answers back to this session, even after it exits.
+description: Use when the conversation channel rules say inbox (left for later, unattended, or a report), or when leaving Tiago something to read away from the computer. Every question and report must stand alone on its page — context included, easy to digest, with an image, video, animation, or interactive UI when that helps, and that visual does not replace the material. When the session is attended and the channel is inbox, also put a short card in chat; record whichever way he answers. Do not copy an in-the-moment chat decision into the inbox. The inbox delivers its answers back to this session, even after it exits.
 ---
 
 # agent-inbox
@@ -12,14 +12,14 @@ The inbox is where agents leave Tiago questions and reports. He answers on its w
 Ask in the inbox when the `conversation` skill's channel table says inbox — not for every attended decision:
 
 - **Unattended** (script / autopilot): always inbox via `--script`.
-- **Attended, durable page:** he may answer from the phone, the material is long, or the judgment needs a picture. File the ask with the material on the page; chat gets a short card + link.
-- **Attended, short text** with the material already in the reply: **chat only** — do not open an inbox twin. Drift asks stay chat-only too.
-- Use a post for a result he should read later: a run summary, what you found, what is blocked.
+- **Attended, left for later:** he may open it on a tablet away from the desk, the material is long, or he must see something. File the ask with the material on the page; chat gets a short card + link.
+- **Attended, short text** resolved in the moment, material already in the reply: **chat only**. Do not copy that decision into the inbox. Drift asks stay chat-only too.
+- Use a post for a result he should read later: a run summary, what you found, what is blocked. A report follows the same stand-alone bar as a question.
 - Do not ask about something you can decide yourself or look up.
 
 ## Self-contained entries (questions and reports)
 
-Every ask and every post stands alone on its page. He opens it on a phone hours later, with no chat scrollback and no repo open. Introduce him into the topic, then give the necessary material — not everything you know.
+Every ask and every post stands alone on its page. He may open it on a tablet at a time he is not at the desk, with no chat scrollback and no repo open. Introduce him into the topic, then give the necessary material — not everything you know. Make that material easy to digest.
 
 **Necessary, not maximal.** Self-contained means the thing he must decide or read is in the entry (`summary` and `detail`), not only pointed at. It does **not** mean paste the agent's scratchpad. Leave out frontmatter dumps, branch and worktree paths, config key names, and other mechanism unless that *is* the decision. A link, a path, an id, or "see the changelog / the backup / the issue / the tmp file" without the judged text is still not enough.
 
@@ -35,12 +35,12 @@ For a report, the necessary material is what he needs to understand the result w
 
 Channel picks *whether* to use the inbox; craft is *how the page is written* once you do.
 
-1. **Material on the page.** Put the judged text in `summary` / `detail` (and `html` when visual). Do not file an ask whose real payload is "see `tmp/….md`" or a chat scrollback pointer.
-2. **Match the artifact to the judgment.** Comparing prose, reply styles, or long text arms → full arms in `detail` under clear headings (or a simple HTML table). Do **not** open Visual Explainer or a diagram as the primary surface for comparing text. Comparing layouts, icons, mockups, or UI → `--attach` or `--html-file` is required (see Pictures).
+1. **Material on the page.** Put the judged text in `summary` / `detail`. Do not file an ask or a report whose real payload is "see `tmp/….md`" or a chat scrollback pointer.
+2. **Easy to digest.** Use the resource that helps him take the page in on a tablet: a screenshot or clip (`--attach`), a YouTube or Vimeo embed (`--embed`), or an animated or interactive page (`--html-file`, scripts run inside the sandbox). The visual serves the reading. It does not replace the text he must judge. Comparing prose or reply styles: the full arms stay in `detail` under clear headings. A figure beside those arms is right when it organizes the choice; a diagram in their place is not. Comparing a layout, icons, or a UI: the picture is required (see Pictures).
 3. **Ask only when readable.** Do not expect a radio answer until the compared material is on the entry (include it in the first ask, or `update` / `reply` before treating it as answerable).
 4. **Organization over chrome.** Structure so he can scan and pick. Mid-flight HTML swaps without a stable “here is what you are judging” block make it worse.
 
-**Specimen (bad → good, prose compare).** Bad: title asks which reply style to keep; `detail` points at `tmp/0062-style-ab-test.md` and bolts on a Visual Explainer diagram; radios fire before the four arms are on the page. Good: `detail` has four short headed arms (A–D) with the full wording to judge, recommendation in one sentence, options only in `control`, no diagram. Fixtures: `tests/fixtures/ask-prose-compare-bad.json` and `ask-prose-compare-good.json`.
+**Specimen (bad → good, prose compare).** Bad: title asks which reply style to keep; `detail` points at `tmp/0062-style-ab-test.md` and a diagram stands in for the four wordings; radios fire before the arms are on the page. Good: `detail` has four short headed arms (A–D) with the full wording to judge, recommendation in one sentence, options only in `control`. A figure may sit beside the arms when it organizes them. Fixtures: `tests/fixtures/ask-prose-compare-bad.json` and `ask-prose-compare-good.json`.
 
 ## Ask in chat when the channel is inbox
 
@@ -119,13 +119,25 @@ Optional fields:
 - `expires_at`: an ISO time with an offset, after which the question closes.
 - `topic`: a topic id (`tp-xxxx`, from `agt registry topics`). You rarely need it: with `--engine` and `--session-id` the inbox records your session's intent and topic by itself, and shows them on the entry. Any asker can pass it to file the question under that discussion, and it wins over your session's own topic. An unknown id is exit 1.
 
-Apply "Self-contained entries" and "Craft" above. The summary and detail are the card's long form for the phone: introduce the topic, include the material and the recommendation — not a second copy of the radio options. The `conversation` skill owns the channel table and the short chat card; this skill owns the entry's clarity bar.
+Apply "Self-contained entries" and "Craft" above. The summary and detail are the card's long form for a later read on a tablet: introduce the topic, include the material and the recommendation — not a second copy of the radio options. The `conversation` skill owns the channel table and the short chat card; this skill owns the entry's clarity bar.
 
 Before you send, draft the JSON and run this skill's `scripts/check-ask-clarity` on it (add `--attached` when you will pass `--attach`). It flags a long summary, mechanism dumps, options restated under the radios, a visual topic with no picture, a file-pointer-only detail, and a prose A/B whose arms are missing from the page — not a density contest; a pass means none of those habits showed up, not that the ask reads well.
 
 ## Pictures
 
-**Required** when the decision is about something he sees: a banner, layout, mockup, side-by-side UI, icon grid, or screenshot of a real page. Soft "when easier" is what agents skip — without the picture he is approving a description. Use `--attach` for a screenshot of the real page, or `--html-file` / `html` for a mock or interactive page in the sandboxed frame (scripts run; it cannot reach the inbox, submit the form, or record the answer). The answer is still the control below it. Skip the picture for a fact, a one-line choice, or a **prose / style compare** — those need the text arms in `detail`, not a diagram (see Craft). The retired `visual-ask` path is not used; inbox + `html` is the visual surface.
+He may read this page later, away from the computer. A visual is how the entry becomes easy to digest, not a special case.
+
+**Required** when the decision is about something he sees: a banner, layout, mockup, side-by-side UI, icon grid, or screenshot of a real page. Without the picture he is approving a description.
+
+**Use one when it helps** a longer ask or a report: the screenshot of what ran, a short clip, an html page that animates a change or lets him click an option. Skip a decorative diagram that restates a one-line fact. For a prose compare, keep the arms in `detail`; add a figure only when it organizes those arms.
+
+How to attach it:
+
+- `--attach` — image, video, or audio stored with the entry. Prefer this for a real screenshot or a clip.
+- `--embed NAME=URL` — a YouTube or Vimeo player.
+- `--html-file` / `html` — a mock, animation, or interactive page in the sandboxed frame (scripts run; it cannot reach the inbox, submit the form, or record the answer).
+
+The answer is still the control below the frame. The retired `visual-ask` path is not used; inbox + `html` is the interactive surface.
 
 A new version is a reply that carries the page: `agt inbox reply ib-xxxx --text "Moved the legend to the left." --html-file v2.html`. The frame always shows the newest version. If he has started typing an answer, the open page swaps the picture and the conversation in place and keeps what he typed. `agt inbox update` with `html` replaces the page the same way, without a message in the thread.
 
@@ -193,7 +205,7 @@ agt inbox get ib-xxxx                       # current state and answer, as JSON
 
 A post is information, with no answer. It takes the same `title`, `summary`, `detail`, `html` and `priority` (default `low`), and no control. Only an `urgent` post reaches Telegram.
 
-Apply "Self-contained entries" the same way as for a question. The title names what happened. The summary is two or three sentences he can skim. `detail` holds what he would need to read the report without leaving the page: the result, the failure output, the blocked reason — not only a pointer to a log or issue. A decided-and-veto post includes the decision and why, so a veto does not need the chat.
+Apply "Self-contained entries" and "Craft" the same way as for a question. The title names what happened. The summary is two or three sentences he can skim. `detail` holds what he would need to read the report on a tablet, away from the computer: the result, the failure output, the blocked reason — not only a pointer to a log or issue. Add a screenshot, clip, or html page when that makes the result easier to see. A decided-and-veto post includes the decision and why, so a veto does not need the chat.
 
 ```bash
 echo '{"title": "Nightly run: 3 tasks done, 1 blocked", "summary": "...", "detail": "..."}' \

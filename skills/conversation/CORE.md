@@ -37,10 +37,10 @@ Pick the channel first (full table in `SKILL.md` → "Asking through the inbox")
 |---|---|
 | Unattended (script / autopilot) | Inbox only (`agt inbox ask --script`) |
 | Attended, short text, material already in this reply | **Chat only** — card in the ending; do **not** open an inbox twin |
-| Attended, needs a durable page (phone later, long material, or a picture to judge) | Inbox ask with the material on the page; chat gets a short card + link. Picture (`html` / attach) only when seeing something *is* the judgment |
+| Attended, left for later (tablet away from the desk, long material, or something to see) | Inbox ask or report that stands alone. Context is on the page. Use an image, video, animation, or interactive UI when that makes it easier to digest; the visual does not replace the text he must judge. Chat gets a short card + link. Do not copy an in-the-moment chat decision into the inbox |
 | Drift ask (fork / park / keep) | Chat only (plain line, not a card) |
 
-Hard don’t: a text-only inbox ask that merely repeats a chat card while he is in the session; a visual choice without the pictures on the entry; judgment material only in a `tmp/` file.
+Hard don’t: a text-only inbox ask that merely repeats a chat card while he is in the session; a visual choice without the pictures on the entry; judgment material only in a `tmp/` file; a diagram that replaces the text he has to read.
 
 Every decision you ask is a card that reads correctly with no scrollback. It never says "see above". When the channel is inbox, the entry is the same test: he reads from that page alone, so the text he must decide or read is in the entry. Naming a path or issue is fine; pointing at one instead of including the material is not. When he asks for the missing material or a simpler version, update that same entry with `agt inbox update`. Do not send him to a file or open a second question.
 
