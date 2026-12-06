@@ -30,7 +30,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 |---|---|---|---|---|
 | conversation | How every session talks to the person: one intent per session, named topics, self-contained decision cards, one reply ending. Its core is injected at session start. | — | `conversation` | C Cu Cx |
 | probe | Bounded research, repro or fact-gathering the main intent still owns: dispatch a subagent, consume the result. Distinct from conversation forks (side quests). | — | `probe` | C Cu Cx |
-| inbox | Questions and reports that wait for an answer, reach the phone (web and Telegram), and wake the asking session with the answer. A question can carry a picture to judge (mockup, diagram, side-by-side). Hermes answers through the `inbox` skill. | `agt inbox` | `agent-inbox`, `inbox` | C Cu Cx H |
+| inbox | Questions and reports that wait for an answer, reach the phone (web and Telegram), and wake the asking session with the answer. A question can carry a picture to judge (mockup, diagram, side-by-side). Hermes answers through the `inbox` skill. | `agt inbox` | `agent-inbox`, `inbox-craft`, `inbox` | C Cu Cx H |
 | say | A macOS prompt for attention, a choice or short text; can speak. | `agt say` | `agent-say` | C Cu |
 | read | Reads text or a file aloud (Kokoro). | `agt read` | `agent-read` | C Cu |
 | recover-pasted-files | Saves an image or file pasted into the chat as a real file. | — | `recover-pasted-files` | C |

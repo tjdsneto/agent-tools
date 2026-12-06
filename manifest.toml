@@ -77,7 +77,7 @@ name = "inbox"
 group = "talk"
 summary = "Questions and reports that wait for an answer, reach the phone (web and Telegram), and wake the asking session with the answer. A question can carry a picture to judge (mockup, diagram, side-by-side). Hermes answers through the `inbox` skill."
 cli = ["agt inbox"]
-skills = ["agent-inbox", "inbox"]
+skills = ["agent-inbox", "inbox-craft", "inbox"]
 works_in = "C Cu Cx H"
 
 [[tool]]
@@ -219,6 +219,9 @@ engines = ["claude", "cursor", "codex"]
 engines = ["claude", "cursor", "codex"]
 
 [skill.agent-inbox]
+engines = ["claude", "cursor", "codex"]
+
+[skill.inbox-craft]
 engines = ["claude", "cursor", "codex"]
 
 [skill.inbox]
