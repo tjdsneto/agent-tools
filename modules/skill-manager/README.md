@@ -25,10 +25,12 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 ## Regenerate the inventory and open the UI
 
 ```bash
-cd ~/projects/agent-tools/modules/skill-manager
+cd ~/projects/agent-tools/modules/skill-manager   # or the 0063 worktree path until shipped
 bash regenerate.sh
-open out/review.html
-# or: python3 -m http.server --directory out 8765
+# Pretty Tailnet URL (ledger: local-sites id agent-skills → :8801):
+python3 -m http.server --directory out --bind 127.0.0.1 8801
+# then open https://agent-skills.home/review.html
+# fallback without Caddy: open out/review.html
 ```
 
 `regenerate.sh` prints counts and warnings (unclassified skills, seed names not
