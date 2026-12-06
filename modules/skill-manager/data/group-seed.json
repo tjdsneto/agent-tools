@@ -1,0 +1,506 @@
+{
+  "groups": [
+    {
+      "id": "conversation",
+      "title": "Conversa, decisões e formato das respostas",
+      "scope_proposal": "global",
+      "reason": "Manter um núcleo pequeno de comunicação global. Estilos alternativos e entrevistadores podem ser carregados só quando pedidos.",
+      "skills": [
+        "conversation",
+        "decide",
+        "jev-decide",
+        "laya-decide",
+        "grilling",
+        "grill-me",
+        "polish-prompt",
+        "caveman",
+        "i-have-adhd",
+        "megacave",
+        "ultracave",
+        "translate-to-english"
+      ]
+    },
+    {
+      "id": "code-review",
+      "title": "Code Review",
+      "scope_proposal": "project",
+      "reason": "Habilitar a funcionalidade em projetos que tenham revisão de mudanças. Branch e diff não exigem PR; integrações de PR e registro de convenções são opcionais. Revisores alternativos não precisam ser instalados juntos.",
+      "skills": [
+        "requesting-code-review",
+        "receiving-code-review",
+        "review-agent",
+        "mental-model-review",
+        "blast-radius",
+        "triage-findings",
+        "ce:review",
+        "caveman-review",
+        "review",
+        "review-bugbot",
+        "review-security",
+        "add-findings-to-conventions",
+        "compounding-conventions",
+        "journal-review-perspectives",
+        "promote-review-perspectives",
+        "address-pr-review",
+        "verify-pr-review-addressed",
+        "review-pr-walkthrough",
+        "pre-review-pr",
+        "resolve-pr-feedback"
+      ]
+    },
+    {
+      "id": "git-pr",
+      "title": "Git, branches e operação de pull requests",
+      "scope_proposal": "project",
+      "reason": "Conjunto do projeto conforme seu fluxo Git/GitHub. Revisar código é separado de abrir PR, gerir fila, atribuir revisores ou fazer merge.",
+      "skills": [
+        "git-commit",
+        "caveman-commit",
+        "git-commit-push-pr",
+        "git-clean-gone-branches",
+        "git-worktree",
+        "using-git-worktrees",
+        "finishing-a-development-branch",
+        "github",
+        "gh-lookup",
+        "check-pr-mergeable",
+        "review-pr-queue",
+        "triage-prs",
+        "suggest-reviewers",
+        "split-to-prs",
+        "fix-github-pr-extension",
+        "easy-win-sweep"
+      ]
+    },
+    {
+      "id": "planning",
+      "title": "Descoberta, especificação e planejamento",
+      "scope_proposal": "project",
+      "reason": "Escolher um processo proporcional ao projeto. Brainstorming, plano e especificação não devem ser disparados por fornecedores diferentes ao mesmo tempo.",
+      "skills": [
+        "brainstorming",
+        "ce:brainstorm",
+        "ce:ideate",
+        "ce:plan",
+        "ce:compound",
+        "ce:compound-refresh",
+        "write-spec",
+        "writing-plans",
+        "audit-spec",
+        "document-review"
+      ]
+    },
+    {
+      "id": "implementation",
+      "title": "Implementação, refatoração e migrações",
+      "scope_proposal": "project",
+      "reason": "Instalar as rotinas de execução adequadas ao projeto; uma porta de entrada global pode encaminhar, sem carregar todos os métodos.",
+      "skills": [
+        "ce:work",
+        "ce:work-beta",
+        "executing-plans",
+        "lean-build",
+        "surgical-patch",
+        "safe-refactor",
+        "simplify-code",
+        "migration",
+        "subagent-driven-development",
+        "lfg",
+        "slfg"
+      ]
+    },
+    {
+      "id": "quality",
+      "title": "Testes, investigação e prova de conclusão",
+      "scope_proposal": "project",
+      "reason": "Compor com os ambientes e critérios do projeto. A exigência de evidência pode ser global, mas ferramentas e procedimentos concretos são locais.",
+      "skills": [
+        "test-driven-development",
+        "systematic-debugging",
+        "investigate-first",
+        "reproduce-bug",
+        "spike",
+        "dogfood",
+        "test-browser",
+        "test-xcode",
+        "verification-before-completion",
+        "verify-and-stop"
+      ]
+    },
+    {
+      "id": "project-setup",
+      "title": "Preparação do projeto e compreensão da base",
+      "scope_proposal": "project",
+      "reason": "São capacidades escolhidas no início do projeto: onboarding, leitura de base e inspeção de dependências. Não precisam estar sempre expostas.",
+      "skills": [
+        "ana-project",
+        "codebase-inspection",
+        "caveman-explore",
+        "onboarding",
+        "setup",
+        "vendor-inspector",
+        "agent-native-architecture",
+        "agent-native-audit"
+      ]
+    },
+    {
+      "id": "stack",
+      "title": "Linguagens, frameworks e bancos",
+      "scope_proposal": "project",
+      "reason": "Expor somente no projeto que usa a tecnologia; manter as demais acessíveis no catálogo sob demanda.",
+      "skills": [
+        "andrew-kane-gem-writer",
+        "dhh-rails-style",
+        "dspy-ruby",
+        "typesafe-ai",
+        "supabase",
+        "supabase-postgres-best-practices"
+      ]
+    },
+    {
+      "id": "lindris",
+      "title": "Desenvolvimento e operação específicos do Lindris",
+      "scope_proposal": "project",
+      "reason": "Candidatas fortes a escopo Lindris, não a qualquer projeto. Mantê-las centralizadas é diferente de expô-las globalmente.",
+      "skills": [
+        "lindris-local-dev",
+        "local-db",
+        "sentry",
+        "triage-issues"
+      ]
+    },
+    {
+      "id": "design",
+      "title": "Design de interfaces e identidade visual",
+      "scope_proposal": "project",
+      "reason": "Habilitar o conjunto adequado ao projeto visual. Manter uma rota de entrada pequena em vez de empilhar metodologias de frontend.",
+      "skills": [
+        "frontend-design",
+        "design-taste-frontend",
+        "impeccable",
+        "popular-web-designs",
+        "ui-ux-pro-max",
+        "ckm:banner-design",
+        "ckm:brand",
+        "ckm:design",
+        "ckm:design-system",
+        "ckm:ui-styling",
+        "ckm:slides"
+      ]
+    },
+    {
+      "id": "explain",
+      "title": "Explicações visuais, documentação e escrita",
+      "scope_proposal": "on-demand",
+      "reason": "Úteis em vários contextos, inclusive fora de código. Prefiro um catálogo sob demanda; documentos com formatos específicos pertencem ao projeto.",
+      "skills": [
+        "visual-explainer",
+        "architecture-diagram",
+        "claude-design",
+        "artifact-emulator",
+        "humanizer",
+        "every-style-editor",
+        "write-code-standards-docs",
+        "changelog",
+        "deploy-docs",
+        "proof"
+      ]
+    },
+    {
+      "id": "image",
+      "title": "Imagens, ilustrações e arte generativa",
+      "scope_proposal": "on-demand",
+      "reason": "Ativar para a tarefa criativa, preservando as fontes e os provedores. Não há motivo para expor todo o conjunto em projetos sem produção visual.",
+      "skills": [
+        "imagegen",
+        "gemini-imagegen",
+        "comfyui-local-image",
+        "baoyu-infographic",
+        "p5js"
+      ]
+    },
+    {
+      "id": "video",
+      "title": "Vídeo, animação, áudio e transcrição",
+      "scope_proposal": "on-demand",
+      "reason": "Biblioteca sob demanda; projetos de vídeo podem habilitar o conjunto necessário. Transcrição de mensagens é uma configuração de serviço, não ativação automática destas skills.",
+      "skills": [
+        "animated-shorts-lab",
+        "blender-scene-pilot",
+        "ascii-video",
+        "manim-video",
+        "brag",
+        "feature-video",
+        "songwriting-and-ai-music",
+        "download-video",
+        "transcribe-video",
+        "youtube-content",
+        "fluidvoice-transcription"
+      ]
+    },
+    {
+      "id": "research",
+      "title": "Pesquisa, fontes e monitoramento",
+      "scope_proposal": "on-demand",
+      "reason": "Capacidades transversais chamadas quando há pesquisa. Monitoramento e buscas não devem virar rotinas permanentes sem autorização.",
+      "skills": [
+        "arxiv",
+        "deep-research",
+        "grounded-citations",
+        "competitor-news-monitor",
+        "product-price-monitor",
+        "maps"
+      ]
+    },
+    {
+      "id": "documents",
+      "title": "Documentos, planilhas e reuniões",
+      "scope_proposal": "on-demand",
+      "reason": "Encaminhar pelo tipo de arquivo ou pela tarefa. Há sobreposição entre pacotes Office e formatos individuais a avaliar.",
+      "skills": [
+        "docx",
+        "pptx",
+        "xlsx",
+        "pdf",
+        "microsoft-office",
+        "document-to-action-items",
+        "meeting-action-items"
+      ]
+    },
+    {
+      "id": "communication",
+      "title": "Mensagens, e-mail, agenda e serviços pessoais",
+      "scope_proposal": "on-demand",
+      "reason": "Invocar pelo serviço solicitado. Ter a skill não concede permissão para enviar mensagens ou ler qualquer conta.",
+      "skills": [
+        "apple-notes",
+        "apple-reminders",
+        "imessage",
+        "findmy",
+        "gmail",
+        "gcal",
+        "whatsapp",
+        "xurl",
+        "himalaya",
+        "email-inbox-triage",
+        "google-workspace",
+        "teams-meeting-pipeline"
+      ]
+    },
+    {
+      "id": "personal-work",
+      "title": "Organização pessoal, trabalho e registros",
+      "scope_proposal": "on-demand",
+      "reason": "Rotas pessoais que atravessam projetos. Escopo por contexto ou persona pode ser melhor que associar a um repositório.",
+      "skills": [
+        "drive",
+        "bookmarks",
+        "obsidian",
+        "health",
+        "quarterly-self-review",
+        "weekly-review-planning",
+        "morning",
+        "journal",
+        "learning-intake",
+        "work-management",
+        "goflow-cli",
+        "goflow-work-session",
+        "position-check",
+        "parked-ideas",
+        "mempalace",
+        "mempalace-recall",
+        "mempalace-task"
+      ]
+    },
+    {
+      "id": "personas",
+      "title": "Personas e domínios de atendimento",
+      "scope_proposal": "on-demand",
+      "reason": "Manter as personas como entradas explícitas ou no perfil correspondente; não injetar todos os domínios num projeto de código.",
+      "skills": [
+        "alisson",
+        "atena",
+        "bete",
+        "beto",
+        "dante",
+        "denis",
+        "gemma",
+        "isa",
+        "karen",
+        "mara",
+        "marcia",
+        "oscar",
+        "pedro",
+        "sara",
+        "watts"
+      ]
+    },
+    {
+      "id": "sessions",
+      "title": "Sessões, coordenação e continuidade entre agentes",
+      "scope_proposal": "global",
+      "reason": "Há um núcleo transversal útil; auxiliares de um harness e delegações especializadas podem ficar sob demanda. Não implica usar todos os protocolos simultaneamente.",
+      "skills": [
+        "agent-inbox",
+        "inbox",
+        "agent-registry",
+        "agent-read",
+        "agent-say",
+        "visual-ask",
+        "tray-cli",
+        "phone-trays",
+        "chatgpt-handoff",
+        "chatgpt-pickup",
+        "handoff",
+        "pickup-handoff",
+        "fresh-continuation",
+        "closing-session-sweep",
+        "end-session",
+        "session-awareness",
+        "session-locate",
+        "session-review",
+        "session-waker",
+        "claude-session-mngr",
+        "your-cue",
+        "conduct",
+        "dispatching-parallel-agents",
+        "orchestrating-swarms",
+        "cavecrew",
+        "hotline-dial",
+        "hotline-pickup",
+        "hotline-ringing",
+        "patient-waiting",
+        "probe",
+        "subscribe",
+        "loop",
+        "goal",
+        "todo-create",
+        "todo-resolve",
+        "todo-triage",
+        "sdlc-review",
+        "needs-a-look",
+        "inbox-craft",
+        "inbox-reviews"
+      ]
+    },
+    {
+      "id": "browsers",
+      "title": "Navegador e interação com o computador",
+      "scope_proposal": "on-demand",
+      "reason": "A rota depende da superfície real e de login. Alternativas não devem competir como se fossem todas o navegador padrão.",
+      "skills": [
+        "agent-browser",
+        "browser-use",
+        "built-in-browser",
+        "chrome-as-me",
+        "chrome-bridge",
+        "chrome-browser",
+        "computer-use",
+        "jev-browse",
+        "blocked-page-recovery",
+        "cursor-open-link"
+      ]
+    },
+    {
+      "id": "admin",
+      "title": "Administração do ambiente, agentes e instalações",
+      "scope_proposal": "on-demand",
+      "reason": "Usar no contexto de administração da máquina ou ferramenta. Especializar em um projeto não significa instalar administradores em cada repositório.",
+      "skills": [
+        "dotfiles",
+        "cockpit-management",
+        "hermes-agent",
+        "hermes-manage",
+        "hermes-runtime",
+        "hermes-setup",
+        "claude-code",
+        "codex",
+        "openai-docs",
+        "env-setup",
+        "migrate-to-builds",
+        "origin",
+        "new-repo",
+        "share",
+        "sdk",
+        "automate",
+        "onboard",
+        "import-memory",
+        "desktop-ssh",
+        "local-gpt",
+        "local-sites",
+        "raycast-setup",
+        "cursor-workspace-maintenance",
+        "project-repos",
+        "claude-permissions-optimizer",
+        "recover-pasted-files",
+        "rename-chat",
+        "report-bug-ce"
+      ]
+    },
+    {
+      "id": "skills",
+      "title": "Catálogo, criação e manutenção de skills",
+      "scope_proposal": "on-demand",
+      "reason": "Centralizar descoberta e manutenção; habilitar rotinas de autoria no trabalho de manutenção das skills, não em qualquer projeto.",
+      "skills": [
+        "find-skills",
+        "skill-creator",
+        "skill-installer",
+        "writing-skills",
+        "audit-skill",
+        "tool-registry",
+        "using-superpowers",
+        "add-harness",
+        "glue-miner",
+        "diagnosing-superpowers"
+      ]
+    },
+    {
+      "id": "llm-cost",
+      "title": "Consumo, observabilidade e otimização de LLMs",
+      "scope_proposal": "on-demand",
+      "reason": "Métricas da sessão podem ser globais; instrumentação e experimentos do Caveman Cloud pertencem aos projetos que os habilitarem.",
+      "skills": [
+        "check-usage",
+        "caveman-stats",
+        "caveman-help",
+        "caveman-compress",
+        "caveman-discover",
+        "caveman-evidence-review",
+        "caveman-learn",
+        "caveman-manage",
+        "caveman-optimize",
+        "caveman-setup"
+      ]
+    },
+    {
+      "id": "credentials-files",
+      "title": "Credenciais, arquivos e publicação de artefatos",
+      "scope_proposal": "on-demand",
+      "reason": "Infraestrutura transversal sob demanda, com permissões próprias. Não transformar acesso a uma ferramenta em autorização de operação.",
+      "skills": [
+        "ai-api-keys",
+        "opc",
+        "op-ssh-cache",
+        "quicksnip-upload",
+        "rclone"
+      ]
+    },
+    {
+      "id": "entrypoints",
+      "title": "Entradas pequenas para capacidades de desenvolvimento",
+      "scope_proposal": "global",
+      "reason": "Candidatas a permanecer globais como roteadores finos: selecionam a capacidade adequada e respeitam instruções do projeto, sem incorporar todas as skills filhas.",
+      "skills": [
+        "code",
+        "design"
+      ]
+    }
+  ],
+  "scope_labels": {
+    "global": "Global",
+    "project": "Por projeto",
+    "on-demand": "Sob demanda"
+  },
+  "proposal_only": true
+}
