@@ -346,12 +346,21 @@ dialog.review menu .btn.primary {{ width: auto; }}
 }}
 .pane {{ display: none; }}
 /* Entry view: use the full viewport. Markdown keeps a reading measure; the agent frame can use the column. */
+.pane-resize {{ display: none; }}
 @media (min-width: 1100px) {{
   .split .bar-in {{ max-width: none; }}
-  .split-body {{ display: grid; grid-template-columns: 300px minmax(0, 1fr); max-width: none; margin: 0; min-height: calc(100vh - 57px); }}
+  .split-body {{ display: grid; grid-template-columns: var(--pane-w, 300px) minmax(0, 1fr); max-width: none; margin: 0; min-height: calc(100vh - 57px); }}
   .split.pane-collapsed .split-body {{ grid-template-columns: minmax(0, 1fr); }}
   .pane {{ display: block; position: sticky; top: 57px; height: calc(100vh - 57px); overflow-y: auto; border-right: 1px solid var(--line); }}
   .split.pane-collapsed .pane {{ display: none; }}
+  .split-body {{ position: relative; }}
+  .pane-resize {{
+    display: block; position: absolute; top: 0; bottom: 0; left: var(--pane-w, 300px);
+    width: 8px; margin-left: -4px; z-index: 2; cursor: col-resize; border: 0; padding: 0; background: transparent;
+  }}
+  .split.pane-collapsed .pane-resize {{ display: none; }}
+  .split.pane-resizing, .split.pane-resizing * {{ cursor: col-resize; user-select: none; }}
+  .split.pane-resizing .pane-resize {{ background: var(--accent); opacity: .35; }}
   .pane .tabs {{ position: sticky; top: 0; z-index: 1; margin: 0; padding: 12px 12px 8px; background: var(--bg);
     gap: 6px; mask-image: none; -webkit-mask-image: none; }}
   .pane .tabs a {{ padding: 0 10px; font-size: 14px; }}
@@ -463,22 +472,39 @@ document.querySelectorAll("[data-ticks]").forEach((el) => {
   try { before = sessionStorage.getItem(key); sessionStorage.setItem(key, now); } catch (e) {}
   if (before === "sent" && now === "delivered") el.classList.add("landed");
 });
-// Entry list: collapsible on wide screens (remembered), drawer on narrow ones. L toggles.
+// Entry list: collapsible + resizable on wide screens (remembered), drawer on narrow ones. L toggles.
 (function () {
   const body = document.body;
   if (!body.classList.contains("split")) return;
   const btn = document.querySelector(".pane-toggle");
   const scrim = document.querySelector(".pane-scrim");
+  const handle = document.querySelector(".pane-resize");
+  const split = document.querySelector(".split-body");
   const key = "inbox-pane";
+  const widthKey = "inbox-pane-w";
   const mq = window.matchMedia("(min-width: 1100px)");
+  const MIN_W = 220, MAX_W = 560, DEFAULT_W = 300;
   const storedCollapsed = () => { try { return localStorage.getItem(key) === "collapsed"; } catch (e) { return false; } };
+  const storedWidth = () => {
+    try {
+      const n = parseInt(localStorage.getItem(widthKey) || "", 10);
+      if (Number.isFinite(n)) return Math.min(MAX_W, Math.max(MIN_W, n));
+    } catch (e) {}
+    return DEFAULT_W;
+  };
+  const applyWidth = (w) => {
+    if (!split) return;
+    split.style.setProperty("--pane-w", w + "px");
+  };
   const sync = () => {
     const wide = mq.matches;
     if (wide) {
       body.classList.toggle("pane-collapsed", storedCollapsed());
       body.classList.remove("pane-open");
+      applyWidth(storedWidth());
     } else {
       body.classList.remove("pane-collapsed");
+      if (split) split.style.removeProperty("--pane-w");
     }
     const open = wide ? !body.classList.contains("pane-collapsed") : body.classList.contains("pane-open");
     if (btn) {
@@ -498,6 +524,40 @@ document.querySelectorAll("[data-ticks]").forEach((el) => {
   };
   if (btn) btn.addEventListener("click", toggle);
   if (scrim) scrim.addEventListener("click", () => { body.classList.remove("pane-open"); sync(); });
+  if (handle && split) {
+    let drag = null;
+    const onMove = (e) => {
+      if (!drag) return;
+      const x = e.touches ? e.touches[0].clientX : e.clientX;
+      const w = Math.min(MAX_W, Math.max(MIN_W, Math.round(x - split.getBoundingClientRect().left)));
+      applyWidth(w);
+      drag = w;
+      e.preventDefault();
+    };
+    const onUp = () => {
+      if (drag == null) return;
+      try { localStorage.setItem(widthKey, String(drag)); } catch (e) {}
+      body.classList.remove("pane-resizing");
+      drag = null;
+      removeEventListener("pointermove", onMove);
+      removeEventListener("pointerup", onUp);
+      removeEventListener("pointercancel", onUp);
+    };
+    handle.addEventListener("pointerdown", (e) => {
+      if (!mq.matches || body.classList.contains("pane-collapsed")) return;
+      drag = storedWidth();
+      body.classList.add("pane-resizing");
+      handle.setPointerCapture?.(e.pointerId);
+      addEventListener("pointermove", onMove);
+      addEventListener("pointerup", onUp);
+      addEventListener("pointercancel", onUp);
+      e.preventDefault();
+    });
+    handle.addEventListener("dblclick", () => {
+      applyWidth(DEFAULT_W);
+      try { localStorage.setItem(widthKey, String(DEFAULT_W)); } catch (e) {}
+    });
+  }
   document.addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
     if (e.key === "Escape" && body.classList.contains("pane-open")) { e.preventDefault(); body.classList.remove("pane-open"); sync(); return; }
@@ -1324,6 +1384,7 @@ def _entry_page(
         parts.append(
             f'<div class="split-body"><nav class="pane" id="inbox-pane" aria-label="Inbox entries">{pills}'
             f'<ul class="list">{rows}</ul></nav>'
+            f'<button type="button" class="pane-resize" aria-orientation="vertical" aria-label="Resize list"></button>'
             f'<button type="button" class="pane-scrim" aria-label="Close list" tabindex="-1"></button>'
         )
     parts.append("<main>")

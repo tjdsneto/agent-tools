@@ -280,6 +280,7 @@ def test_entry_page_lists_the_feed_beside_it_and_marks_the_current_one(conn, htt
     _, body = _get(http, f"/e/{b['id']}")
     assert '<body class="split">' in body and 'id="inbox-pane"' in body
     assert 'class="pane-toggle"' in body and 'aria-controls="inbox-pane"' in body
+    assert 'class="pane-resize"' in body
     assert 'class="pane-scrim"' in body
     assert f'href="/e/{b["id"]}" aria-current="page"' in body
     assert f'href="/e/{a["id"]}">' in body
