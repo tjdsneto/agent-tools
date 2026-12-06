@@ -191,23 +191,3 @@ def test_cli_other_answer_needs_a_comment(inbox_db, monkeypatch, capsys):
     assert main(["get", eid]) == EXIT_OK
     assert out(capsys)["answer"]["comment"] == "because this"
 
-
-def test_reviews_lists_saved_feedback(inbox_db, monkeypatch, capsys):
-    stdin(monkeypatch, {"title": "Nightly wording?", "control": CHOICE})
-    assert main(["ask", *ASKER]) == EXIT_OK
-    eid = out(capsys)["entry"]
-    with db.connect() as conn:
-        store.save_review(conn, eid, "mixed", "faltou o texto na pagina", ["context", "digest"])
-    assert main(["reviews", "--json"]) == EXIT_OK
-    rows = out(capsys)
-    assert rows[0]["entry"] == eid
-    assert rows[0]["verdict"] == "mixed"
-    assert rows[0]["tags"] == ["context", "digest"]
-    assert "faltou o texto" in rows[0]["note"]
-    assert rows[0]["url"].endswith(f"/e/{eid}")
-    assert main(["reviews", "--verdict", "failed", "--json"]) == EXIT_OK
-    assert out(capsys) == []
-    assert main(["reviews", "--tag", "digest", "--json"]) == EXIT_OK
-    assert out(capsys)[0]["entry"] == eid
-    assert main(["reviews"]) == EXIT_OK
-    assert eid in capsys.readouterr().out

@@ -1,53 +1,52 @@
 ---
 name: inbox-reviews
-description: Read inbox entry reviews from Postgres, triage the points with Tiago (or propose them), and file ana issues for the ones that should become work. Use when he asks to pull reviews, turn Review feedback into issues, or have an agent scan reviews and open issues.
+description: Read the feedback Tiago left with the Review button on inbox asks/reports, summarize the points, triage with him (or propose), and file ana issues for the work that should follow. Use when he asks to pull inbox reviews, turn that feedback into issues, or have an agent scan those reviews and open issues. Not ana's issue-review workflow.
 ---
 
 # inbox-reviews
 
-Reviews are how Tiago marks how an inbox ask or report read. They live in the **Postgres** database `agent_inbox` (default `localhost:5433`), table `reviews` — one row per entry (`entry_id` PK, FK to `entries`, cascade delete). Columns: `verdict` (`worked` | `mixed` | `failed`), `note`, `tags` (jsonb), timestamps. Saving a review does **not** write an events row and does **not** wake the asking agent.
+This is **feedback on inbox entries**, not ana issue review.
 
-Tags (UI → store): `context`, `digest`, `visual-missing`, `visual-noise`, `channel`.
+When Tiago opens an ask or report and clicks **Review**, the page saves how that entry read (worked / mixed / failed, optional tags, a note). That row is for later skill and product work. It does **not** wake the agent that filed the entry.
+
+## Where it lives
+
+Postgres database `agent_inbox` (default `localhost:5433`), table `reviews` — one row per entry. Fields: `verdict`, `note`, `tags` (`context`, `digest`, `visual-missing`, `visual-noise`, `channel`), timestamps. Also available on `agt inbox get ib-xxxx` as `entry.review` when present.
+
+There is **no** public `agt inbox reviews` CLI. This skill reads through its script (or `get` on a known id).
 
 ## When to run
 
-- He asks where reviews are, or to pull what was reviewed.
-- He wants to decide which review points become issues.
-- He asks an agent to scan reviews and create issues (attended with cards, or unattended with a clear “file these” brief).
+- He wants the points from Review feedback brought into chat.
+- He wants to decide which of those points become work items.
+- He asks an agent to scan inbox reviews and create issues.
 
 ## Read
 
 ```bash
-agt inbox reviews --json
-agt inbox reviews --verdict failed --verdict mixed --json
-agt inbox reviews --tag digest --tag context --json
-agt inbox get ib-xxxx   # includes entry.review when present
+# from agent-tools (or any cwd; script adds the inbox package path)
+skills/inbox-reviews/scripts/list-reviews
+skills/inbox-reviews/scripts/list-reviews --verdict failed --verdict mixed
+skills/inbox-reviews/scripts/list-reviews --tag digest --tag context
 ```
 
-Default text table is for a glance; triage uses `--json`.
+Output is JSON. Each row includes `entry`, `url`, `title`, `verdict`, `tags`, `note`, `kind`, `project`.
 
 ## Triage (attended)
 
-1. Load this skill. Run `agt inbox reviews --json` (filter as needed).
-2. For each row worth discussing, one short point: entry title + id/url, verdict, tags, note gist, and a **proposed fix** (skill edit, inbox UI, craft recipe, channel rule, etc.).
-3. Put long lists in `./tmp/` and give the link + a three-line gist.
-4. Ask him which points become issues (decision cards, at most two; rest in inbox or the tmp file). Recommended defaults: `failed` and `mixed` with a concrete note → issue; bare `worked` with empty note → skip; `worked` with a useful note → optional polish issue.
-5. For each accepted point, file an **ana** issue in the right project (agent-tools or the entry’s project): `ana issue new <slug> "<title>"`. Put the review note, entry url, verdict/tags, and a done criterion in the issue body. Do **not** open a GitHub issue unless he asks for a public ticket.
-6. Record chat answers with `agt inbox answer` when the decision was an inbox ask.
+1. Run `list-reviews` (filter if he named a verdict/tag).
+2. Summarize worth-keeping points: title, link, verdict/tags, note gist, **proposed fix** (craft skill, envelope UI, channel rule, etc.).
+3. Long lists → `./tmp/` + link + three-line gist.
+4. Ask which points become issues (cards, max two in chat). Defaults: `failed` / `mixed` with a real note → issue; empty `worked` → skip.
+5. For accepted points, file an **ana** issue in the right project (`ana issue new …`) describing the inbox-entry feedback and the done criterion. That issue is *work to fix the inbox craft* — it is not “ana review”. GitHub only if he asks for a public ticket.
 
-## Agent-led (he asked you to review the reviews)
+## Agent-led (“review the reviews”)
 
-Same read step. Then:
+Same read. Group related notes. Propose a short list. Attended: wait for yes. Explicit “just file them”: open ana issues for every `failed` and every `mixed` with a note; skip empty `worked`; optionally post one inbox report summarizing what you filed (`agt inbox post --script inbox-reviews`).
 
-1. Group related notes (same tag / same skill surface) so you do not open five issues for one recipe gap.
-2. Propose a short list: each item title, why, suggested project, suggested assignee (`worker` when ready for the queue).
-3. **Attended:** show the list and wait for yes / edit / drop (cards). After yes, file the ana issues.
-4. **Unattended / explicit “just file them”:** file ana issues for every `failed` and every `mixed` with a non-empty note; skip empty `worked`; post one inbox report summarizing what you filed (`agt inbox post --script inbox-reviews`).
-
-Never invent a review that is not in the table. Never wake askers by “fixing” a review.
+Never invent a review. Never treat this as ana’s reviewer/verdict flow.
 
 ## Related
 
-- Collecting a review: the Review button on an entry (web).
-- Craft of asks/reports: `inbox-craft` / `agent-inbox`.
-- Channel rules: `conversation`.
+- Button that collects feedback: Review on the entry page.
+- Craft of asks/reports: `inbox-craft`, `agent-inbox`.

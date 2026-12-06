@@ -91,15 +91,6 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--limit", type=int, default=50)
     ls.add_argument("--json", action="store_true")
 
-    reviews = sub.add_parser("reviews", help="list entry reviews for skill triage")
-    reviews.add_argument("--verdict", action="append", dest="verdicts", choices=("worked", "mixed", "failed"))
-    reviews.add_argument(
-        "--tag", action="append", dest="tags",
-        choices=("context", "digest", "visual-missing", "visual-noise", "channel"),
-    )
-    reviews.add_argument("--limit", type=int, default=50)
-    reviews.add_argument("--json", action="store_true")
-
     poll = sub.add_parser("poll")
     poll.add_argument("--kind", choices=KINDS)
     poll.add_argument("--state", action="append", dest="states")
@@ -188,19 +179,6 @@ def _table(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _reviews_table(rows: list[dict]) -> str:
-    if not rows:
-        return "(no reviews)"
-    lines = []
-    for r in rows:
-        tags = ",".join(r.get("tags") or []) or "-"
-        note = (r.get("note") or "").replace("\n", " ")
-        lines.append(
-            f"{r['entry']}  {r['verdict']:<6}  {tags:<28.28}  {r['title'][:40]:<40.40}  {note[:60]}"
-        )
-    return "\n".join(lines)
-
-
 def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
     cmd = args.cmd
     if cmd == "wait":
@@ -234,11 +212,6 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
                 engine=args.engine, session_id=args.session_id, limit=args.limit,
             )
             return (rows if args.json else _table(rows)), EXIT_OK
-        elif cmd == "reviews":
-            rows = store.list_reviews(
-                conn, verdicts=args.verdicts, tags=args.tags, limit=args.limit,
-            )
-            return (rows if args.json else _reviews_table(rows)), EXIT_OK
         elif cmd == "answer":
             value = args.value[0] if len(args.value) == 1 else args.value
             return store.answer(conn, args.id, value, comment=args.comment, via=args.via), EXIT_OK

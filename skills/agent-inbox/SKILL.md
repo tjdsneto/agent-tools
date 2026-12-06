@@ -204,12 +204,7 @@ agt inbox get ib-xxxx                       # current state and answer, as JSON
 
 ## Reviews
 
-The Review button on an entry writes to Postgres `agent_inbox.reviews` (one row per entry: verdict, note, tags). It does not wake the asker. To read them for skill work and turn points into ana issues, use the `inbox-reviews` skill:
-
-```bash
-agt inbox reviews --json
-agt inbox reviews --verdict failed --verdict mixed --json
-```
+The **Review** button on an entry saves how that ask/report read (Postgres `agent_inbox.reviews`: verdict, note, tags). It does not wake the asker. That feedback is internal craft signal — not ana’s issue-review flow. To pull those points and turn them into work, use the `inbox-reviews` skill (its `scripts/list-reviews`, not a public inbox CLI).
 
 ## Post
 

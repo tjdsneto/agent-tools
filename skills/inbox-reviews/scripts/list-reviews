@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""List Tiago's Review-button feedback on inbox entries (internal triage helper)."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "modules" / "inbox" / "src"))
+
+from agent_inbox import db, store  # noqa: E402
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--verdict", action="append", dest="verdicts", choices=store.REVIEW_VERDICTS)
+    p.add_argument("--tag", action="append", dest="tags", choices=store.REVIEW_TAGS)
+    p.add_argument("--limit", type=int, default=50)
+    args = p.parse_args()
+    with db.connect() as conn:
+        rows = store.list_reviews(conn, verdicts=args.verdicts, tags=args.tags, limit=args.limit)
+    json.dump(rows, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
