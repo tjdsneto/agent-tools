@@ -12,3 +12,4 @@ build/
 .ana/
 .superpowers/
 .worktrees/
+modules/skill-manager/out/

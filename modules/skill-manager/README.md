@@ -1,10 +1,9 @@
 # skill-manager
 
-Permanent home for the multi-harness skill inventory and review UI that started
-in `tmp/global-skills-review/`. Collect skills across Claude Code, Cursor,
-Codex, shared `.agents`, Hermes, Gemini/Antigravity, and DeepSeek Harness;
-group them; mark value/destination in a local HTML board; plan install/uninstall
-actions with a dry-run-first CLI.
+Inventário multi-harness de skills + **app React** (TypeScript/Vite) em
+`https://agent-skills.home`. Coleta skills em Claude Code, Cursor, Codex,
+`.agents`, Hermes, Gemini/Antigravity e DeepSeek; agrupa; marca valor/destino
+na UI; planeja install/uninstall com CLI dry-run-first.
 
 **Export / copy summary is feedback only.** It is not authorization to uninstall.
 Real changes go through `actions.py` with an explicit `--apply` and a named target.
@@ -15,53 +14,40 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 |---|---|
 | `inventory.py` | Read-only collector → `out/inventory.json` |
 | `classify.py` | Semantic groups from `data/group-seed.json` → `out/functional-groups.json` |
-| `build.py` | Static UI → `out/review.html` |
+| `build.py` | Merges payload → `out/app-data.json` (+ markdown listing) |
 | `actions.py` | Locate / uninstall plan (dry-run default) across harnesses |
+| `serve.py` | Serves React `web/dist` + `/api/data` on `:8801` |
+| `web/` | React + TypeScript + Vite SPA (Review + Learning/Evals placeholders) |
 | `regenerate.sh` | inventory → classify → build |
-| `template*.html` | UI sources (versioned) |
 | `out/` | Generated artifacts (gitignored) |
 | `consider-later.md` | Packs already removed from global Claude that may return |
 
-## Regenerate the inventory and open the UI
+Legacy `template*.html` / monolithic `review.html` are **deprecated**; the React
+app is the UI.
+
+## Regenerate data + run the UI
 
 ```bash
 cd ~/projects/agent-tools/modules/skill-manager
 bash regenerate.sh
-open out/review.html
-# or: python3 -m http.server --directory out 8765
+cd web && npm install && npm run build && cd ..
+python3 serve.py
+# https://agent-skills.home/  (Caddy → :8801)
 ```
 
-`regenerate.sh` prints counts and warnings (unclassified skills, seed names not
-on this machine, read errors). Filters in the HTML: semantic group, origin/source,
-invocation means, surface, value, destination.
+Dev (hot reload on `:8801`, API from `out/app-data.json`):
 
-Mark value (keep/remove/reflect) and destination (global / project / on-demand)
-in the browser. Use **Preparar resumo** / **Baixar rascunho JSON** to export.
-Nothing in that flow touches installations.
+```bash
+bash regenerate.sh
+cd web && npm run dev
+```
+
+Rotas: `/` Review · `/learning` placeholder · `/evals` placeholder.
 
 ## Multi-harness actions (dry-run default)
 
-Documented test target used in development: `caveman` (directory under
-`~/.agents/skills` with symlinks on Cursor/Codex/Gemini/DSH). Replace with any
-skill directory name.
-
 ```bash
-# List hits
 python3 actions.py locate caveman
-
-# Plan uninstall (no changes)
-python3 actions.py uninstall caveman
-
-# Real removal — only when Tiago names the target
-python3 actions.py uninstall <name> --apply
-# Adapted forks stay blocked unless also --force-adapted
+python3 actions.py uninstall caveman          # dry-run
+python3 actions.py uninstall caveman --apply  # only with an explicit named target
 ```
-
-Each hit shows harness, path, symlink vs directory, whether it looks like an
-adapted fork, and the proposed action (`unlink`, `rmtree`, or `skip-confirm`).
-
-## Follow-ups (out of this module's first ship)
-
-- `learning-skill` — absorb durable lessons into skills from session evidence
-- Evals: skill-assisted vs plain model on fixed tasks
-- Optional board/inbox surface (this v1 is local HTML only)

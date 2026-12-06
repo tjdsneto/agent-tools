@@ -1,0 +1,46 @@
+export type Scope = 'global' | 'project' | 'on-demand'
+export type ValueState = 'keep' | 'remove' | 'reflect'
+
+export type Group = {
+  id: string
+  title: string
+  scope_proposal: Scope
+  reason: string
+  skills: string[]
+}
+
+export type Skill = {
+  id: string
+  name: string
+  description: string
+  surfaces: string[]
+  origins: string[]
+  invocation_means?: string[]
+  variants: number
+  occurrences: Array<{
+    surface: string
+    origin: string
+    status: string
+    path: string
+    canonical: string
+    excerpt?: string
+    excerpt_truncated?: boolean
+  }>
+  adapted_fork?: boolean
+}
+
+export type AppData = {
+  created_at: string
+  scope: string
+  skills: Skill[]
+  errors?: Array<{ path: string; error: string }>
+  warnings?: unknown[]
+  counts?: Record<string, number>
+  functional_groups: {
+    groups: Group[]
+    by_name: Record<string, string>
+    scope_labels: Record<Scope, string>
+  }
+  scope_overrides?: Record<string, { scope: Scope; reason: string }>
+  export_disclaimer?: string
+}

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Build the static review UI under out/. Proposals only — no install changes."""
+"""Build app-data.json (+ markdown listing) under out/. Proposals only — no install changes.
+
+The React app (web/) is the primary UI. Legacy review.html is no longer generated.
+"""
 from __future__ import annotations
 
 import json
-import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -12,12 +14,11 @@ ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
 
 
-def main() -> int:
+def merge_payload() -> dict:
     inventory_path = OUT / "inventory.json"
     taxonomy_path = OUT / "functional-groups.json"
     if not inventory_path.is_file() or not taxonomy_path.is_file():
-        print("error: run inventory.py then classify.py first", file=sys.stderr)
-        return 1
+        raise FileNotFoundError("run inventory.py then classify.py first")
 
     inventory = json.loads(inventory_path.read_text())
     taxonomy = json.loads(taxonomy_path.read_text())
@@ -85,43 +86,26 @@ def main() -> int:
         "Exportar ou copiar o resumo NÃO autoriza uninstall. É só feedback humano. "
         "Ações reais passam por actions.py com --apply e um alvo nomeado."
     )
+    return inventory
 
-    style_match = re.search(r"<style>(.*?)</style>", (ROOT / "template.html").read_text(), re.S)
-    assert style_match is not None
-    style = style_match.group(1)
-    data = (
-        json.dumps(inventory, ensure_ascii=False, separators=(",", ":"))
-        .replace("<", "\\u003c")
-        .replace(">", "\\u003e")
-        .replace("&", "\\u0026")
-    )
-    html = (
-        (ROOT / "template-grouped.html")
-        .read_text()
-        .replace("__BASE_STYLE__", style)
-        .replace("__INVENTORY__", data)
-    )
-    # Point browser storage at the permanent manager keys.
-    html = html.replace("global-skills-review-v1", "skill-manager-value-v1")
-    html = html.replace("global-skills-functional-review-v2", "skill-manager-meta-v2")
-    # Stronger export disclaimer in the export section.
-    html = html.replace(
-        "Nenhuma remoção será executada.",
-        "Exportar o resumo não autoriza uninstall. Nenhuma remoção será executada por esta página.",
-    )
-    if len(html.encode()) >= 2 * 1024 * 1024:
-        print("error: review.html would exceed 2 MiB", file=sys.stderr)
+
+def main() -> int:
+    try:
+        inventory = merge_payload()
+    except FileNotFoundError as e:
+        print(f"error: {e}", file=sys.stderr)
         return 1
 
+    taxonomy = inventory["functional_groups"]
+    overrides = inventory["scope_overrides"]
     all_names = [n for g in taxonomy["groups"] for n in g["skills"]]
     if len(all_names) != len(set(all_names)) or set(all_names) != {s["name"] for s in inventory["skills"]}:
         print("error: taxonomy/inventory name mismatch after classify", file=sys.stderr)
         return 1
 
-    (OUT / "review.html").write_text(html)
-    scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
-    if scripts:
-        (OUT / "check.js").write_text(scripts[0])
+    OUT.mkdir(parents=True, exist_ok=True)
+    payload_path = OUT / "app-data.json"
+    payload_path.write_text(json.dumps(inventory, ensure_ascii=False, indent=2))
 
     by_name = {s["name"]: s for s in inventory["skills"]}
     lines = [
@@ -154,6 +138,12 @@ def main() -> int:
         lines += [""]
     (OUT / "skills-agrupadas.md").write_text("\n".join(lines))
 
+    # Drop legacy monolithic HTML if present (React app is primary).
+    for legacy in ("review.html", "check.js"):
+        p = OUT / legacy
+        if p.is_file():
+            p.unlink()
+
     scope_proposals = Counter(
         overrides.get(s["name"], {}).get(
             "scope",
@@ -166,8 +156,7 @@ def main() -> int:
             {
                 "skills": len(all_names),
                 "groups": len(taxonomy["groups"]),
-                "html_bytes": len(html.encode()),
-                "out": str(OUT / "review.html"),
+                "app_data": str(payload_path),
                 "scope_proposals": dict(scope_proposals),
             },
             ensure_ascii=False,
