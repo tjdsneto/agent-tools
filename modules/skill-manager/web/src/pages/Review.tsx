@@ -23,7 +23,7 @@ const INVOCATION_LABELS: Record<string, string> = {
 
 const VALUE_KEY = 'skill-manager-value-v1'
 const META_KEY = 'skill-manager-meta-v2'
-const PAGE_SIZE = 12
+const PAGE_SIZE = 24
 
 type Meta = {
   groups: Record<string, string>
@@ -80,6 +80,8 @@ export function Review({ data }: Props) {
   const [page, setPage] = useState(0)
   const [summary, setSummary] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
+  /** Skill ids expanded on the current list; default collapsed so more fit on screen. */
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
 
   const persist = (nextDecisions: typeof decisions, nextMeta: Meta) => {
     localStorage.setItem(VALUE_KEY, JSON.stringify(nextDecisions))
@@ -383,9 +385,27 @@ export function Review({ data }: Props) {
         ))}
       </div>
 
-      <p className="muted">
-        {found.length} skills neste filtro · propostas de escopo não contam como decisões suas
-      </p>
+      <div className="list-toolbar">
+        <p className="muted" style={{ margin: 0 }}>
+          {found.length} skills neste filtro · propostas de escopo não contam como decisões suas
+        </p>
+        <div className="collapse-actions">
+          <button
+            type="button"
+            onClick={() => setExpanded(new Set(pageItems.map((s) => s.id)))}
+            disabled={pageItems.length === 0}
+          >
+            Expandir desta página
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpanded(new Set())}
+            disabled={expanded.size === 0}
+          >
+            Recolher todas
+          </button>
+        </div>
+      </div>
 
       <section className="list" aria-label="Lista agrupada de skills">
         {pageItems.length === 0 && <p className="muted">Nenhuma skill neste filtro.</p>}
@@ -394,6 +414,8 @@ export function Review({ data }: Props) {
           const showHeading = g.id !== previousGroup
           previousGroup = g.id
           const d = decisions[s.id]
+          const isOpen = expanded.has(s.id)
+          const desc = s.description || 'Sem descrição legível; veja os trechos e avisos.'
           return (
             <div key={s.id}>
               {showHeading && (
@@ -438,139 +460,169 @@ export function Review({ data }: Props) {
                   </div>
                 </div>
               )}
-              <article className="skill" data-state={d?.state || 'pending'}>
-                <div className="group-title">{g.title}</div>
-                <h2 style={{ margin: 0, fontSize: 18 }}>{s.name}</h2>
-                <div className="badges">
-                  {s.surfaces.map((x) => (
-                    <span key={x} className="badge">
-                      {x}
+              <article className={`skill${isOpen ? '' : ' is-collapsed'}`} data-state={d?.state || 'pending'}>
+                <div className="skill-summary">
+                  <button
+                    type="button"
+                    className="skill-toggle"
+                    aria-expanded={isOpen}
+                    aria-controls={`skill-body-${s.id}`}
+                    onClick={() => {
+                      const next = new Set(expanded)
+                      if (next.has(s.id)) next.delete(s.id)
+                      else next.add(s.id)
+                      setExpanded(next)
+                    }}
+                  >
+                    <span className="chevron" aria-hidden>
+                      {isOpen ? '▼' : '▶'}
                     </span>
-                  ))}
-                  {s.origins.map((x) => (
-                    <span key={x} className="badge">
-                      {x}
+                    <span className="skill-summary-main">
+                      <span className="group-title">{g.title}</span>
+                      <span className="skill-name">{s.name}</span>
+                      {!isOpen && (
+                        <span className="skill-one-liner muted">{desc}</span>
+                      )}
                     </span>
-                  ))}
-                  {(s.invocation_means || []).map((m) => (
-                    <span key={m} className="badge variant">
-                      {INVOCATION_LABELS[m] || m}
-                    </span>
-                  ))}
-                  {s.variants > 1 && (
-                    <span className="badge variant">{s.variants} variantes de conteúdo</span>
-                  )}
-                </div>
-                <p>{s.description || 'Sem descrição legível; veja os trechos e avisos.'}</p>
-                <div className="decisions" role="group" aria-label={`Valor de ${s.name}`}>
-                  {(['keep', 'remove', 'reflect'] as ValueState[]).map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      data-value={v}
-                      aria-pressed={d?.state === v}
-                      onClick={() => setValue(s.id, v)}
-                    >
-                      {VALUE_LABELS[v]}
-                    </button>
-                  ))}
-                  {d && (
-                    <button type="button" onClick={() => setValue(s.id, null)}>
-                      Limpar valor
-                    </button>
-                  )}
-                </div>
-                <div className="scope-choice">
-                  <p className="proposal">
-                    Sugestão de destino: {SCOPE_LABELS[proposedScope(s)]}
-                    {data.scope_overrides?.[s.name]?.reason
-                      ? ` · ${data.scope_overrides[s.name].reason}`
-                      : ' · proposta do grupo'}
-                  </p>
-                  <div className="scope-selects">
-                    <label className="field">
-                      Funcionalidade
-                      <select
-                        value={g.id}
-                        onChange={(e) =>
-                          updateMeta({ groups: { ...meta.groups, [s.id]: e.target.value } })
-                        }
+                  </button>
+                  <div className="decisions skill-summary-actions" role="group" aria-label={`Valor de ${s.name}`}>
+                    {(['keep', 'remove', 'reflect'] as ValueState[]).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        data-value={v}
+                        aria-pressed={d?.state === v}
+                        onClick={() => setValue(s.id, v)}
                       >
-                        {groups.map((gg) => (
-                          <option key={gg.id} value={gg.id}>
-                            {gg.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="field">
-                      Seu destino para esta skill
-                      <select
-                        value={meta.scopes[s.id] || ''}
-                        onChange={(e) => {
-                          const scopes = { ...meta.scopes }
-                          const v = e.target.value as Scope | ''
-                          if (v) scopes[s.id] = v
-                          else delete scopes[s.id]
-                          updateMeta({ scopes })
-                        }}
-                      >
-                        <option value="">Usar escolha do grupo / ainda não decidi</option>
-                        {(Object.keys(SCOPE_LABELS) as Scope[]).map((k) => (
-                          <option key={k} value={k}>
-                            {SCOPE_LABELS[k]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        {VALUE_LABELS[v]}
+                      </button>
+                    ))}
+                    {d && (
+                      <button type="button" onClick={() => setValue(s.id, null)}>
+                        Limpar
+                      </button>
+                    )}
                   </div>
-                  <p style={{ color: 'var(--green)', fontSize: 13 }}>
-                    {scopeOf(s)
-                      ? `Você indicou: ${SCOPE_LABELS[scopeOf(s) as Scope]}`
-                      : 'Você ainda não indicou um destino para esta skill.'}
-                  </p>
-                  <label className="field">
-                    Feedback desta skill
-                    <input
-                      value={meta.notes[s.id] || ''}
-                      maxLength={2000}
-                      placeholder="Ex.: só em projetos com convenções"
-                      onChange={(e) =>
-                        updateMeta({ notes: { ...meta.notes, [s.id]: e.target.value } })
-                      }
-                    />
-                  </label>
                 </div>
-                <details>
-                  <summary style={{ cursor: 'pointer', color: 'var(--muted)', padding: '12px 0' }}>
-                    {s.occurrences.length} origens · ler instruções
-                  </summary>
-                  {s.occurrences.map((o) => (
-                    <div key={`${o.path}-${o.surface}`} style={{ borderTop: '1px solid var(--line)', padding: '10px 0' }}>
-                      <p style={{ fontSize: 13 }}>
-                        {o.surface} · {o.origin} · {o.status}
-                      </p>
-                      <div style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11 }}>{o.path}</div>
-                      {o.excerpt && (
-                        <pre
-                          style={{
-                            whiteSpace: 'pre-wrap',
-                            background: '#f6f7f3',
-                            border: '1px solid var(--line)',
-                            borderRadius: 5,
-                            padding: 12,
-                            fontSize: 11,
-                            maxHeight: 280,
-                            overflow: 'auto',
-                          }}
-                        >
-                          {o.excerpt}
-                          {o.excerpt_truncated ? '\n[trecho limitado]' : ''}
-                        </pre>
+                {isOpen && (
+                  <div className="skill-body" id={`skill-body-${s.id}`}>
+                    <div className="badges">
+                      {s.surfaces.map((x) => (
+                        <span key={x} className="badge">
+                          {x}
+                        </span>
+                      ))}
+                      {s.origins.map((x) => (
+                        <span key={x} className="badge">
+                          {x}
+                        </span>
+                      ))}
+                      {(s.invocation_means || []).map((m) => (
+                        <span key={m} className="badge variant">
+                          {INVOCATION_LABELS[m] || m}
+                        </span>
+                      ))}
+                      {s.variants > 1 && (
+                        <span className="badge variant">{s.variants} variantes de conteúdo</span>
                       )}
                     </div>
-                  ))}
-                </details>
+                    <p>{desc}</p>
+                    <div className="scope-choice">
+                      <p className="proposal">
+                        Sugestão de destino: {SCOPE_LABELS[proposedScope(s)]}
+                        {data.scope_overrides?.[s.name]?.reason
+                          ? ` · ${data.scope_overrides[s.name].reason}`
+                          : ' · proposta do grupo'}
+                      </p>
+                      <div className="scope-selects">
+                        <label className="field">
+                          Funcionalidade
+                          <select
+                            value={g.id}
+                            onChange={(e) =>
+                              updateMeta({ groups: { ...meta.groups, [s.id]: e.target.value } })
+                            }
+                          >
+                            {groups.map((gg) => (
+                              <option key={gg.id} value={gg.id}>
+                                {gg.title}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="field">
+                          Seu destino para esta skill
+                          <select
+                            value={meta.scopes[s.id] || ''}
+                            onChange={(e) => {
+                              const scopes = { ...meta.scopes }
+                              const v = e.target.value as Scope | ''
+                              if (v) scopes[s.id] = v
+                              else delete scopes[s.id]
+                              updateMeta({ scopes })
+                            }}
+                          >
+                            <option value="">Usar escolha do grupo / ainda não decidi</option>
+                            {(Object.keys(SCOPE_LABELS) as Scope[]).map((k) => (
+                              <option key={k} value={k}>
+                                {SCOPE_LABELS[k]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <p style={{ color: 'var(--green)', fontSize: 13 }}>
+                        {scopeOf(s)
+                          ? `Você indicou: ${SCOPE_LABELS[scopeOf(s) as Scope]}`
+                          : 'Você ainda não indicou um destino para esta skill.'}
+                      </p>
+                      <label className="field">
+                        Feedback desta skill
+                        <input
+                          value={meta.notes[s.id] || ''}
+                          maxLength={2000}
+                          placeholder="Ex.: só em projetos com convenções"
+                          onChange={(e) =>
+                            updateMeta({ notes: { ...meta.notes, [s.id]: e.target.value } })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <details>
+                      <summary style={{ cursor: 'pointer', color: 'var(--muted)', padding: '12px 0' }}>
+                        {s.occurrences.length} origens · ler instruções
+                      </summary>
+                      {s.occurrences.map((o) => (
+                        <div
+                          key={`${o.path}-${o.surface}`}
+                          style={{ borderTop: '1px solid var(--line)', padding: '10px 0' }}
+                        >
+                          <p style={{ fontSize: 13 }}>
+                            {o.surface} · {o.origin} · {o.status}
+                          </p>
+                          <div style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11 }}>{o.path}</div>
+                          {o.excerpt && (
+                            <pre
+                              style={{
+                                whiteSpace: 'pre-wrap',
+                                background: '#f6f7f3',
+                                border: '1px solid var(--line)',
+                                borderRadius: 5,
+                                padding: 12,
+                                fontSize: 11,
+                                maxHeight: 280,
+                                overflow: 'auto',
+                              }}
+                            >
+                              {o.excerpt}
+                              {o.excerpt_truncated ? '\n[trecho limitado]' : ''}
+                            </pre>
+                          )}
+                        </div>
+                      ))}
+                    </details>
+                  </div>
+                )}
               </article>
             </div>
           )
