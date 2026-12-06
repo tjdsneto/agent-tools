@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -245,6 +246,61 @@ def save_review(
         )
     review = _load_review(conn, entry_id)
     return {"entry": entry_id, "event": "review", "review": review}
+
+
+def list_reviews(
+    conn: psycopg.Connection,
+    *,
+    verdicts: list[str] | None = None,
+    tags: list[str] | None = None,
+    limit: int = 50,
+) -> list[dict]:
+    """Reviews with enough entry context for triage. Newest first."""
+    where = ["1=1"]
+    params: list = []
+    if verdicts:
+        where.append("r.verdict = ANY(%s)")
+        params.append(verdicts)
+    if tags:
+        where.append("r.tags ?| %s")
+        params.append(tags)
+    params.append(max(1, min(limit, 200)))
+    rows = conn.execute(
+        f"""
+        SELECT r.entry_id, r.verdict, r.note, r.tags, r.updated_at,
+               e.kind, e.state, e.title, e.summary, e.priority,
+               e.engine, e.script, e.cwd
+        FROM reviews r
+        JOIN entries e ON e.id = r.entry_id
+        WHERE {" AND ".join(where)}
+        ORDER BY r.updated_at DESC
+        LIMIT %s
+        """,
+        params,
+    ).fetchall()
+    from agent_inbox.links import entry_url
+
+    out = []
+    for row in rows:
+        out.append(
+            {
+                "entry": row["entry_id"],
+                "url": entry_url(row["entry_id"]),
+                "verdict": row["verdict"],
+                "note": row["note"] or "",
+                "tags": list(row["tags"] or []),
+                "updated_at": _iso(row["updated_at"]),
+                "kind": row["kind"],
+                "state": row["state"],
+                "title": row["title"],
+                "summary": row["summary"] or "",
+                "priority": row["priority"],
+                "engine": row["engine"],
+                "script": row["script"],
+                "project": os.path.basename(row["cwd"] or "") or None,
+            }
+        )
+    return out
 
 
 def list_entries(

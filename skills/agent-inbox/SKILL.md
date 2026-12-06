@@ -202,6 +202,15 @@ agt inbox supersede ib-xxxx --by ib-yyyy    # a newer question replaces it
 agt inbox get ib-xxxx                       # current state and answer, as JSON
 ```
 
+## Reviews
+
+The Review button on an entry writes to Postgres `agent_inbox.reviews` (one row per entry: verdict, note, tags). It does not wake the asker. To read them for skill work and turn points into ana issues, use the `inbox-reviews` skill:
+
+```bash
+agt inbox reviews --json
+agt inbox reviews --verdict failed --verdict mixed --json
+```
+
 ## Post
 
 A post is information, with no answer. It takes the same `title`, `summary`, `detail`, `html` and `priority` (default `low`), and no control. Only an `urgent` post reaches Telegram.
