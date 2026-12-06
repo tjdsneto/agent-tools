@@ -62,14 +62,22 @@ a {{ color: var(--link); text-underline-offset: 2px; }}
 :focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 input, textarea, select, button {{ font: inherit; color: inherit; caret-color: var(--accent); }}
 .bar {{ position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); }}
-.bar-in {{ max-width: 720px; margin: 0 auto; height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }}
+.bar-in {{ max-width: 720px; margin: 0 auto; height: 56px; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }}
 .bar h1 {{ margin: 0; font-size: 20px; line-height: 1.2; font-weight: 650; }}
 .back {{ display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -10px; padding: 0 10px;
   border-radius: 10px; font-weight: 550; text-decoration: none; }}
 .back svg {{ width: 20px; height: 20px; }}
 .back:hover {{ background: var(--surf); }}
 .count {{ color: var(--mute); font-size: 15px; font-variant-numeric: tabular-nums; }}
-main {{ max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }}
+main {{ max-width: 720px; margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }}
+.pane-toggle {{ display: none; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 0; border-radius: 18px;
+  background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600; cursor: pointer; }}
+.split .pane-toggle {{ display: inline-flex; }}
+.pane-toggle svg {{ width: 18px; height: 18px; }}
+.pane-toggle:hover {{ background: var(--line); }}
+.pane-toggle[aria-expanded="true"] {{ background: var(--blue-t); color: var(--blue-i); }}
+.pane-scrim {{ display: none; }}
 .notice {{ margin: 0 0 16px; padding: 12px 14px; border-radius: 12px; background: var(--blue-t); color: var(--blue-i); }}
 .notice.err {{ background: var(--red-t); color: var(--red-i); }}
 .notice.warn {{ background: var(--amber-t); color: var(--amber-i); }}
@@ -337,10 +345,13 @@ dialog.review menu .btn.primary {{ width: auto; }}
   .title {{ font-size: 26px; }}
 }}
 .pane {{ display: none; }}
+/* Entry view: use the full viewport. Markdown keeps a reading measure; the agent frame can use the column. */
 @media (min-width: 1100px) {{
-  .split .bar-in {{ max-width: 1240px; }}
-  .split-body {{ display: grid; grid-template-columns: 380px minmax(0, 1fr); max-width: 1240px; margin: 0 auto; }}
+  .split .bar-in {{ max-width: none; }}
+  .split-body {{ display: grid; grid-template-columns: 300px minmax(0, 1fr); max-width: none; margin: 0; min-height: calc(100vh - 57px); }}
+  .split.pane-collapsed .split-body {{ grid-template-columns: minmax(0, 1fr); }}
   .pane {{ display: block; position: sticky; top: 57px; height: calc(100vh - 57px); overflow-y: auto; border-right: 1px solid var(--line); }}
+  .split.pane-collapsed .pane {{ display: none; }}
   .pane .tabs {{ position: sticky; top: 0; z-index: 1; margin: 0; padding: 12px 12px 8px; background: var(--bg);
     gap: 6px; mask-image: none; -webkit-mask-image: none; }}
   .pane .tabs a {{ padding: 0 10px; font-size: 14px; }}
@@ -352,7 +363,25 @@ dialog.review menu .btn.primary {{ width: auto; }}
   .pane .row .chips {{ justify-content: flex-start; margin-top: 4px; }}
   .pane .row[aria-current="page"] {{ background: var(--line); }}
   .pane .row[aria-current="page"] .kb {{ box-shadow: 0 0 0 2px var(--line); }}
-  .split-body main {{ max-width: 760px; margin: 0; padding: 24px 40px 48px; }}
+  .split-body main {{ max-width: none; width: 100%; margin: 0; padding: 24px clamp(16px, 3vw, 48px) 48px; }}
+}}
+/* Below the split breakpoint the list is a drawer over the entry (tablet + phone). */
+@media (max-width: 1099px) {{
+  .split .bar-in {{ max-width: none; }}
+  .split .pane {{
+    display: none; position: fixed; z-index: 4; top: 57px; left: 0; bottom: 0;
+    width: min(360px, 92vw); max-width: 100%; background: var(--bg); border-right: 1px solid var(--line);
+    overflow-y: auto; box-shadow: 8px 0 24px rgb(0 0 0 / .14);
+    padding-bottom: env(safe-area-inset-bottom);
+  }}
+  .split.pane-open .pane {{ display: block; }}
+  .split.pane-open .pane-scrim {{
+    display: block; position: fixed; z-index: 3; inset: 57px 0 0 0; border: 0; padding: 0;
+    background: rgb(0 0 0 / .35); cursor: pointer;
+  }}
+  .split-body main {{ max-width: none; width: 100%; margin: 0; padding: 16px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }}
+  .split .pane .tabs {{ margin: 0; padding: 12px 12px 8px; gap: 6px; mask-image: none; -webkit-mask-image: none; }}
+  .split .pane .list {{ margin: 0; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
   .btn:active {{ transform: none; }}
@@ -434,6 +463,49 @@ document.querySelectorAll("[data-ticks]").forEach((el) => {
   try { before = sessionStorage.getItem(key); sessionStorage.setItem(key, now); } catch (e) {}
   if (before === "sent" && now === "delivered") el.classList.add("landed");
 });
+// Entry list: collapsible on wide screens (remembered), drawer on narrow ones. L toggles.
+(function () {
+  const body = document.body;
+  if (!body.classList.contains("split")) return;
+  const btn = document.querySelector(".pane-toggle");
+  const scrim = document.querySelector(".pane-scrim");
+  const key = "inbox-pane";
+  const mq = window.matchMedia("(min-width: 1100px)");
+  const storedCollapsed = () => { try { return localStorage.getItem(key) === "collapsed"; } catch (e) { return false; } };
+  const sync = () => {
+    const wide = mq.matches;
+    if (wide) {
+      body.classList.toggle("pane-collapsed", storedCollapsed());
+      body.classList.remove("pane-open");
+    } else {
+      body.classList.remove("pane-collapsed");
+    }
+    const open = wide ? !body.classList.contains("pane-collapsed") : body.classList.contains("pane-open");
+    if (btn) {
+      btn.setAttribute("aria-expanded", String(open));
+      btn.title = open ? "Hide list (L)" : "Show list (L)";
+    }
+  };
+  const toggle = () => {
+    if (mq.matches) {
+      const next = !body.classList.contains("pane-collapsed");
+      body.classList.toggle("pane-collapsed", next);
+      try { localStorage.setItem(key, next ? "collapsed" : "open"); } catch (e) {}
+    } else {
+      body.classList.toggle("pane-open");
+    }
+    sync();
+  };
+  if (btn) btn.addEventListener("click", toggle);
+  if (scrim) scrim.addEventListener("click", () => { body.classList.remove("pane-open"); sync(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
+    if (e.key === "Escape" && body.classList.contains("pane-open")) { e.preventDefault(); body.classList.remove("pane-open"); sync(); return; }
+    if (e.key === "l" || e.key === "L") { e.preventDefault(); toggle(); }
+  });
+  mq.addEventListener("change", sync);
+  sync();
+})();
 const frame = document.querySelector(".frame iframe");
 // A touched page keeps its fields, but the agent's picture and the conversation still catch up:
 // a newer picture has a new src, swapped into the same frame.
@@ -810,6 +882,14 @@ def _bar(left: str, count: int | None, tools: str = "") -> str:
     if tools:
         right = f'<div class="tools">{right}{tools}</div>'
     return f'<header class="bar"><div class="bar-in">{left}{right}</div></header>'
+
+
+# Shown on entry pages that carry the feed pane. Wide: collapses the column. Narrow: opens a drawer.
+_PANE_TOGGLE = (
+    '<button type="button" class="pane-toggle" aria-controls="inbox-pane" aria-expanded="true" title="Hide list (L)">'
+    '<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M3 4h14v2H3zm0 5h14v2H3zm0 5h14v2H3z"/></svg>'
+    '<span class="lg">List</span></button>'
+)
 
 
 def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False) -> str:
@@ -1234,14 +1314,17 @@ def _entry_page(
     # An urgent entry already carries the Urgent chip.
     kind = "Report" if entry["kind"] == "post" else ("Question" if entry.get("priority") == "urgent" else "Normal priority")
     body = ' class="split"' if sidebar is not None else ""
-    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_BACK, waiting, _step(next_id))]
+    tools = (_PANE_TOGGLE + _step(next_id)) if sidebar is not None else _step(next_id)
+    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_BACK, waiting, tools)]
     if sidebar is not None:
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
         listed = sidebar if any(row["id"] == entry["id"] for row in sidebar) else [entry, *sidebar]
         rows = "".join(_card(row, pick=False, current=row["id"] == entry["id"]) for row in listed)
         pills = _pane_tabs(entry["id"], qs or {})
         parts.append(
-            f'<div class="split-body"><nav class="pane" aria-label="Inbox entries">{pills}<ul class="list">{rows}</ul></nav>'
+            f'<div class="split-body"><nav class="pane" id="inbox-pane" aria-label="Inbox entries">{pills}'
+            f'<ul class="list">{rows}</ul></nav>'
+            f'<button type="button" class="pane-scrim" aria-label="Close list" tabindex="-1"></button>'
         )
     parts.append("<main>")
     if error:

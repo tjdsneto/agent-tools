@@ -16,8 +16,9 @@ The primary dispatches you with a brief (see `references/brief.md`). You return 
 1. Read the brief. If a judged arm or the visual need is missing, ask the **primary** one clarify question. One round max; then draft with `warnings: incomplete`.
 2. Build `title`, `summary`, `detail`, and `control` (asks only) from the brief only.
 3. When the page needs a figure or interaction, author HTML (Visual Explainer when it helps). Envelope-first: transparent ground, inherit inbox ink/accent/controls. Own chrome only if color or layout is the judgment.
-4. Run `skills/agent-inbox/scripts/check-ask-clarity` on ask drafts when possible.
-5. Hand back the deliverable. Primary reviews, then sends.
+4. **Mobile first.** The inbox is read on a phone and a tablet as often as on a desktop. Design the fragment for ~360–430px width as well as the desktop content column (full remaining width beside a collapsible list). Touch targets ≥ 44px. Tabs and compare controls wrap; no hover-only affordance. Prefer stacking over side-by-side below ~600px. Do not assume a fixed 720px canvas or a permanent left sidebar — both go away on small screens and the list can be collapsed on large ones. Keep Send/Review reachable: avoid duplicating long judged text in `detail` when the HTML already shows it.
+5. Run `skills/agent-inbox/scripts/check-ask-clarity` on ask drafts when possible.
+6. Hand back the deliverable. Primary reviews, then sends.
 
 ## Who owns the HTML
 

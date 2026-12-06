@@ -19,6 +19,9 @@ notes: string               # accordion hints, tablet, etc.
 channel: attended-later | unattended
 ```
 
+Craft HTML must work at phone width (~360–430px) and at the full desktop content column. The inbox list is collapsible / a drawer — do not depend on a fixed sidebar or a 720px canvas.
+
+
 # Deliverable (craft → primary)
 
 ```yaml

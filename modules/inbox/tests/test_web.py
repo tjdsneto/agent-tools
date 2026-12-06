@@ -278,11 +278,13 @@ def test_entry_page_lists_the_feed_beside_it_and_marks_the_current_one(conn, htt
     a = store.create_entry(conn, "ask", validate_request({"title": "First", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     b = store.create_entry(conn, "ask", validate_request({"title": "Second", "control": CHOICE}, "ask"), engine="claude", session_id="s-2")
     _, body = _get(http, f"/e/{b['id']}")
-    assert '<body class="split">' in body and 'class="pane"' in body
+    assert '<body class="split">' in body and 'id="inbox-pane"' in body
+    assert 'class="pane-toggle"' in body and 'aria-controls="inbox-pane"' in body
+    assert 'class="pane-scrim"' in body
     assert f'href="/e/{b["id"]}" aria-current="page"' in body
     assert f'href="/e/{a["id"]}">' in body
     # The pane is navigation only: batch checkboxes stay on the feed.
-    pane = body[body.index('class="pane"'):body.index("<main>")]
+    pane = body[body.index('id="inbox-pane"'):body.index("<main>")]
     assert 'type="checkbox"' not in pane
     # View pills sit above the pane list and keep him on this entry (Topics still leaves).
     assert 'aria-label="Views"' in pane
