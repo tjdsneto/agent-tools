@@ -16,9 +16,11 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 | `classify.py` | Semantic groups from `data/group-seed.json` → `out/functional-groups.json` |
 | `build.py` | Merges payload → `out/app-data.json` (+ markdown listing) |
 | `actions.py` | Locate / uninstall plan (dry-run default) across harnesses |
-| `serve.py` | Serves React `web/dist` + `/api/data` on `:8801` |
+| `serve.py` | Serves React `web/dist` + `/api/data` + localhost `POST /api/refresh` on `:8801` |
+| `refresh.sh` | Debounced regenerate (button / WatchPaths / interval) |
 | `web/` | React + TypeScript + Vite SPA (Review + Learning/Evals placeholders) |
 | `regenerate.sh` | inventory → classify → build |
+| `launchd/com.tjdsneto.skill-manager-refresh.plist` | WatchPaths on skill roots + 30m `StartInterval` |
 | `out/` | Generated artifacts (gitignored) |
 | `consider-later.md` | Packs already removed from global Claude that may return |
 
@@ -38,6 +40,13 @@ cd web && npm install && npm run build && cd ..
 
 After UI or data changes: rebuild and/or regenerate, then
 `launchctl kickstart -k gui/$(id -u)/com.tjdsneto.skill-manager` (or re-run `./install.sh`).
+
+**Inventory refresh** (besides the nav button):
+
+- Launchd `com.tjdsneto.skill-manager-refresh` watches harness skill roots (`WatchPaths`),
+  runs at load, and every 30 minutes; `refresh.sh` debounces to ≥90s and serializes runs.
+- The SPA polls `/api/data` every 60s so a background refresh shows without a hard reload.
+- Manual: `bash refresh.sh --force` or `POST /api/refresh` (localhost only).
 
 Dev (hot reload on `:8801`, API from `out/app-data.json` — stop launchd first or use another port):
 

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.tjdsneto.skill-manager-refresh</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>__ROOT__/modules/skill-manager/refresh.sh</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__ROOT__/modules/skill-manager</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>1800</integer>
+	<key>ThrottleInterval</key>
+	<integer>120</integer>
+	<key>WatchPaths</key>
+	<array>
+		<string>__HOME__/.claude/skills</string>
+		<string>__HOME__/.claude/plugins/installed_plugins.json</string>
+		<string>__HOME__/.cursor/skills</string>
+		<string>__HOME__/.codex/skills</string>
+		<string>__HOME__/.agents/skills</string>
+		<string>__HOME__/.hermes/skills</string>
+		<string>__HOME__/.gemini/config/skills</string>
+		<string>__HOME__/.dsh/skills</string>
+	</array>
+	<key>StandardOutPath</key>
+	<string>__ROOT__/modules/skill-manager/tmp/refresh.log</string>
+	<key>StandardErrorPath</key>
+	<string>__ROOT__/modules/skill-manager/tmp/refresh.log</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>SKILL_MANAGER_REFRESH_MIN_SECONDS</key>
+		<string>90</string>
+	</dict>
+</dict>
+</plist>

@@ -184,6 +184,18 @@ if [ -f "$SKILL_MGR_PLIST_SRC" ]; then
   reload_agent com.tjdsneto.skill-manager "$SKILL_MGR_PLIST_DST"
 fi
 
+# skill-manager inventory refresh: WatchPaths on skill roots + 30m interval (debounced).
+SKILL_MGR_REFRESH_SRC="$ROOT/modules/skill-manager/launchd/com.tjdsneto.skill-manager-refresh.plist"
+SKILL_MGR_REFRESH_DST="$HOME/Library/LaunchAgents/com.tjdsneto.skill-manager-refresh.plist"
+if [ -f "$SKILL_MGR_REFRESH_SRC" ]; then
+  mkdir -p "$ROOT/modules/skill-manager/tmp"
+  mkdir -p "$(dirname "$SKILL_MGR_REFRESH_DST")"
+  chmod +x "$ROOT/modules/skill-manager/refresh.sh" 2>/dev/null || true
+  sed -e "s|__ROOT__|$ROOT|g" -e "s|__HOME__|$HOME|g" \
+      "$SKILL_MGR_REFRESH_SRC" > "$SKILL_MGR_REFRESH_DST"
+  reload_agent com.tjdsneto.skill-manager-refresh "$SKILL_MGR_REFRESH_DST"
+fi
+
 # Inbox UI on the tailnet. 443 stays the existing Funnel; these are extra ports.
 if command -v tailscale >/dev/null; then
   tailscale serve --bg --yes --https=8444 http://127.0.0.1:8797

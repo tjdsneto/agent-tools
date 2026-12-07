@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import mimetypes
+import json
 import os
+import subprocess
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -12,7 +13,23 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
 DIST = ROOT / "web" / "dist"
+TMP = ROOT / "tmp"
 DEFAULT_PORT = 8801
+
+
+def _json_response(handler: SimpleHTTPRequestHandler, code: int, payload: dict) -> None:
+    body = json.dumps(payload, ensure_ascii=False).encode()
+    handler.send_response(code)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def _localhost_only(handler: SimpleHTTPRequestHandler) -> bool:
+    host = handler.client_address[0]
+    return host in {"127.0.0.1", "::1"}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -22,6 +39,26 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
+
+        if path == "/api/meta":
+            data_path = OUT / "app-data.json"
+            stamp = TMP / "last-refresh"
+            created = None
+            if data_path.is_file():
+                try:
+                    created = json.loads(data_path.read_text()).get("created_at")
+                except Exception:
+                    created = None
+            _json_response(
+                self,
+                200,
+                {
+                    "created_at": created,
+                    "last_refresh_unix": int(stamp.read_text().strip()) if stamp.is_file() else None,
+                    "app_data_present": data_path.is_file(),
+                },
+            )
+            return
 
         if path in ("/api/data", "/api/app-data.json", "/data/app-data.json"):
             data_path = OUT / "app-data.json"
@@ -58,6 +95,51 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path != "/api/refresh":
+            self.send_error(404)
+            return
+        if not _localhost_only(self):
+            _json_response(self, 403, {"ok": False, "error": "refresh only from localhost"})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            self.rfile.read(length)
+        TMP.mkdir(parents=True, exist_ok=True)
+        script = ROOT / "refresh.sh"
+        try:
+            proc = subprocess.run(
+                ["bash", str(script), "--force"],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            _json_response(self, 504, {"ok": False, "error": "refresh timed out"})
+            return
+        ok = proc.returncode == 0
+        created = None
+        data_path = OUT / "app-data.json"
+        if data_path.is_file():
+            try:
+                created = json.loads(data_path.read_text()).get("created_at")
+            except Exception:
+                created = None
+        _json_response(
+            self,
+            200 if ok else 500,
+            {
+                "ok": ok,
+                "returncode": proc.returncode,
+                "stdout": (proc.stdout or "")[-2000:],
+                "stderr": (proc.stderr or "")[-2000:],
+                "created_at": created,
+            },
+        )
 
     def log_message(self, fmt: str, *args) -> None:
         if os.environ.get("SKILL_MANAGER_SERVE_QUIET"):

@@ -1,11 +1,22 @@
 import react from '@vitejs/plugin-react'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
-const appDataPath = path.resolve(rootDir, '../out/app-data.json')
+const moduleRoot = path.resolve(rootDir, '..')
+const appDataPath = path.resolve(moduleRoot, 'out/app-data.json')
+const refreshScript = path.resolve(moduleRoot, 'refresh.sh')
+
+function json(res: import('http').ServerResponse, code: number, payload: unknown) {
+  const body = JSON.stringify(payload)
+  res.statusCode = code
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(body)
+}
 
 function appDataApi(): Plugin {
   return {
@@ -21,6 +32,33 @@ function appDataApi(): Plugin {
         res.setHeader('Content-Type', 'application/json; charset=utf-8')
         res.setHeader('Cache-Control', 'no-store')
         fs.createReadStream(appDataPath).pipe(res)
+      })
+      server.middlewares.use('/api/refresh', (req, res) => {
+        if (req.method !== 'POST') {
+          json(res, 405, { ok: false, error: 'POST only' })
+          return
+        }
+        const proc = spawnSync('bash', [refreshScript, '--force'], {
+          cwd: moduleRoot,
+          encoding: 'utf8',
+          timeout: 180_000,
+        })
+        let created: string | undefined
+        if (fs.existsSync(appDataPath)) {
+          try {
+            created = JSON.parse(fs.readFileSync(appDataPath, 'utf8')).created_at
+          } catch {
+            created = undefined
+          }
+        }
+        const ok = proc.status === 0
+        json(res, ok ? 200 : 500, {
+          ok,
+          returncode: proc.status,
+          stdout: (proc.stdout || '').slice(-2000),
+          stderr: (proc.stderr || '').slice(-2000),
+          created_at: created,
+        })
       })
     },
   }

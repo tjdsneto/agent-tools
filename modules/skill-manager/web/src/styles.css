@@ -96,6 +96,35 @@ button.primary {
   color: #fff;
 }
 
+.nav-spacer {
+  flex: 1;
+  min-width: 12px;
+}
+
+.nav-refresh {
+  min-height: 36px;
+  padding: 6px 12px;
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+
+.nav-refresh:hover:not(:disabled) {
+  background: #334038;
+}
+
+.nav-stamp {
+  font-size: 12px;
+}
+
+.refresh-banner {
+  padding: 8px 22px;
+  background: #e7f0e8;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+
 main.page {
   max-width: 1060px;
   margin: auto;
