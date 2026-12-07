@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useMemo, useState } from 'react'
 import { AgentCallout } from '../components/AgentCallout'
 import { DecisionButtons } from '../components/DecisionButtons'
+import { SkillCard } from '../components/SkillCard'
 import {
   INVOCATION_LABELS,
   SCOPE_LABELS,
@@ -12,6 +13,8 @@ import {
   saveDecisions,
 } from '../decisions'
 import type { AppData, DecisionMeta, Group, Scope, Skill, ValueState } from '../types'
+
+const PAGE_SIZE = 24
 
 type Props = { data: AppData }
 
@@ -31,6 +34,9 @@ export function Review({ data }: Props) {
   const [summary, setSummary] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
   const [openGroups, setOpenGroups] = useState<Set<string> | null>(null)
+  const [viewMode, setViewMode] = useState<'list' | 'cards'>('list')
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const [page, setPage] = useState(0)
 
   const persist = (nextDecisions: typeof decisions, nextMeta: DecisionMeta) => {
     saveDecisions(nextDecisions, nextMeta)
@@ -95,13 +101,16 @@ export function Review({ data }: Props) {
     return new Set(groupedFound.map((row) => row.group.id))
   }, [openGroups, groupedFound])
 
+  const pageCount = Math.max(1, Math.ceil(found.length / PAGE_SIZE))
+  const safePage = Math.min(page, pageCount - 1)
+  const pageItems = found.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
+
   const valueCounts = useMemo(() => {
     const c: Record<'pending' | ValueState, number> = {
       pending: 0,
       enable: 0,
       disable: 0,
       uninstall: 0,
-      review: 0,
     }
     for (const s of data.skills) c[decisions[s.id]?.state || 'pending']++
     return c
@@ -174,14 +183,16 @@ export function Review({ data }: Props) {
     return lines.join('\n')
   }
 
+  let previousGroup = ''
+
   return (
     <main className="page">
       <AgentCallout />
-      <div className="eyebrow">Lista · clique no nome para o detalhe completo</div>
+      <div className="eyebrow">Lista rápida ou cards completos · Revisar abre a página da skill</div>
       <h1>Review de skills</h1>
       <p className="lead">
-        Marque intenção na lista; abra uma skill para ver origens, trechos e adjacentes do grupo.
-        Nada é instalado ou removido por esta página.
+        <strong>Revisar</strong> abre o conteúdo completo (como os cards). Habilitar / Desabilitar /
+        Desinstalar são intenções para o agente. Nada muda no disco por esta página.
       </p>
 
       <div className="stats">
@@ -208,13 +219,22 @@ export function Review({ data }: Props) {
           Buscar
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setPage(0)
+            }}
             placeholder="nome, descrição, origem…"
           />
         </label>
         <label className="field">
           Grupo
-          <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+          <select
+            value={groupFilter}
+            onChange={(e) => {
+              setGroupFilter(e.target.value)
+              setPage(0)
+            }}
+          >
             <option value="">Todos</option>
             {groups.map((g) => (
               <option key={g.id} value={g.id}>
@@ -225,7 +245,13 @@ export function Review({ data }: Props) {
         </label>
         <label className="field">
           Surface
-          <select value={surface} onChange={(e) => setSurface(e.target.value)}>
+          <select
+            value={surface}
+            onChange={(e) => {
+              setSurface(e.target.value)
+              setPage(0)
+            }}
+          >
             <option value="">Todas</option>
             {surfaces.map((s) => (
               <option key={s} value={s}>
@@ -236,7 +262,13 @@ export function Review({ data }: Props) {
         </label>
         <label className="field">
           Origem
-          <select value={origin} onChange={(e) => setOrigin(e.target.value)}>
+          <select
+            value={origin}
+            onChange={(e) => {
+              setOrigin(e.target.value)
+              setPage(0)
+            }}
+          >
             <option value="">Todas</option>
             {origins.map((o) => (
               <option key={o} value={o}>
@@ -247,7 +279,13 @@ export function Review({ data }: Props) {
         </label>
         <label className="field">
           Invocação
-          <select value={invocation} onChange={(e) => setInvocation(e.target.value)}>
+          <select
+            value={invocation}
+            onChange={(e) => {
+              setInvocation(e.target.value)
+              setPage(0)
+            }}
+          >
             <option value="">Todas</option>
             {invocations.map((m) => (
               <option key={m} value={m}>
@@ -258,7 +296,13 @@ export function Review({ data }: Props) {
         </label>
         <label className="field">
           Destino indicado
-          <select value={scopeFilter} onChange={(e) => setScopeFilter(e.target.value)}>
+          <select
+            value={scopeFilter}
+            onChange={(e) => {
+              setScopeFilter(e.target.value)
+              setPage(0)
+            }}
+          >
             <option value="">Todos</option>
             <option value="undecided">Ainda não indiquei</option>
             <option value="global">Global</option>
@@ -268,7 +312,13 @@ export function Review({ data }: Props) {
         </label>
         <label className="field">
           Proposta de destino
-          <select value={proposalFilter} onChange={(e) => setProposalFilter(e.target.value)}>
+          <select
+            value={proposalFilter}
+            onChange={(e) => {
+              setProposalFilter(e.target.value)
+              setPage(0)
+            }}
+          >
             <option value="">Todas</option>
             <option value="global">Global</option>
             <option value="project">Por projeto</option>
@@ -289,7 +339,10 @@ export function Review({ data }: Props) {
             key={k}
             type="button"
             aria-pressed={filter === k}
-            onClick={() => setFilter(k)}
+            onClick={() => {
+              setFilter(k)
+              setPage(0)
+            }}
           >
             {label}
           </button>
@@ -298,118 +351,198 @@ export function Review({ data }: Props) {
 
       <div className="list-toolbar">
         <p className="muted" style={{ margin: 0 }}>
-          {found.length} skills neste filtro · abra o detalhe para trechos e adjacentes
+          {found.length} skills neste filtro
         </p>
         <div className="collapse-actions">
-          <button
-            type="button"
-            onClick={() => setOpenGroups(new Set(groupedFound.map((row) => row.group.id)))}
-            disabled={groupedFound.length === 0}
-          >
-            Expandir grupos
-          </button>
-          <button
-            type="button"
-            onClick={() => setOpenGroups(new Set())}
-            disabled={effectiveOpenGroups.size === 0}
-          >
-            Recolher grupos
-          </button>
+          <div className="view-mode" role="group" aria-label="Modo de visualização">
+            <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>
+              Lista
+            </button>
+            <button type="button" aria-pressed={viewMode === 'cards'} onClick={() => setViewMode('cards')}>
+              Cards (completo)
+            </button>
+          </div>
+          {viewMode === 'list' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setOpenGroups(new Set(groupedFound.map((row) => row.group.id)))}
+                disabled={groupedFound.length === 0}
+              >
+                Expandir grupos
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenGroups(new Set())}
+                disabled={effectiveOpenGroups.size === 0}
+              >
+                Recolher grupos
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setExpanded(new Set(pageItems.map((s) => s.id)))}
+                disabled={pageItems.length === 0}
+              >
+                Expandir desta página
+              </button>
+              <button type="button" onClick={() => setExpanded(new Set())} disabled={expanded.size === 0}>
+                Recolher cards
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      <section className="simple-list" aria-label="Lista por grupo">
-        {groupedFound.length === 0 && <p className="muted">Nenhuma skill neste filtro.</p>}
-        {groupedFound.map(({ group: g, skills: members }) => {
-          const open = effectiveOpenGroups.has(g.id)
-          return (
-            <div key={g.id} className="simple-group">
-              <button
-                type="button"
-                className="simple-group-toggle"
-                aria-expanded={open}
-                onClick={() => {
-                  const next = new Set(effectiveOpenGroups)
-                  if (next.has(g.id)) next.delete(g.id)
-                  else next.add(g.id)
-                  setOpenGroups(next)
-                }}
-              >
-                <span className="chevron" aria-hidden>
-                  {open ? '▼' : '▶'}
-                </span>
-                <span className="simple-group-title">{g.title}</span>
-                <span className="badge">{members.length}</span>
-                <span className="badge variant">{SCOPE_LABELS[g.scope_proposal]}</span>
-              </button>
-              {open && (
-                <>
-                  <div className="group-list-meta">
-                    <p className="muted" style={{ margin: '8px 0' }}>
-                      {g.reason}
-                    </p>
-                    <div className="scope-selects">
-                      <label className="field">
-                        Destino do grupo
-                        <select
-                          value={meta.groupScopes[g.id] || ''}
-                          onChange={(e) => {
-                            const groupScopes = { ...meta.groupScopes }
-                            const v = e.target.value as Scope | ''
-                            if (v) groupScopes[g.id] = v
-                            else delete groupScopes[g.id]
-                            updateMeta({ groupScopes })
-                          }}
-                        >
-                          <option value="">Ainda não decidi</option>
-                          {(Object.keys(SCOPE_LABELS) as Scope[]).map((k) => (
-                            <option key={k} value={k}>
-                              {SCOPE_LABELS[k]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="field">
-                        Nota do grupo
-                        <input
-                          value={meta.groupNotes[g.id] || ''}
-                          maxLength={2000}
-                          placeholder="O que separar ou preservar?"
-                          onChange={(e) =>
-                            updateMeta({ groupNotes: { ...meta.groupNotes, [g.id]: e.target.value } })
-                          }
-                        />
-                      </label>
-                    </div>
-                  </div>
-                  <ul className="simple-children">
-                    {members.map((s) => {
-                      const d = decisions[s.id]
-                      const desc = s.description || ''
-                      return (
-                        <li key={s.id} className="simple-child" data-state={d?.state || 'pending'}>
-                          <div className="simple-child-main">
-                            <Link className="skill-name" to={`/skills/${encodeURIComponent(s.id)}`}>
-                              {s.name}
-                            </Link>
-                            {desc && <span className="skill-one-liner muted">{desc}</span>}
-                          </div>
-                          <DecisionButtons
-                            name={s.name}
-                            state={d?.state}
-                            onChange={(v) => setValue(s.id, v)}
-                            compact
+      {viewMode === 'list' && (
+        <section className="simple-list" aria-label="Lista por grupo">
+          {groupedFound.length === 0 && <p className="muted">Nenhuma skill neste filtro.</p>}
+          {groupedFound.map(({ group: g, skills: members }) => {
+            const open = effectiveOpenGroups.has(g.id)
+            return (
+              <div key={g.id} className="simple-group">
+                <button
+                  type="button"
+                  className="simple-group-toggle"
+                  aria-expanded={open}
+                  onClick={() => {
+                    const next = new Set(effectiveOpenGroups)
+                    if (next.has(g.id)) next.delete(g.id)
+                    else next.add(g.id)
+                    setOpenGroups(next)
+                  }}
+                >
+                  <span className="chevron" aria-hidden>
+                    {open ? '▼' : '▶'}
+                  </span>
+                  <span className="simple-group-title">{g.title}</span>
+                  <span className="badge">{members.length}</span>
+                  <span className="badge variant">{SCOPE_LABELS[g.scope_proposal]}</span>
+                </button>
+                {open && (
+                  <>
+                    <div className="group-list-meta">
+                      <p className="muted" style={{ margin: '8px 0' }}>
+                        {g.reason}
+                      </p>
+                      <div className="scope-selects">
+                        <label className="field">
+                          Destino do grupo
+                          <select
+                            value={meta.groupScopes[g.id] || ''}
+                            onChange={(e) => {
+                              const groupScopes = { ...meta.groupScopes }
+                              const v = e.target.value as Scope | ''
+                              if (v) groupScopes[g.id] = v
+                              else delete groupScopes[g.id]
+                              updateMeta({ groupScopes })
+                            }}
+                          >
+                            <option value="">Ainda não decidi</option>
+                            {(Object.keys(SCOPE_LABELS) as Scope[]).map((k) => (
+                              <option key={k} value={k}>
+                                {SCOPE_LABELS[k]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="field">
+                          Nota do grupo
+                          <input
+                            value={meta.groupNotes[g.id] || ''}
+                            maxLength={2000}
+                            placeholder="O que separar ou preservar?"
+                            onChange={(e) =>
+                              updateMeta({ groupNotes: { ...meta.groupNotes, [g.id]: e.target.value } })
+                            }
                           />
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </>
-              )}
-            </div>
-          )
-        })}
-      </section>
+                        </label>
+                      </div>
+                    </div>
+                    <ul className="simple-children">
+                      {members.map((s) => {
+                        const d = decisions[s.id]
+                        const desc = s.description || ''
+                        return (
+                          <li key={s.id} className="simple-child" data-state={d?.state || 'pending'}>
+                            <div className="simple-child-main">
+                              <Link className="skill-name" to={`/skills/${encodeURIComponent(s.id)}`}>
+                                {s.name}
+                              </Link>
+                              {desc && <span className="skill-one-liner muted">{desc}</span>}
+                            </div>
+                            <DecisionButtons
+                              name={s.name}
+                              skillId={s.id}
+                              state={d?.state}
+                              onChange={(v) => setValue(s.id, v)}
+                              compact
+                            />
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </>
+                )}
+              </div>
+            )
+          })}
+        </section>
+      )}
+
+      {viewMode === 'cards' && (
+        <>
+          <section className="list" aria-label="Cards completos">
+            {pageItems.length === 0 && <p className="muted">Nenhuma skill neste filtro.</p>}
+            {pageItems.map((s) => {
+              const g = groupOf(s)
+              const showHeading = g.id !== previousGroup
+              previousGroup = g.id
+              const isOpen = expanded.has(s.id)
+              return (
+                <SkillCard
+                  key={s.id}
+                  skill={s}
+                  group={g}
+                  data={data}
+                  decision={decisions[s.id]?.state}
+                  meta={meta}
+                  open={isOpen}
+                  showGroupHeading={showHeading}
+                  onToggle={() => {
+                    const next = new Set(expanded)
+                    if (next.has(s.id)) next.delete(s.id)
+                    else next.add(s.id)
+                    setExpanded(next)
+                  }}
+                  onValue={(v) => setValue(s.id, v)}
+                  onMeta={updateMeta}
+                  onGroupMeta={updateMeta}
+                  proposedScope={proposedScope}
+                  scopeOf={scopeOf}
+                />
+              )
+            })}
+          </section>
+          <div className="pager">
+            <button type="button" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
+              Anterior
+            </button>
+            <span className="muted">
+              {found.length ? `Página ${safePage + 1} de ${pageCount}` : 'Sem resultados'}
+            </span>
+            <button
+              type="button"
+              disabled={(safePage + 1) * PAGE_SIZE >= found.length}
+              onClick={() => setPage(safePage + 1)}
+            >
+              Próximas
+            </button>
+          </div>
+        </>
+      )}
 
       <section className="export">
         <h2 style={{ margin: 0, fontSize: 21 }}>Rascunho para o agente</h2>
@@ -449,7 +582,7 @@ export function Review({ data }: Props) {
                 [
                   JSON.stringify(
                     {
-                      schema: 3,
+                      schema: 4,
                       inventory_created_at: data.created_at,
                       exported_at: new Date().toISOString(),
                       not_authorization_to_uninstall: true,

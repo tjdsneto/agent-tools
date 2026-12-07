@@ -109,7 +109,12 @@ export function SkillDetail({ data }: Props) {
 
       <section className="detail-panel">
         <h2>Intenção</h2>
-        <DecisionButtons name={skill.name} state={d?.state} onChange={(v) => setValue(skill.id, v)} />
+        <DecisionButtons
+          name={skill.name}
+          skillId={skill.id}
+          state={d?.state}
+          onChange={(v) => setValue(skill.id, v)}
+        />
         {savedNote && <p className="muted">{savedNote}</p>}
       </section>
 

@@ -5,10 +5,9 @@ export const VALUE_LABELS: Record<ValueState | 'pending', string> = {
   enable: 'Habilitar',
   disable: 'Desabilitar',
   uninstall: 'Desinstalar',
-  review: 'Revisar',
 }
 
-export const VALUE_STATES: ValueState[] = ['enable', 'disable', 'uninstall', 'review']
+export const VALUE_STATES: ValueState[] = ['enable', 'disable', 'uninstall']
 
 export const SCOPE_LABELS: Record<Scope, string> = {
   global: 'Global',
@@ -23,35 +22,37 @@ export const INVOCATION_LABELS: Record<string, string> = {
   'plugin-desabilitado': 'Plugin instalado, não habilitado',
 }
 
-const VALUE_KEY = 'skill-manager-value-v2'
-const VALUE_KEY_LEGACY = 'skill-manager-value-v1'
+const VALUE_KEY = 'skill-manager-value-v3'
+const VALUE_KEY_LEGACY = ['skill-manager-value-v2', 'skill-manager-value-v1']
 const META_KEY = 'skill-manager-meta-v2'
 
-const LEGACY_MAP: Record<string, ValueState> = {
+/** Old UI tokens → current intents. `review` was never an intent — drop it. */
+const LEGACY_MAP: Record<string, ValueState | null> = {
   keep: 'enable',
   remove: 'uninstall',
-  reflect: 'review',
+  reflect: null,
+  review: null,
   enable: 'enable',
   disable: 'disable',
   uninstall: 'uninstall',
-  review: 'review',
 }
 
 export function loadDecisions(): Record<string, { state: ValueState }> {
   try {
-    const rawV2 = localStorage.getItem(VALUE_KEY)
-    const raw = JSON.parse(rawV2 || localStorage.getItem(VALUE_KEY_LEGACY) || '{}') as Record<
-      string,
-      { state?: string }
-    >
+    let rawText = localStorage.getItem(VALUE_KEY)
+    if (!rawText) {
+      for (const k of VALUE_KEY_LEGACY) {
+        rawText = localStorage.getItem(k)
+        if (rawText) break
+      }
+    }
+    const raw = JSON.parse(rawText || '{}') as Record<string, { state?: string }>
     const out: Record<string, { state: ValueState }> = {}
     for (const [id, d] of Object.entries(raw)) {
       const mapped = d?.state ? LEGACY_MAP[d.state] : undefined
       if (mapped) out[id] = { state: mapped }
     }
-    if (!rawV2 && Object.keys(out).length) {
-      localStorage.setItem(VALUE_KEY, JSON.stringify(out))
-    }
+    localStorage.setItem(VALUE_KEY, JSON.stringify(out))
     return out
   } catch {
     return {}

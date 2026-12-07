@@ -230,10 +230,44 @@ button.primary {
   text-decoration: underline;
 }
 
-.decisions-compact button {
+.decisions-compact button,
+.decisions-compact .decision-link {
   min-height: 36px;
   padding: 6px 10px;
   font-size: 13px;
+}
+
+.decisions .decision-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  padding: 9px 14px;
+  min-height: 44px;
+}
+
+.decisions .decision-link:hover {
+  background: #eef2ed;
+}
+
+.decisions .decision-link[data-value='review'] {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.view-mode {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.view-mode button[aria-pressed='true'] {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
 }
 
 main.page {
@@ -463,9 +497,6 @@ textarea {
   border-left-color: var(--red);
 }
 
-.simple-child[data-state='review'] {
-  border-left-color: var(--amber);
-}
 
 .simple-child-main {
   display: grid;
@@ -566,9 +597,6 @@ textarea {
   border-left-color: var(--red);
 }
 
-.skill[data-state='review'] {
-  border-left-color: var(--amber);
-}
 
 .group-title {
   font-size: 12px;
@@ -622,11 +650,6 @@ textarea {
   border-color: var(--red);
 }
 
-.decisions button[aria-pressed='true'][data-value='review'] {
-  background: #fff3d9;
-  color: var(--amber);
-  border-color: var(--amber);
-}
 
 .scope-choice {
   border-top: 1px solid var(--line);

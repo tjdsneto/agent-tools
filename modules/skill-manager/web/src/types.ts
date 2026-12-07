@@ -1,6 +1,6 @@
 export type Scope = 'global' | 'project' | 'on-demand'
 /** Draft intent in the UI — not authorization to change disk. */
-export type ValueState = 'enable' | 'disable' | 'uninstall' | 'review'
+export type ValueState = 'enable' | 'disable' | 'uninstall'
 
 export type Group = {
   id: string

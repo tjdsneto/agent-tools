@@ -12,7 +12,7 @@ uninstall, or rewrite groups. **You** (the agent) do that, with this skill and t
 ## When to load this
 
 - Change functional groups / seed (`data/group-seed.json`) or scope proposals
-- Act on UI decisions (habilitar / desabilitar / desinstalar / revisar)
+- Act on UI decisions (habilitar / desabilitar / desinstalar). **Revisar** in the UI opens the skill detail page to read content — it is not an apply intent.
 - Refresh inventário, locate a skill across harnesses, plan uninstall
 - Explain what is installed where (Claude, Cursor, Codex, `.agents`, Hermes, Gemini, DSH)
 
