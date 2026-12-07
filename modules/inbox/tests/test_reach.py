@@ -31,6 +31,17 @@ def test_cursor_is_resumable_even_when_alive_flag_is_false():
     assert classify({"alive": False, "agent_type": "cursor"}, budget=None, last=None).headless is True
 
 
+def test_cursor_stays_headless_even_if_view_claims_alive():
+    """Inbox must not treat an open Cursor chat as a live nudge target."""
+    got = classify(
+        {"alive": True, "agent_type": "cursor", "peer_name": None},
+        budget=None,
+        last=None,
+    )
+    assert got.status == "resumable"
+    assert got.headless is True
+
+
 def test_previous_held_wake_holds_codex():
     got = classify({"alive": False, "agent_type": "codex"}, budget=None, last="held")
     assert got.status == "held" and got.reachable_at is None
