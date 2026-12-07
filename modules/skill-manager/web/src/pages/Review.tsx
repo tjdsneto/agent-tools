@@ -80,8 +80,12 @@ export function Review({ data }: Props) {
   const [page, setPage] = useState(0)
   const [summary, setSummary] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
-  /** Skill ids expanded on the current list; default collapsed so more fit on screen. */
+  /** Skill ids expanded in cards mode; default collapsed. */
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  /** View: paginated cards vs all skills under group accordions. */
+  const [viewMode, setViewMode] = useState<'cards' | 'simple'>('simple')
+  /** Group ids open in simple mode. */
+  const [openGroups, setOpenGroups] = useState<Set<string> | null>(null)
 
   const persist = (nextDecisions: typeof decisions, nextMeta: Meta) => {
     localStorage.setItem(VALUE_KEY, JSON.stringify(nextDecisions))
@@ -133,6 +137,23 @@ export function Review({ data }: Props) {
   const pageCount = Math.max(1, Math.ceil(found.length / PAGE_SIZE))
   const safePage = Math.min(page, pageCount - 1)
   const pageItems = found.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
+
+  const groupedFound = useMemo(() => {
+    const map = new Map<string, { group: Group; skills: Skill[] }>()
+    for (const s of found) {
+      const g = groupOf(s)
+      const row = map.get(g.id)
+      if (row) row.skills.push(s)
+      else map.set(g.id, { group: g, skills: [s] })
+    }
+    return [...map.values()]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found, meta, groups])
+
+  const effectiveOpenGroups = useMemo(() => {
+    if (openGroups) return openGroups
+    return new Set(groupedFound.map((row) => row.group.id))
+  }, [openGroups, groupedFound])
 
   const valueCounts = useMemo(() => {
     const c = { pending: 0, keep: 0, remove: 0, reflect: 0 }
@@ -390,23 +411,126 @@ export function Review({ data }: Props) {
           {found.length} skills neste filtro · propostas de escopo não contam como decisões suas
         </p>
         <div className="collapse-actions">
-          <button
-            type="button"
-            onClick={() => setExpanded(new Set(pageItems.map((s) => s.id)))}
-            disabled={pageItems.length === 0}
-          >
-            Expandir desta página
-          </button>
-          <button
-            type="button"
-            onClick={() => setExpanded(new Set())}
-            disabled={expanded.size === 0}
-          >
-            Recolher todas
-          </button>
+          <div className="view-mode" role="group" aria-label="Modo de visualização">
+            <button
+              type="button"
+              aria-pressed={viewMode === 'simple'}
+              onClick={() => setViewMode('simple')}
+            >
+              Simples (todas)
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'cards'}
+              onClick={() => setViewMode('cards')}
+            >
+              Cards (páginas)
+            </button>
+          </div>
+          {viewMode === 'cards' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setExpanded(new Set(pageItems.map((s) => s.id)))}
+                disabled={pageItems.length === 0}
+              >
+                Expandir desta página
+              </button>
+              <button
+                type="button"
+                onClick={() => setExpanded(new Set())}
+                disabled={expanded.size === 0}
+              >
+                Recolher todas
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setOpenGroups(new Set(groupedFound.map((row) => row.group.id)))}
+                disabled={groupedFound.length === 0}
+              >
+                Expandir grupos
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenGroups(new Set())}
+                disabled={effectiveOpenGroups.size === 0}
+              >
+                Recolher grupos
+              </button>
+            </>
+          )}
         </div>
       </div>
 
+      {viewMode === 'simple' && (
+        <section className="simple-list" aria-label="Lista simples por grupo">
+          {groupedFound.length === 0 && <p className="muted">Nenhuma skill neste filtro.</p>}
+          {groupedFound.map(({ group: g, skills: members }) => {
+            const open = effectiveOpenGroups.has(g.id)
+            return (
+              <div key={g.id} className="simple-group">
+                <button
+                  type="button"
+                  className="simple-group-toggle"
+                  aria-expanded={open}
+                  onClick={() => {
+                    const next = new Set(effectiveOpenGroups)
+                    if (next.has(g.id)) next.delete(g.id)
+                    else next.add(g.id)
+                    setOpenGroups(next)
+                  }}
+                >
+                  <span className="chevron" aria-hidden>
+                    {open ? '▼' : '▶'}
+                  </span>
+                  <span className="simple-group-title">{g.title}</span>
+                  <span className="badge">{members.length}</span>
+                  <span className="badge variant">{SCOPE_LABELS[g.scope_proposal]}</span>
+                </button>
+                {open && (
+                  <ul className="simple-children">
+                    {members.map((s) => {
+                      const d = decisions[s.id]
+                      const desc = s.description || ''
+                      return (
+                        <li key={s.id} className="simple-child" data-state={d?.state || 'pending'}>
+                          <div className="simple-child-main">
+                            <span className="skill-name">{s.name}</span>
+                            {desc && <span className="skill-one-liner muted">{desc}</span>}
+                          </div>
+                          <div className="decisions" role="group" aria-label={`Valor de ${s.name}`}>
+                            {(['keep', 'remove', 'reflect'] as ValueState[]).map((v) => (
+                              <button
+                                key={v}
+                                type="button"
+                                data-value={v}
+                                aria-pressed={d?.state === v}
+                                onClick={() => setValue(s.id, v)}
+                              >
+                                {VALUE_LABELS[v]}
+                              </button>
+                            ))}
+                            {d && (
+                              <button type="button" onClick={() => setValue(s.id, null)}>
+                                Limpar
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            )
+          })}
+        </section>
+      )}
+
+      {viewMode === 'cards' && (
       <section className="list" aria-label="Lista agrupada de skills">
         {pageItems.length === 0 && <p className="muted">Nenhuma skill neste filtro.</p>}
         {pageItems.map((s) => {
@@ -628,7 +752,9 @@ export function Review({ data }: Props) {
           )
         })}
       </section>
+      )}
 
+      {viewMode === 'cards' && (
       <div className="pager">
         <button type="button" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>
           Anterior
@@ -644,6 +770,7 @@ export function Review({ data }: Props) {
           Próximas
         </button>
       </div>
+      )}
 
       <section className="export">
         <h2 style={{ margin: 0, fontSize: 21 }}>Registrar seu feedback</h2>
