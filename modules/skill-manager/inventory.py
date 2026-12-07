@@ -10,6 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import identity as identity_mod
 import skill_fs
 from yaml_lite import load_skill_frontmatter, safe_load
 
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
 OUT.mkdir(parents=True, exist_ok=True)
 AGENT_TOOLS_SKILLS = skill_fs.AGENT_TOOLS_SKILLS
+AGENT_TOOLS_ROOT = Path(__file__).resolve().parents[2]
 
 SKIP_DIRS = {
     ".git",
@@ -212,34 +214,58 @@ def group_by_name(occurrences: list[dict]) -> list[dict]:
     return skills
 
 
-def enrich_provenance(skills: list[dict]) -> None:
-    """Attach proposed canonical source + per-destination revision status (read-only)."""
+def enrich_provenance(
+    skills: list[dict],
+    *,
+    registry: identity_mod.IdentityRegistry | None = None,
+    agent_tools_root: Path | None = None,
+    enforce_allowlist: bool = True,
+) -> None:
+    """Attach proposed canonical source + per-destination revision status (read-only).
+
+    When ``registry`` is provided (default: on-disk identity-registry.json),
+    occurrences are linked only by explicit destination paths. Basename guesses
+    remain in ``proposed_canonical`` for UI compatibility and are not authority.
+    """
+    reg = registry if registry is not None else identity_mod.load_registry()
+    tools_root = agent_tools_root or AGENT_TOOLS_ROOT
     fp_cache: dict[str, dict | None] = {}
 
     def fingerprint(path: Path) -> dict | None:
-        key = str(path.resolve()) if path.exists() else str(path)
+        try:
+            key = str(path.resolve()) if path.exists() else str(path)
+        except OSError:
+            key = str(path)
         if key not in fp_cache:
-            fp_cache[key] = skill_fs.tree_fingerprint(path) if path.is_dir() else None
+            if path.is_dir():
+                fp_cache[key] = skill_fs.tree_fingerprint(
+                    path, enforce_allowlist=enforce_allowlist
+                )
+            else:
+                fp_cache[key] = None
         return fp_cache[key]
 
     for s in skills:
         name = s["name"]
-        proposed_dir = AGENT_TOOLS_SKILLS / name
+        proposed_dir = (tools_root / "skills" / name) if tools_root else (AGENT_TOOLS_SKILLS / name)
         proposed = None
+        proposed_fp = None
         if (proposed_dir / "SKILL.md").is_file():
-            fp = fingerprint(proposed_dir)
+            proposed_fp = fingerprint(proposed_dir)
             proposed = {
                 "kind": "agent-tools",
                 "path": str(proposed_dir.resolve()),
                 "skill_sha256": skill_fs.skill_md_sha(proposed_dir),
-                "tree_digest16": fp["digest16"] if fp else None,
-                "file_count": fp["file_count"] if fp else None,
+                "tree_digest16": proposed_fp["digest16"] if proposed_fp else None,
+                "file_count": proposed_fp["file_count"] if proposed_fp else None,
             }
 
         # Unique install directories (parent of SKILL.md).
         dest_map: dict[str, dict] = {}
+        identity_ids_seen: set[str] = set()
         for o in s["occurrences"]:
             skill_dir = str(Path(o["path"]).parent)
+            entry = reg.match_skill_md(o["path"])
             row = dest_map.setdefault(
                 skill_dir,
                 {
@@ -247,12 +273,64 @@ def enrich_provenance(skills: list[dict]) -> None:
                     "surfaces": set(),
                     "origins": set(),
                     "skill_sha256": o.get("hash"),
+                    "identity_id": None,
+                    "managed": False,
+                    "harness": None,
+                    "profile": None,
+                    "project": None,
                 },
             )
             row["surfaces"].add(o["surface"])
             row["origins"].add(o["origin"])
             if o.get("hash"):
                 row["skill_sha256"] = o["hash"]
+            if entry is not None:
+                row["identity_id"] = entry.id
+                row["managed"] = True
+                identity_ids_seen.add(entry.id)
+                # Fill harness/profile/project from the matching destination spec.
+                try:
+                    resolved = str(Path(skill_dir).resolve())
+                except OSError:
+                    resolved = skill_dir
+                for dest in entry.destinations:
+                    try:
+                        if str(dest.resolved_path()) == resolved:
+                            row["harness"] = dest.harness
+                            row["profile"] = dest.profile
+                            row["project"] = dest.project
+                            break
+                    except OSError:
+                        continue
+
+        # Prefer explicit identity origin over basename guess when present.
+        identity_block = None
+        canonical_fp = proposed_fp
+        canonical_skill_sha = proposed.get("skill_sha256") if proposed else None
+        if len(identity_ids_seen) == 1:
+            only_id = next(iter(identity_ids_seen))
+            entry = reg.get(only_id)
+            assert entry is not None
+            origin_dir = entry.origin_dir(tools_root)
+            origin_fp = fingerprint(origin_dir) if origin_dir and origin_dir.is_dir() else None
+            if origin_fp is not None:
+                canonical_fp = origin_fp
+                canonical_skill_sha = skill_fs.skill_md_sha(origin_dir) if origin_dir else None
+            identity_block = {
+                "id": entry.id,
+                "origin": entry.origin.as_dict(),
+                "display_name": entry.display_name,
+                "origin_path": str(origin_dir) if origin_dir else None,
+                "origin_skill_sha256": canonical_skill_sha,
+                "origin_tree_digest16": origin_fp["digest16"] if origin_fp else None,
+                "origin_file_count": origin_fp["file_count"] if origin_fp else None,
+            }
+        elif len(identity_ids_seen) > 1:
+            identity_block = {
+                "id": None,
+                "conflict": sorted(identity_ids_seen),
+                "note": "occurrences link to more than one explicit identity; no single origin",
+            }
 
         destinations: list[dict] = []
         statuses: list[str] = []
@@ -260,35 +338,49 @@ def enrich_provenance(skills: list[dict]) -> None:
             p = Path(skill_dir)
             fp = fingerprint(p) if p.is_dir() else None
             skill_sha = row.get("skill_sha256") or skill_fs.skill_md_sha(p)
-            if not proposed:
+            tree_diff = skill_fs.compare_trees(canonical_fp, fp) if canonical_fp or fp else None
+            if not (proposed or identity_block and identity_block.get("id")):
                 status = "no_canonical"
-            elif skill_sha and proposed.get("skill_sha256") and skill_sha == proposed["skill_sha256"]:
+            elif skill_sha and canonical_skill_sha and skill_sha == canonical_skill_sha:
                 if (
-                    fp
-                    and proposed.get("tree_digest16")
-                    and fp["digest16"] == proposed["tree_digest16"]
+                    tree_diff
+                    and tree_diff.get("evidence") == "sufficient"
+                    and tree_diff.get("equivalent")
                 ):
                     status = "current"
                 else:
                     status = "partial"  # same SKILL.md, different/missing tree
-            elif skill_sha and proposed.get("skill_sha256"):
+            elif skill_sha and canonical_skill_sha:
                 status = "stale"
             else:
                 status = "unknown"
             statuses.append(status)
-            destinations.append(
-                {
-                    "path": skill_dir,
-                    "surfaces": sorted(row["surfaces"]),
-                    "origins": sorted(row["origins"]),
-                    "skill_sha256": skill_sha,
-                    "tree_digest16": fp["digest16"] if fp else None,
-                    "file_count": fp["file_count"] if fp else None,
-                    "vs_canonical": status,
+            dest_row = {
+                "path": skill_dir,
+                "surfaces": sorted(row["surfaces"]),
+                "origins": sorted(row["origins"]),
+                "skill_sha256": skill_sha,
+                "tree_digest16": fp["digest16"] if fp else None,
+                "file_count": fp["file_count"] if fp else None,
+                "vs_canonical": status,
+                "identity_id": row.get("identity_id"),
+                "managed": bool(row.get("managed")),
+                "harness": row.get("harness"),
+                "profile": row.get("profile"),
+                "project": row.get("project"),
+            }
+            if tree_diff is not None:
+                dest_row["tree_diff"] = {
+                    "evidence": tree_diff["evidence"],
+                    "evidence_reason": tree_diff.get("evidence_reason"),
+                    "missing": tree_diff["missing"],
+                    "extra": tree_diff["extra"],
+                    "diverging": tree_diff["diverging"],
+                    "equivalent": tree_diff["equivalent"],
                 }
-            )
+            destinations.append(dest_row)
 
-        if not proposed:
+        if not (proposed or (identity_block and identity_block.get("id"))):
             overall = "no_canonical"
         elif statuses and all(x == "current" for x in statuses):
             overall = "current"
@@ -309,18 +401,22 @@ def enrich_provenance(skills: list[dict]) -> None:
             h = o.get("hash") or "unknown"
             by_hash.setdefault(h, []).append(f"{o['surface']} · {o['origin']}")
 
+        unmanaged = sum(1 for d in destinations if not d.get("managed"))
         s["provenance"] = {
             "proposed_canonical": proposed,
+            "identity": identity_block,
             "vs_canonical": overall,
             "content_variants": [
                 {"skill_sha256": h, "installations": sorted(set(labs))}
                 for h, labs in sorted(by_hash.items(), key=lambda x: (-len(x[1]), x[0]))
             ],
             "destinations": destinations,
+            "unmanaged_destination_count": unmanaged,
             "note": (
-                "proposed_canonical is a guess from agent-tools/skills/<name>; "
-                "not authority to overwrite installs. vs_canonical compares SKILL.md "
-                "and tree fingerprint when readable."
+                "identity (when present) is the explicit registry link; "
+                "proposed_canonical remains a basename guess from agent-tools/skills/<name> "
+                "and is not authority to overwrite installs. vs_canonical compares SKILL.md "
+                "and tree fingerprint when readable; incomplete trees are insufficient evidence."
             ),
         }
 

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "agent-tools/skills/conversation",
+      "display_name": "conversation",
+      "origin": {
+        "kind": "repo",
+        "package": "agent-tools",
+        "subdir": "skills/conversation"
+      },
+      "destinations": [
+        {
+          "harness": "Claude Code",
+          "profile": "user",
+          "path": "~/.claude/skills/conversation"
+        },
+        {
+          "harness": "Cursor",
+          "profile": "user",
+          "path": "~/.cursor/skills/conversation"
+        },
+        {
+          "harness": "Codex",
+          "profile": "user",
+          "path": "~/.codex/skills/conversation"
+        },
+        {
+          "harness": "Hermes",
+          "profile": "claude-code-imports",
+          "path": "~/.hermes/skills/claude-code-imports/conversation"
+        },
+        {
+          "harness": "Hermes",
+          "profile": "cursor-imports",
+          "path": "~/.hermes/skills/cursor-imports/conversation"
+        },
+        {
+          "harness": "Hermes",
+          "profile": "codex-imports",
+          "path": "~/.hermes/skills/codex-imports/conversation"
+        }
+      ]
+    }
+  ]
+}
