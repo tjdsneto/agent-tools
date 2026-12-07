@@ -2,6 +2,8 @@ import { Link, useParams } from 'react-router-dom'
 import { useMemo, useState } from 'react'
 import { AgentCallout } from '../components/AgentCallout'
 import { DecisionButtons } from '../components/DecisionButtons'
+import { HarnessContent } from '../components/HarnessContent'
+import { SkillFileTree } from '../components/SkillFileTree'
 import {
   INVOCATION_LABELS,
   SCOPE_LABELS,
@@ -64,13 +66,11 @@ export function SkillDetail({ data }: Props) {
 
   const g = groupOf(skill)
   const d = decisions[skill.id]
-  const adjacent = data.skills
+  const related = data.skills
     .filter((s) => s.id !== skill.id && groupOf(s).id === g.id)
     .sort((a, b) => a.name.localeCompare(b.name))
-  const proposed =
-    data.scope_overrides?.[skill.name]?.scope || g.scope_proposal
-  const scope =
-    meta.scopes[skill.id] || meta.groupScopes[g.id] || ('' as Scope | '')
+  const proposed = data.scope_overrides?.[skill.name]?.scope || g.scope_proposal
+  const scope = meta.scopes[skill.id] || meta.groupScopes[g.id] || ('' as Scope | '')
 
   return (
     <main className="page skill-detail">
@@ -101,7 +101,7 @@ export function SkillDetail({ data }: Props) {
           </span>
         ))}
         {skill.variants > 1 && (
-          <span className="badge variant">{skill.variants} variantes</span>
+          <span className="badge variant">{skill.variants} variantes de conteúdo</span>
         )}
         {skill.adapted_fork && <span className="badge variant">fork adaptado</span>}
         {d && <span className="badge">{VALUE_LABELS[d.state]}</span>}
@@ -116,6 +116,16 @@ export function SkillDetail({ data }: Props) {
           onChange={(v) => setValue(skill.id, v)}
         />
         {savedNote && <p className="muted">{savedNote}</p>}
+      </section>
+
+      <section className="detail-panel">
+        <h2>Conteúdo (SKILL.md)</h2>
+        <HarnessContent skill={skill} />
+      </section>
+
+      <section className="detail-panel">
+        <h2>Arquivos da skill</h2>
+        <SkillFileTree skill={skill} />
       </section>
 
       <section className="detail-panel">
@@ -165,10 +175,6 @@ export function SkillDetail({ data }: Props) {
         <p style={{ color: 'var(--green)', fontSize: 13 }}>
           {scope ? `Você indicou: ${SCOPE_LABELS[scope as Scope]}` : 'Destino ainda em aberto.'}
         </p>
-        <p className="muted" style={{ fontSize: 13 }}>
-          Mudança durável de agrupamento: peça a um agente com a skill <code>skill-manager</code> para
-          editar o seed — o select acima é só rascunho neste browser.
-        </p>
         <label className="field">
           Nota
           <input
@@ -181,31 +187,12 @@ export function SkillDetail({ data }: Props) {
       </section>
 
       <section className="detail-panel">
-        <h2>Origens ({skill.occurrences.length})</h2>
-        {skill.occurrences.map((o) => (
-          <div key={`${o.path}-${o.surface}`} className="origin-block">
-            <p style={{ fontSize: 13, margin: '0 0 4px' }}>
-              {o.surface} · {o.origin} · {o.status}
-            </p>
-            <div className="path-line">{o.path}</div>
-            {o.path !== o.canonical && <div className="path-line muted">Fonte: {o.canonical}</div>}
-            {o.excerpt && (
-              <pre className="excerpt">
-                {o.excerpt}
-                {o.excerpt_truncated ? '\n\n[trecho limitado]' : ''}
-              </pre>
-            )}
-          </div>
-        ))}
-      </section>
-
-      <section className="detail-panel">
-        <h2>Adjacentes no grupo “{g.title}”</h2>
-        {adjacent.length === 0 ? (
-          <p className="muted">Só esta skill neste grupo (com os filtros do inventário atual).</p>
+        <h2>Skills relacionadas (grupo “{g.title}”)</h2>
+        {related.length === 0 ? (
+          <p className="muted">Só esta skill neste grupo.</p>
         ) : (
           <ul className="adjacent-list">
-            {adjacent.map((s) => (
+            {related.map((s) => (
               <li key={s.id}>
                 <Link to={`/skills/${encodeURIComponent(s.id)}`}>{s.name}</Link>
                 <span className="muted">

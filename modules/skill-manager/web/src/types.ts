@@ -24,8 +24,10 @@ export type Skill = {
     status: string
     path: string
     canonical: string
+    hash?: string
     excerpt?: string
     excerpt_truncated?: boolean
+    is_symlink?: boolean
   }>
   adapted_fork?: boolean
 }

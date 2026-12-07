@@ -8,7 +8,9 @@ import os
 import subprocess
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
+
+import skill_fs
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
@@ -39,6 +41,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
+        qs = parse_qs(parsed.query)
 
         if path == "/api/meta":
             data_path = OUT / "app-data.json"
@@ -56,6 +59,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "created_at": created,
                     "last_refresh_unix": int(stamp.read_text().strip()) if stamp.is_file() else None,
                     "app_data_present": data_path.is_file(),
+                    "agent_tools_skills": str(skill_fs.AGENT_TOOLS_SKILLS),
                 },
             )
             return
@@ -72,6 +76,31 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+            return
+
+        if path == "/api/skill-tree":
+            if not _localhost_only(self):
+                _json_response(self, 403, {"ok": False, "error": "localhost only"})
+                return
+            raw = (qs.get("dir") or [""])[0]
+            if not raw:
+                _json_response(self, 400, {"ok": False, "error": "dir required"})
+                return
+            payload = skill_fs.list_tree(Path(raw))
+            _json_response(self, 200 if payload.get("ok") else 403, payload)
+            return
+
+        if path == "/api/skill-file":
+            if not _localhost_only(self):
+                _json_response(self, 403, {"ok": False, "error": "localhost only"})
+                return
+            raw_dir = (qs.get("dir") or [""])[0]
+            rel = (qs.get("path") or [""])[0]
+            if not raw_dir or not rel:
+                _json_response(self, 400, {"ok": False, "error": "dir and path required"})
+                return
+            payload = skill_fs.read_file(Path(raw_dir), rel)
+            _json_response(self, 200 if payload.get("ok") else 400, payload)
             return
 
         # SPA fallback: non-file routes → index.html

@@ -25,3 +25,29 @@ export async function refreshInventory(): Promise<{ ok: boolean; created_at?: st
   }
   return { ok: true, created_at: body.created_at }
 }
+
+export async function loadMeta(): Promise<{ agent_tools_skills?: string }> {
+  const res = await fetch('/api/meta', { cache: 'no-store' })
+  if (!res.ok) return {}
+  return (await res.json()) as { agent_tools_skills?: string }
+}
+
+export type SkillTreeFile = { path: string; size: number; textish: boolean }
+
+export async function loadSkillTree(
+  dir: string,
+): Promise<{ ok: boolean; files?: SkillTreeFile[]; error?: string; root?: string }> {
+  const res = await fetch(`/api/skill-tree?dir=${encodeURIComponent(dir)}`, { cache: 'no-store' })
+  return (await res.json()) as { ok: boolean; files?: SkillTreeFile[]; error?: string; root?: string }
+}
+
+export async function loadSkillFile(
+  dir: string,
+  path: string,
+): Promise<{ ok: boolean; content?: string; error?: string }> {
+  const res = await fetch(
+    `/api/skill-file?dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(path)}`,
+    { cache: 'no-store' },
+  )
+  return (await res.json()) as { ok: boolean; content?: string; error?: string }
+}

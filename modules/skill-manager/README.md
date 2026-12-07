@@ -16,7 +16,8 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 | `classify.py` | Semantic groups from `data/group-seed.json` → `out/functional-groups.json` |
 | `build.py` | Merges payload → `out/app-data.json` (+ markdown listing) |
 | `actions.py` | Locate / uninstall plan (dry-run default) across harnesses |
-| `serve.py` | Serves React `web/dist` + `/api/data` + localhost `POST /api/refresh` on `:8801` |
+| `serve.py` | Serves React `web/dist` + `/api/data` + localhost refresh/tree/file APIs on `:8801` |
+| `skill_fs.py` | Path-safe skill dir tree + file read for the detail page |
 | `refresh.sh` | Debounced regenerate (button / WatchPaths / interval) |
 | `web/` | React SPA: Review lista + `/skills/:id` detalhe; Learning/Evals placeholders |
 | `../../skills/skill-manager/` | Agent skill — apply inventory/group/uninstall changes (UI is draft only) |

@@ -9,6 +9,7 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url))
 const moduleRoot = path.resolve(rootDir, '..')
 const appDataPath = path.resolve(moduleRoot, 'out/app-data.json')
 const refreshScript = path.resolve(moduleRoot, 'refresh.sh')
+const skillFs = path.resolve(moduleRoot, 'skill_fs.py')
 
 function json(res: import('http').ServerResponse, code: number, payload: unknown) {
   const body = JSON.stringify(payload)
@@ -16,6 +17,18 @@ function json(res: import('http').ServerResponse, code: number, payload: unknown
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
   res.end(body)
+}
+
+function runSkillFs(args: string[]): unknown {
+  const proc = spawnSync('python3', [skillFs, ...args], {
+    cwd: moduleRoot,
+    encoding: 'utf8',
+  })
+  try {
+    return JSON.parse(proc.stdout || '{}')
+  } catch {
+    return { ok: false, error: proc.stderr || 'skill_fs failed' }
+  }
 }
 
 function appDataApi(): Plugin {
@@ -59,6 +72,19 @@ function appDataApi(): Plugin {
           stderr: (proc.stderr || '').slice(-2000),
           created_at: created,
         })
+      })
+      server.middlewares.use('/api/skill-tree', (req, res) => {
+        const u = new URL(req.url || '', 'http://127.0.0.1')
+        const dir = u.searchParams.get('dir') || ''
+        const payload = runSkillFs(['tree', dir]) as { ok?: boolean }
+        json(res, payload.ok ? 200 : 403, payload)
+      })
+      server.middlewares.use('/api/skill-file', (req, res) => {
+        const u = new URL(req.url || '', 'http://127.0.0.1')
+        const dir = u.searchParams.get('dir') || ''
+        const filePath = u.searchParams.get('path') || ''
+        const payload = runSkillFs(['file', dir, filePath]) as { ok?: boolean }
+        json(res, payload.ok ? 200 : 400, payload)
       })
     },
   }
