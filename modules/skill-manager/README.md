@@ -31,11 +31,15 @@ app is the UI.
 cd ~/projects/agent-tools/modules/skill-manager
 bash regenerate.sh
 cd web && npm install && npm run build && cd ..
-python3 serve.py
+# Durable: ~/projects/agent-tools/./install.sh loads launchd com.tjdsneto.skill-manager (:8801)
+# One-shot without launchd: python3 serve.py
 # https://agent-skills.home/  (Caddy → :8801)
 ```
 
-Dev (hot reload on `:8801`, API from `out/app-data.json`):
+After UI or data changes: rebuild and/or regenerate, then
+`launchctl kickstart -k gui/$(id -u)/com.tjdsneto.skill-manager` (or re-run `./install.sh`).
+
+Dev (hot reload on `:8801`, API from `out/app-data.json` — stop launchd first or use another port):
 
 ```bash
 bash regenerate.sh

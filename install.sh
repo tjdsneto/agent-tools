@@ -167,6 +167,23 @@ if [ -f "$UNTITLED_PLIST_SRC" ]; then
   reload_agent com.tjdsneto.untitled-oversight "$UNTITLED_PLIST_DST"
 fi
 
+# skill-manager UI (https://agent-skills.home → :8801). Needs web/dist + out/app-data.json.
+SKILL_MGR_PLIST_SRC="$ROOT/modules/skill-manager/launchd/com.tjdsneto.skill-manager.plist"
+SKILL_MGR_PLIST_DST="$HOME/Library/LaunchAgents/com.tjdsneto.skill-manager.plist"
+if [ -f "$SKILL_MGR_PLIST_SRC" ]; then
+  mkdir -p "$ROOT/modules/skill-manager/tmp"
+  mkdir -p "$(dirname "$SKILL_MGR_PLIST_DST")"
+  if [ ! -f "$ROOT/modules/skill-manager/web/dist/index.html" ]; then
+    echo "skill-manager: web/dist missing — run: (cd modules/skill-manager/web && npm ci && npm run build)"
+  fi
+  if [ ! -f "$ROOT/modules/skill-manager/out/app-data.json" ]; then
+    echo "skill-manager: out/app-data.json missing — run: (cd modules/skill-manager && bash regenerate.sh)"
+  fi
+  sed -e "s|__ROOT__|$ROOT|g" -e "s|__HOME__|$HOME|g" \
+      "$SKILL_MGR_PLIST_SRC" > "$SKILL_MGR_PLIST_DST"
+  reload_agent com.tjdsneto.skill-manager "$SKILL_MGR_PLIST_DST"
+fi
+
 # Inbox UI on the tailnet. 443 stays the existing Funnel; these are extra ports.
 if command -v tailscale >/dev/null; then
   tailscale serve --bg --yes --https=8444 http://127.0.0.1:8797
