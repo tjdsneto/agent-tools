@@ -99,17 +99,27 @@ output.
 
 ### Model budget availability
 
-`agt budget available --engine claude --model fable` prints one of `available`,
-`unavailable`, or `unknown` (exit 0). A matching family needs readable session and
-weekly percentages: either at 88% or higher is unavailable; both below 88% are
-available. Family aliases and versioned names such as `claude-fable-4-5` match
-case-insensitively. `--engine deepseek` uses DeepSeek's balance `is_available`
-flag (model name is ignored). A different Claude family, unsupported engine
-(including Codex), or failed/unreadable usage returns unknown. Missing
-arguments exit 2.
+`agt budget available --engine ENGINE --model MODEL` prints one of `available`,
+`unavailable`, or `unknown` (exit 0). `unavailable` adds a second line
+`reset=<epoch>` when every window that is over has a known reset (the later one).
+88% is the limit in each engine:
 
-Availability calls share a locked 60-second usage cache in
+- **Claude.** The 5-hour session window binds every model. The weekly window binds
+  only its family (Fable today): `fable`, `claude-fable-4-5` need both windows below
+  88%; `opus`, `claude-opus-5-5`, `sonnet`, `haiku` (any version, `claude-` prefix
+  or `[1m]` suffix) need only the session window. Names match case-insensitively.
+- **Codex.** Every model needs both the 5-hour (`primary_pct`) and weekly
+  (`weekly_pct`) windows below 88%.
+- **Cursor.** Billing cycle: model `auto` reads `auto_pct`, any other model
+  `api_pct`. `total_pct` at 100 or a limit sentence in the dashboard message blocks
+  every model. The reset is the cycle end.
+- **DeepSeek.** Balance `is_available` flag (model name is ignored).
+
+An unsupported engine, or a reading that is missing, failed or out of range,
+returns `unknown`. Missing arguments exit 2.
+
+Claude availability calls share a locked 60-second usage cache in
 `~/.cache/agent-tools/budget`; `BUDGET_CACHE_DIR` overrides that directory.
-`CLAUDE_BIN` selects the reader. Existing `snapshot`, `check`, and wait commands
+`CLAUDE_BIN` selects the reader; Codex and Cursor read once per call through the bounded reader. Existing `snapshot`, `check`, and wait commands
 keep their direct reads. Run the offline fixture checks with
 `python3 tests/test_budget.py`; they use a stub rather than the live Claude CLI.

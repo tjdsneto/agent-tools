@@ -3,9 +3,13 @@
 # that drives headless `claude -p` work and must survive a saturated window.
 #
 #   claude-budget available --engine ENGINE --model MODEL
-#                                     available below 88% in both known windows; otherwise unavailable
-#                                     or unknown (unsupported reader/family or unreadable usage).
-#                                     Usage is cached for 60s; BUDGET_CACHE_DIR overrides its directory.
+#                                     available below 88% in every window that binds MODEL; otherwise
+#                                     unavailable (then `reset=<epoch>` when known) or unknown (unreadable).
+#                                     Claude: session window for every model, plus the weekly window for
+#                                     its family (Fable). Codex: 5-hour and weekly windows. Cursor: billing
+#                                     cycle (auto_pct for `auto`, api_pct otherwise; a spent plan or limit
+#                                     message blocks all). DeepSeek: prepaid balance. Claude usage is cached
+#                                     for 60s; BUDGET_CACHE_DIR overrides its directory.
 #   claude-budget check               print current session usage %, or empty if unknown
 #   claude-budget reset-at            print "<epoch> <human>" of the window reset, or empty
 #   claude-budget wait [--pct N]      BLOCK (sleep — token-free) until usage < N% (default 88), sleeping
@@ -88,23 +92,39 @@ else:
   print("unknown")'
       exit 0
     fi
+    if [ "$engine" = codex ] || [ "$engine" = cursor ]; then
+      exec python3 "$(dirname "$SELF")/budget-available.py" "$engine" "$model"
+    fi
     [ "$engine" = claude ] || { echo unknown; exit 0; }
     raw="$(python3 "$(dirname "$SELF")/budget-usage-cache.py" "$CLAUDE")" || { echo unknown; exit 0; }
     sp="$(_pct_from "$raw")"; wp="$(_week_pct_from "$raw")"
     family="$(_week_family_from "$raw" | tr '[:upper:]' '[:lower:]')"
+    # The 5-hour session window binds every model; the weekly window binds only its family
+    # (Fable today, also when the week line is unreadable).
+    family="${family:-fable}"
     model="$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')"
     # Match a family alias or a versioned Claude model, not a substring of another name.
-    model="${model#claude-}"
-    if [ -z "$family" ] || { [ "$model" != "$family" ] && [[ "$model" != "$family"-[0-9]* ]]; }; then
-      echo unknown
-    elif [[ ! "$sp" =~ ^[0-9]{1,3}$ || ! "$wp" =~ ^[0-9]{1,3}$ ]]; then
-      echo unknown
-    elif [ "$((10#$sp))" -gt 100 ] || [ "$((10#$wp))" -gt 100 ]; then
-      echo unknown
-    elif [ "$((10#$sp))" -ge 88 ] || [ "$((10#$wp))" -ge 88 ]; then
-      echo unavailable
-    else
+    model="${model#claude-}"; model="${model%%\[*}"
+    weekly=0
+    { [ "$model" = "$family" ] || [[ "$model" == "$family"-* ]]; } && weekly=1
+    _valid_pct(){ [[ "$1" =~ ^[0-9]{1,3}$ ]] && [ "$((10#$1))" -le 100 ]; }
+    if ! _valid_pct "$sp" || { [ "$weekly" = 1 ] && ! _valid_pct "$wp"; }; then
+      echo unknown; exit 0
+    fi
+    resets=()
+    [ "$((10#$sp))" -ge 88 ] && resets+=("$(_reset_from "$raw" || true)")
+    [ "$weekly" = 1 ] && [ "$((10#$wp))" -ge 88 ] && resets+=("$(_week_reset_from "$raw" || true)")
+    if [ "${#resets[@]}" -eq 0 ]; then
       echo available
+    else
+      echo unavailable
+      # Free again only once every window that is over has reset: the later reset, if all known.
+      latest=""
+      for e in "${resets[@]}"; do
+        [[ "$e" =~ ^[0-9]+$ ]] || { latest=""; break; }
+        { [ -z "$latest" ] || [ "$e" -gt "$latest" ]; } && latest="$e"
+      done
+      if [ -n "$latest" ]; then echo "reset=$latest"; fi
     fi
     ;;
   check)

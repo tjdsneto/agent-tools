@@ -54,7 +54,8 @@ for line in sys.stdin:
         if os.environ.get('CODEX_FAIL'):
             print(json.dumps({'id': 2, 'error': {'message': 'private body'}}), flush=True)
         else:
-            value = json.loads((pathlib.Path(os.environ['BUDGET_FIXTURES']) / 'codex.json').read_text())
+            fixture = os.environ.get('CODEX_FIXTURE') or pathlib.Path(os.environ['BUDGET_FIXTURES']) / 'codex.json'
+            value = json.loads(pathlib.Path(fixture).read_text())
             print(json.dumps({'method': 'notification'}), flush=True)
             print(json.dumps({'id': 2, 'result': value}), flush=True)
         time.sleep(60)
@@ -71,20 +72,91 @@ for line in sys.stdin:
         return subprocess.run([str(ROOT / 'agt/agt'), 'budget', *args],
                               env=self.env, text=True, capture_output=True)
 
-    def available(self, model='fable', engine='claude'):
+    def answer(self, model='fable', engine='claude'):
         result = self.cli('available', '--engine', engine, '--model', model)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return result.stdout.strip()
+        return result.stdout.strip().splitlines()
+
+    def available(self, model='fable', engine='claude'):
+        return self.answer(model, engine)[0]
+
+    def reset(self, epoch):
+        return subprocess.check_output(['date', '-r', epoch, '+%m-%d %H:%M'], text=True).strip()
+
+    def snapshot(self, name, value):
+        path = self.path / name
+        path.write_text(json.dumps(value))
+        return str(path)
+
+    def codex(self, primary, weekly):
+        value = json.loads((ROOT / 'tests/fixtures/budget/codex.json').read_text())
+        value['rateLimits']['primary']['usedPercent'] = primary
+        value['rateLimits']['secondary']['usedPercent'] = weekly
+        self.env['CODEX_FIXTURE'] = self.snapshot('codex.json', value)
+
+    def cursor(self, total, auto, api, message="You've used 64% of your included usage"):
+        value = json.loads((ROOT / 'tests/fixtures/budget/cursor.json').read_text())
+        value['planUsage'] = {'totalPercentUsed': total, 'autoPercentUsed': auto, 'apiPercentUsed': api}
+        value['displayMessage'] = message
+        self.env['CURSOR_FIXTURE'] = self.snapshot('cursor.json', value)
 
     def test_matching_family_and_versioned_model(self):
         self.assertEqual(self.available(), 'available')
         self.assertEqual(self.available('claude-fable-4-5'), 'available')
 
-    def test_other_family_is_unknown(self):
-        self.assertEqual(self.available('opus'), 'unknown')
+    def test_other_claude_models_follow_the_session_window(self):
+        for model in ('opus', 'claude-opus-5-5', 'sonnet', 'claude-sonnet-5-5', 'haiku', 'opus[1m]'):
+            with self.subTest(model=model):
+                self.assertEqual(self.answer(model), ['available'])
 
-    def test_codex_without_reading_usage(self):
-        self.assertEqual(self.available('gpt-6-astra', 'codex'), 'unknown')
+    def test_codex_reads_both_windows(self):
+        self.assertEqual(self.answer('gpt-6.2-sol', 'codex'), ['available'])
+        self.assertFalse(self.count.exists())
+        self.assertFalse((self.path / 'cursor-calls').exists())
+        self.codex(88, 34)
+        self.assertEqual(self.answer('gpt-6-astra', 'codex'), ['unavailable', 'reset=1795798800'])
+        self.codex(12, 100)
+        self.assertEqual(self.answer('gpt-6.2-sol', 'codex'), ['unavailable', 'reset=1796256000'])
+        # Both over: free only after the later of the two resets.
+        self.codex(95, 90)
+        self.assertEqual(self.answer('gpt-6.2-sol', 'codex'), ['unavailable', 'reset=1796256000'])
+        self.codex(87.9, 87)
+        self.assertEqual(self.answer('gpt-6.2-sol', 'codex'), ['available'])
+
+    def test_codex_unreadable_is_unknown(self):
+        self.env['CODEX_FAIL'] = '1'
+        self.assertEqual(self.answer('gpt-6.2-sol', 'codex'), ['unknown'])
+        del self.env['CODEX_FAIL']
+        self.codex(101, 10)
+        self.assertEqual(self.answer('gpt-6.2-sol', 'codex'), ['unknown'])
+
+    def test_cursor_billing_cycle(self):
+        self.assertEqual(self.answer('auto', 'cursor'), ['available'])
+        self.assertFalse(self.count.exists())
+        self.assertFalse((self.path / 'codex-calls').exists())
+        self.cursor(100, 100, 40, "You've hit your usage limit")
+        self.assertEqual(self.answer('auto', 'cursor'), ['unavailable', 'reset=1796083200'])
+        self.assertEqual(self.answer('claude-opus-5-5', 'cursor'), ['unavailable', 'reset=1796083200'])
+        # A limit sentence alone blocks every model.
+        self.cursor(50, 10, 10, "You've hit your usage limit")
+        self.assertEqual(self.available('auto', 'cursor'), 'unavailable')
+        # `auto` reads auto_pct, any other model api_pct.
+        self.cursor(60, 90, 20)
+        self.assertEqual(self.available('auto', 'cursor'), 'unavailable')
+        self.assertEqual(self.available('gpt-6.2-sol', 'cursor'), 'available')
+        self.cursor(60, 20, 88)
+        self.assertEqual(self.available('auto', 'cursor'), 'available')
+        self.assertEqual(self.available('gpt-6.2-sol', 'cursor'), 'unavailable')
+
+    def test_cursor_unreadable_is_unknown(self):
+        for flag in ('NO_LOGIN', 'HTTP_ERROR', 'CURSOR_FAIL'):
+            with self.subTest(flag=flag):
+                self.env[flag] = '1'
+                self.assertEqual(self.answer('auto', 'cursor'), ['unknown'])
+                del self.env[flag]
+
+    def test_unsupported_engine_is_unknown(self):
+        self.assertEqual(self.answer('gemini-3', 'gemini'), ['unknown'])
         self.assertFalse(self.count.exists())
 
     def test_deepseek_available_from_balance(self):
@@ -94,19 +166,42 @@ for line in sys.stdin:
 
     def test_session_exhaustion(self):
         self.raw.write_text(FIXTURE.replace('12%', '88%'))
-        self.assertEqual(self.available(), 'unavailable')
+        for model in ('fable', 'opus', 'claude-sonnet-5-5'):
+            with self.subTest(model=model):
+                word, reset = self.answer(model)
+                self.assertEqual(word, 'unavailable')
+                self.assertEqual(self.reset(reset.removeprefix('reset=')), '11-27 13:10')
 
     def test_week_exhaustion(self):
         self.raw.write_text(FIXTURE.replace('24%', '100%'))
-        self.assertEqual(self.available(), 'unavailable')
-        self.assertEqual(self.available('opus'), 'unknown')
+        word, reset = self.answer()
+        self.assertEqual(word, 'unavailable')
+        self.assertEqual(self.reset(reset.removeprefix('reset=')), '11-29 06:00')
+        self.assertEqual(self.answer('claude-fable-4-5')[0], 'unavailable')
+        self.assertEqual(self.answer('opus'), ['available'])
+
+    def test_both_windows_over_resets_at_the_later(self):
+        self.raw.write_text(FIXTURE.replace('12%', '95%').replace('24%', '90%'))
+        word, reset = self.answer()
+        self.assertEqual(self.reset(reset.removeprefix('reset=')), '11-29 06:00')
+        self.assertEqual(self.reset(self.answer('opus')[1].removeprefix('reset=')), '11-27 13:10')
+
+    def test_unavailable_without_a_reset_time(self):
+        self.raw.write_text('Current session: 90% used\nCurrent week (Fable): 24% used\n')
+        self.assertEqual(self.answer('opus'), ['unavailable'])
 
     def test_missing_or_invalid_windows(self):
-        for raw in ('', 'Current session: 12%', FIXTURE.replace('12%', '101%')):
+        # (raw usage, Fable answer, Opus answer): Opus needs only the session reading.
+        cases = [('', 'unknown', 'unknown'),
+                 ('Current session: 12%', 'unknown', 'available'),
+                 (FIXTURE.replace('12%', '101%'), 'unknown', 'unknown'),
+                 (FIXTURE.replace('24%', '101%'), 'unknown', 'available')]
+        for index, (raw, fable, opus) in enumerate(cases):
             with self.subTest(raw=raw):
                 self.raw.write_text(raw)
-                self.env['BUDGET_CACHE_DIR'] = str(self.path / ('cache' + str(len(raw))))
-                self.assertEqual(self.available(), 'unknown')
+                self.env['BUDGET_CACHE_DIR'] = str(self.path / f'cache{index}')
+                self.assertEqual(self.answer(), [fable])
+                self.assertEqual(self.answer('opus'), [opus])
 
     def test_failed_reader_is_unknown(self):
         self.env['READER_EXIT'] = '1'
@@ -115,7 +210,7 @@ for line in sys.stdin:
     def test_shared_cache_across_concurrent_and_sequential_calls(self):
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             self.assertEqual(list(pool.map(lambda _: self.available(), range(4))), ['available'] * 4)
-        self.assertEqual(self.available('opus'), 'unknown')
+        self.assertEqual(self.available('opus'), 'available')
         self.assertEqual(self.count.read_text().splitlines(), ['read'])
 
     def test_expired_cache_reads_again(self):

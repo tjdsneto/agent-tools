@@ -40,7 +40,7 @@ if os.environ.get('BUDGET_FIXTURES'):
             raise urllib.error.HTTPError(request.full_url, 401, 'fixture-only-token private body', {}, None)
         if os.environ.get('CURSOR_FAIL'):
             raise ValueError('fixture-only-token private body')
-        return io.BytesIO((fixtures / 'cursor.json').read_bytes())
+        return io.BytesIO(Path(os.environ.get('CURSOR_FIXTURE', fixtures / 'cursor.json')).read_bytes())
 
     subprocess.run = run
     urllib.request.urlopen = urlopen
