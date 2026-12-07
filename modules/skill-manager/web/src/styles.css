@@ -312,6 +312,47 @@ button.primary {
   max-height: 520px;
 }
 
+.provenance-sub {
+  font-size: 15px;
+  margin: 16px 0 8px;
+}
+
+.provenance-variants,
+.provenance-destinations {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.provenance-variants > li,
+.provenance-destinations > li {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+
+.provenance-destinations > li[data-status='stale'] {
+  border-left: 3px solid var(--amber);
+  padding-left: 10px;
+}
+
+.provenance-destinations > li[data-status='partial'] {
+  border-left: 3px solid #5a6b7a;
+  padding-left: 10px;
+}
+
+.provenance-destinations > li[data-status='current'] {
+  border-left: 3px solid var(--green);
+  padding-left: 10px;
+}
+
+.provenance-canon {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  background: #f0f6f1;
+  border-radius: 8px;
+  border: 1px solid #c5d4c8;
+}
+
 .group-list-meta {
   padding: 0 12px 8px;
 }

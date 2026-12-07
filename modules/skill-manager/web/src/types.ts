@@ -30,6 +30,27 @@ export type Skill = {
     is_symlink?: boolean
   }>
   adapted_fork?: boolean
+  provenance?: {
+    proposed_canonical?: {
+      kind: string
+      path: string
+      skill_sha256?: string | null
+      tree_digest16?: string | null
+      file_count?: number | null
+    } | null
+    vs_canonical: string
+    content_variants: Array<{ skill_sha256: string; installations: string[] }>
+    destinations: Array<{
+      path: string
+      surfaces: string[]
+      origins: string[]
+      skill_sha256?: string | null
+      tree_digest16?: string | null
+      file_count?: number | null
+      vs_canonical: string
+    }>
+    note?: string
+  }
 }
 
 export type AppData = {

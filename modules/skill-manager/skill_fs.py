@@ -1,6 +1,7 @@
 """Read-only helpers: list/read files under allowed skill directories."""
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -139,17 +140,58 @@ def read_file(root: Path, rel: str) -> dict:
     return {"ok": True, "path": rel, "root": str(root), "size": size, "content": text}
 
 
+def tree_fingerprint(root: Path) -> dict | None:
+    """Content fingerprint of an allowed skill directory (path + sha256 per file)."""
+    listed = list_tree(root)
+    if not listed.get("ok"):
+        return None
+    root = Path(listed["root"])
+    h = hashlib.sha256()
+    files_out: list[dict] = []
+    for entry in listed["files"]:
+        rel = entry["path"]
+        target = root / rel
+        try:
+            data = target.read_bytes()
+        except OSError:
+            continue
+        digest = hashlib.sha256(data).hexdigest()
+        h.update(rel.encode())
+        h.update(digest.encode())
+        files_out.append({"path": rel, "sha256": digest, "size": entry["size"]})
+    return {
+        "root": str(root),
+        "digest": h.hexdigest(),
+        "digest16": h.hexdigest()[:16],
+        "file_count": len(files_out),
+        "truncated": bool(listed.get("truncated")),
+        "files": files_out,
+    }
+
+
+def skill_md_sha(root: Path) -> str | None:
+    p = root / "SKILL.md"
+    if not p.is_file():
+        return None
+    try:
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 if __name__ == "__main__":
     import json
     import sys
 
     if len(sys.argv) < 3:
-        print("usage: skill_fs.py tree <dir> | file <dir> <rel>", file=sys.stderr)
+        print("usage: skill_fs.py tree <dir> | file <dir> <rel> | fingerprint <dir>", file=sys.stderr)
         raise SystemExit(2)
     cmd = sys.argv[1]
     if cmd == "tree":
         print(json.dumps(list_tree(Path(sys.argv[2])), ensure_ascii=False))
     elif cmd == "file":
         print(json.dumps(read_file(Path(sys.argv[2]), sys.argv[3]), ensure_ascii=False))
+    elif cmd == "fingerprint":
+        print(json.dumps(tree_fingerprint(Path(sys.argv[2])), ensure_ascii=False))
     else:
         raise SystemExit(2)

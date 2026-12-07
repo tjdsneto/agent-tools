@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { AgentCallout } from '../components/AgentCallout'
 import { DecisionButtons } from '../components/DecisionButtons'
 import { HarnessContent } from '../components/HarnessContent'
+import { ProvenancePanel } from '../components/ProvenancePanel'
 import { SkillFileTree } from '../components/SkillFileTree'
 import {
   INVOCATION_LABELS,
@@ -116,6 +117,11 @@ export function SkillDetail({ data }: Props) {
           onChange={(v) => setValue(skill.id, v)}
         />
         {savedNote && <p className="muted">{savedNote}</p>}
+      </section>
+
+      <section className="detail-panel">
+        <h2>Proveniência</h2>
+        <ProvenancePanel skill={skill} />
       </section>
 
       <section className="detail-panel">

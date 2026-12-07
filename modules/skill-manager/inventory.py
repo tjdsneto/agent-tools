@@ -10,12 +10,14 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import skill_fs
 from yaml_lite import load_skill_frontmatter, safe_load
 
 HOME = Path.home()
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
 OUT.mkdir(parents=True, exist_ok=True)
+AGENT_TOOLS_SKILLS = skill_fs.AGENT_TOOLS_SKILLS
 
 SKIP_DIRS = {
     ".git",
@@ -210,10 +212,124 @@ def group_by_name(occurrences: list[dict]) -> list[dict]:
     return skills
 
 
+def enrich_provenance(skills: list[dict]) -> None:
+    """Attach proposed canonical source + per-destination revision status (read-only)."""
+    fp_cache: dict[str, dict | None] = {}
+
+    def fingerprint(path: Path) -> dict | None:
+        key = str(path.resolve()) if path.exists() else str(path)
+        if key not in fp_cache:
+            fp_cache[key] = skill_fs.tree_fingerprint(path) if path.is_dir() else None
+        return fp_cache[key]
+
+    for s in skills:
+        name = s["name"]
+        proposed_dir = AGENT_TOOLS_SKILLS / name
+        proposed = None
+        if (proposed_dir / "SKILL.md").is_file():
+            fp = fingerprint(proposed_dir)
+            proposed = {
+                "kind": "agent-tools",
+                "path": str(proposed_dir.resolve()),
+                "skill_sha256": skill_fs.skill_md_sha(proposed_dir),
+                "tree_digest16": fp["digest16"] if fp else None,
+                "file_count": fp["file_count"] if fp else None,
+            }
+
+        # Unique install directories (parent of SKILL.md).
+        dest_map: dict[str, dict] = {}
+        for o in s["occurrences"]:
+            skill_dir = str(Path(o["path"]).parent)
+            row = dest_map.setdefault(
+                skill_dir,
+                {
+                    "path": skill_dir,
+                    "surfaces": set(),
+                    "origins": set(),
+                    "skill_sha256": o.get("hash"),
+                },
+            )
+            row["surfaces"].add(o["surface"])
+            row["origins"].add(o["origin"])
+            if o.get("hash"):
+                row["skill_sha256"] = o["hash"]
+
+        destinations: list[dict] = []
+        statuses: list[str] = []
+        for skill_dir, row in sorted(dest_map.items()):
+            p = Path(skill_dir)
+            fp = fingerprint(p) if p.is_dir() else None
+            skill_sha = row.get("skill_sha256") or skill_fs.skill_md_sha(p)
+            if not proposed:
+                status = "no_canonical"
+            elif skill_sha and proposed.get("skill_sha256") and skill_sha == proposed["skill_sha256"]:
+                if (
+                    fp
+                    and proposed.get("tree_digest16")
+                    and fp["digest16"] == proposed["tree_digest16"]
+                ):
+                    status = "current"
+                else:
+                    status = "partial"  # same SKILL.md, different/missing tree
+            elif skill_sha and proposed.get("skill_sha256"):
+                status = "stale"
+            else:
+                status = "unknown"
+            statuses.append(status)
+            destinations.append(
+                {
+                    "path": skill_dir,
+                    "surfaces": sorted(row["surfaces"]),
+                    "origins": sorted(row["origins"]),
+                    "skill_sha256": skill_sha,
+                    "tree_digest16": fp["digest16"] if fp else None,
+                    "file_count": fp["file_count"] if fp else None,
+                    "vs_canonical": status,
+                }
+            )
+
+        if not proposed:
+            overall = "no_canonical"
+        elif statuses and all(x == "current" for x in statuses):
+            overall = "current"
+        elif statuses and all(x in {"current", "partial"} for x in statuses) and any(
+            x == "partial" for x in statuses
+        ):
+            overall = "partial"
+        elif "stale" in statuses and any(x in {"current", "partial"} for x in statuses):
+            overall = "mixed"
+        elif statuses and all(x == "stale" for x in statuses):
+            overall = "stale"
+        else:
+            overall = "unknown"
+
+        # Content variants by SKILL.md hash (harness list).
+        by_hash: dict[str, list[str]] = {}
+        for o in s["occurrences"]:
+            h = o.get("hash") or "unknown"
+            by_hash.setdefault(h, []).append(f"{o['surface']} · {o['origin']}")
+
+        s["provenance"] = {
+            "proposed_canonical": proposed,
+            "vs_canonical": overall,
+            "content_variants": [
+                {"skill_sha256": h, "installations": sorted(set(labs))}
+                for h, labs in sorted(by_hash.items(), key=lambda x: (-len(x[1]), x[0]))
+            ],
+            "destinations": destinations,
+            "note": (
+                "proposed_canonical is a guess from agent-tools/skills/<name>; "
+                "not authority to overwrite installs. vs_canonical compares SKILL.md "
+                "and tree fingerprint when readable."
+            ),
+        }
+
+
 def main() -> int:
     roots, plugin_summary, warnings = collect_roots()
     occurrences, errors = walk_skills(roots)
     skills = group_by_name(occurrences)
+    enrich_provenance(skills)
     report = {
         "created_at": datetime.now().astimezone().isoformat(),
         "skills": skills,
