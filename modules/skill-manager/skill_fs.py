@@ -311,6 +311,37 @@ def compare_trees(canonical: dict | None, other: dict | None) -> dict:
     }
 
 
+def unified_diff(left_root: Path, right_root: Path, rel: str = "SKILL.md") -> dict:
+    """Unified diff of the same relative file under two allowed skill dirs."""
+    left = read_file(left_root, rel)
+    right = read_file(right_root, rel)
+    if not left.get("ok"):
+        return {"ok": False, "error": f"left: {left.get('error')}"}
+    if not right.get("ok"):
+        return {"ok": False, "error": f"right: {right.get('error')}"}
+    import difflib
+
+    left_lines = (left.get("content") or "").splitlines(keepends=True)
+    right_lines = (right.get("content") or "").splitlines(keepends=True)
+    diff = "".join(
+        difflib.unified_diff(
+            left_lines,
+            right_lines,
+            fromfile=f"{left_root.name}/{rel} (canonical)",
+            tofile=f"{right_root.name}/{rel} (destination)",
+            n=3,
+        )
+    )
+    return {
+        "ok": True,
+        "path": rel,
+        "left_root": str(Path(left["root"])),
+        "right_root": str(Path(right["root"])),
+        "identical": not diff,
+        "diff": diff or "(sem diferenças neste arquivo)\n",
+    }
+
+
 def skill_md_sha(root: Path) -> str | None:
     p = root / "SKILL.md"
     if not p.is_file():
@@ -327,7 +358,8 @@ if __name__ == "__main__":
 
     if len(sys.argv) < 3:
         print(
-            "usage: skill_fs.py tree <dir> | file <dir> <rel> | fingerprint <dir>",
+            "usage: skill_fs.py tree <dir> | file <dir> <rel> | fingerprint <dir> "
+            "| diff <left_dir> <right_dir> [rel]",
             file=sys.stderr,
         )
         raise SystemExit(2)
@@ -338,5 +370,8 @@ if __name__ == "__main__":
         print(json.dumps(read_file(Path(sys.argv[2]), sys.argv[3]), ensure_ascii=False))
     elif cmd == "fingerprint":
         print(json.dumps(tree_fingerprint(Path(sys.argv[2])), ensure_ascii=False))
+    elif cmd == "diff":
+        rel = sys.argv[4] if len(sys.argv) > 4 else "SKILL.md"
+        print(json.dumps(unified_diff(Path(sys.argv[2]), Path(sys.argv[3]), rel), ensure_ascii=False))
     else:
         raise SystemExit(2)

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { AgentCallout } from '../components/AgentCallout'
 import { DecisionButtons } from '../components/DecisionButtons'
 import { HarnessContent } from '../components/HarnessContent'
+import { ProvenanceBadge } from '../components/ProvenanceBadge'
 import { ProvenancePanel } from '../components/ProvenancePanel'
 import { SkillFileTree } from '../components/SkillFileTree'
 import {
@@ -82,7 +83,9 @@ export function SkillDetail({ data }: Props) {
       </p>
       <AgentCallout />
       <div className="eyebrow">Detalhe · rascunho local, sem alterar o disco</div>
-      <h1>{skill.name}</h1>
+      <h1 className="skill-detail-title">
+        {skill.name} <ProvenanceBadge skill={skill} />
+      </h1>
       <p className="lead">{skill.description || 'Sem descrição legível neste inventário.'}</p>
 
       <div className="badges" style={{ marginBottom: 16 }}>

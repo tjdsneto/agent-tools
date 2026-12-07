@@ -103,6 +103,20 @@ class Handler(SimpleHTTPRequestHandler):
             _json_response(self, 200 if payload.get("ok") else 400, payload)
             return
 
+        if path == "/api/skill-diff":
+            if not _localhost_only(self):
+                _json_response(self, 403, {"ok": False, "error": "localhost only"})
+                return
+            left = (qs.get("left") or [""])[0]
+            right = (qs.get("right") or [""])[0]
+            rel = (qs.get("path") or ["SKILL.md"])[0]
+            if not left or not right:
+                _json_response(self, 400, {"ok": False, "error": "left and right dirs required"})
+                return
+            payload = skill_fs.unified_diff(Path(left), Path(right), rel)
+            _json_response(self, 200 if payload.get("ok") else 400, payload)
+            return
+
         # SPA fallback: non-file routes → index.html
         rel = path.lstrip("/") or "index.html"
         candidate = (DIST / rel).resolve()

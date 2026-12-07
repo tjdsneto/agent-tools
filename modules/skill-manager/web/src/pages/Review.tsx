@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useMemo, useState } from 'react'
 import { AgentCallout } from '../components/AgentCallout'
 import { DecisionButtons } from '../components/DecisionButtons'
+import { ProvenanceBadge } from '../components/ProvenanceBadge'
 import { SkillCard } from '../components/SkillCard'
 import {
   INVOCATION_LABELS,
@@ -467,12 +468,15 @@ export function Review({ data }: Props) {
                         const desc = s.description || ''
                         return (
                           <li key={s.id} className="simple-child" data-state={d?.state || 'pending'}>
-                            <div className="simple-child-main">
+                          <div className="simple-child-main">
+                            <span className="skill-name-row">
                               <Link className="skill-name" to={`/skills/${encodeURIComponent(s.id)}`}>
                                 {s.name}
                               </Link>
-                              {desc && <span className="skill-one-liner muted">{desc}</span>}
-                            </div>
+                              <ProvenanceBadge skill={s} />
+                            </span>
+                            {desc && <span className="skill-one-liner muted">{desc}</span>}
+                          </div>
                             <DecisionButtons
                               name={s.name}
                               skillId={s.id}

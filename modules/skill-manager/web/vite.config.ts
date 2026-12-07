@@ -86,6 +86,14 @@ function appDataApi(): Plugin {
         const payload = runSkillFs(['file', dir, filePath]) as { ok?: boolean }
         json(res, payload.ok ? 200 : 400, payload)
       })
+      server.middlewares.use('/api/skill-diff', (req, res) => {
+        const u = new URL(req.url || '', 'http://127.0.0.1')
+        const left = u.searchParams.get('left') || ''
+        const right = u.searchParams.get('right') || ''
+        const filePath = u.searchParams.get('path') || 'SKILL.md'
+        const payload = runSkillFs(['diff', left, right, filePath]) as { ok?: boolean }
+        json(res, payload.ok ? 200 : 400, payload)
+      })
     },
   }
 }

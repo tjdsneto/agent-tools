@@ -1,4 +1,7 @@
+import { useEffect, useMemo, useState } from 'react'
+import { loadSkillDiff } from '../api'
 import type { Skill } from '../types'
+import { ProvenanceBadge } from './ProvenanceBadge'
 
 const STATUS_LABEL: Record<string, string> = {
   current: 'igual à canônica (árvore)',
@@ -13,6 +16,51 @@ type Props = { skill: Skill }
 
 export function ProvenancePanel({ skill }: Props) {
   const p = skill.provenance
+  const canon = p?.proposed_canonical
+  const destOptions = useMemo(
+    () => (p?.destinations || []).filter((d) => d.vs_canonical !== 'current' || d.file_count !== canon?.file_count),
+    [p, canon],
+  )
+  const defaultDest =
+    destOptions.find((d) => d.vs_canonical === 'stale')?.path ||
+    destOptions[0]?.path ||
+    p?.destinations?.[0]?.path ||
+    ''
+  const [dest, setDest] = useState(defaultDest)
+  const [fileRel, setFileRel] = useState('SKILL.md')
+  const [diffText, setDiffText] = useState('')
+  const [diffError, setDiffError] = useState('')
+  const [identical, setIdentical] = useState(false)
+  const [loadingDiff, setLoadingDiff] = useState(false)
+
+  useEffect(() => {
+    setDest(defaultDest)
+  }, [defaultDest, skill.id])
+
+  useEffect(() => {
+    if (!canon?.path || !dest) {
+      setDiffText('')
+      return
+    }
+    let cancelled = false
+    setLoadingDiff(true)
+    setDiffError('')
+    void loadSkillDiff(canon.path, dest, fileRel).then((res) => {
+      if (cancelled) return
+      setLoadingDiff(false)
+      if (!res.ok) {
+        setDiffText('')
+        setDiffError(res.error || 'Falha no diff')
+        return
+      }
+      setIdentical(Boolean(res.identical))
+      setDiffText(res.diff || '')
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [canon?.path, dest, fileRel])
+
   if (!p) {
     return (
       <p className="muted">
@@ -21,12 +69,11 @@ export function ProvenancePanel({ skill }: Props) {
     )
   }
 
-  const canon = p.proposed_canonical
-
   return (
     <div className="provenance-panel">
-      <p>
-        <strong>vs canônica:</strong> {STATUS_LABEL[p.vs_canonical] || p.vs_canonical}
+      <p className="provenance-status-line">
+        <strong>vs canônica:</strong> <ProvenanceBadge skill={skill} />{' '}
+        <span className="muted">{STATUS_LABEL[p.vs_canonical] || p.vs_canonical}</span>
       </p>
       {canon ? (
         <div className="provenance-canon">
@@ -40,7 +87,42 @@ export function ProvenancePanel({ skill }: Props) {
           </p>
         </div>
       ) : (
-        <p className="muted">Não há pasta <code>agent-tools/skills/{skill.name}</code>.</p>
+        <p className="muted">
+          Não há pasta <code>agent-tools/skills/{skill.name}</code>.
+        </p>
+      )}
+
+      {canon && p.destinations.length > 0 && (
+        <div className="provenance-diff">
+          <h3 className="provenance-sub">Diff vs canônica</h3>
+          <div className="scope-selects">
+            <label className="field">
+              Destino
+              <select value={dest} onChange={(e) => setDest(e.target.value)}>
+                {p.destinations.map((d) => (
+                  <option key={d.path} value={d.path}>
+                    [{d.vs_canonical}] {d.path}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Arquivo
+              <select value={fileRel} onChange={(e) => setFileRel(e.target.value)}>
+                <option value="SKILL.md">SKILL.md</option>
+                <option value="CORE.md">CORE.md</option>
+              </select>
+            </label>
+          </div>
+          {loadingDiff && <p className="muted">Calculando diff…</p>}
+          {diffError && <p className="error-banner">{diffError}</p>}
+          {!loadingDiff && !diffError && identical && (
+            <p className="muted">Arquivo idêntico à canônica neste destino.</p>
+          )}
+          {!loadingDiff && !diffError && diffText && !identical && (
+            <pre className="excerpt diff-view">{diffText}</pre>
+          )}
+        </div>
       )}
 
       <h3 className="provenance-sub">Variantes de SKILL.md</h3>

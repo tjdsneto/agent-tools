@@ -353,6 +353,74 @@ button.primary {
   border: 1px solid #c5d4c8;
 }
 
+.skill-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.skill-detail-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.prov-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #f0f0ee;
+  color: var(--muted);
+  vertical-align: middle;
+}
+
+.prov-current {
+  background: #e4f3eb;
+  color: var(--green);
+  border-color: #b7d4c4;
+}
+
+.prov-partial {
+  background: #e8eef2;
+  color: #5a6b7a;
+  border-color: #b8c4ce;
+}
+
+.prov-stale,
+.prov-mixed {
+  background: #fff3d9;
+  color: var(--amber);
+  border-color: #e2d0a4;
+}
+
+.prov-no_canonical,
+.prov-unknown {
+  background: #f3f3f1;
+  color: var(--muted);
+}
+
+.diff-view {
+  font-size: 11px;
+  max-height: 480px;
+  background: #1e1f1c;
+  color: #e8e8e3;
+  border-color: #333;
+}
+
+.provenance-status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .group-list-meta {
   padding: 0 12px 8px;
 }

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { DecisionButtons } from './DecisionButtons'
+import { ProvenanceBadge } from './ProvenanceBadge'
 import { INVOCATION_LABELS, SCOPE_LABELS } from '../decisions'
 import type { AppData, DecisionMeta, Group, Scope, Skill, ValueState } from '../types'
 
@@ -95,7 +96,10 @@ export function SkillCard({
             </span>
             <span className="skill-summary-main">
               <span className="group-title">{g.title}</span>
-              <span className="skill-name">{s.name}</span>
+              <span className="skill-name-row">
+                <span className="skill-name">{s.name}</span>
+                <ProvenanceBadge skill={s} />
+              </span>
               {!open && <span className="skill-one-liner muted">{desc}</span>}
             </span>
           </button>

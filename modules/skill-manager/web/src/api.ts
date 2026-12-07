@@ -51,3 +51,15 @@ export async function loadSkillFile(
   )
   return (await res.json()) as { ok: boolean; content?: string; error?: string }
 }
+
+export async function loadSkillDiff(
+  left: string,
+  right: string,
+  path = 'SKILL.md',
+): Promise<{ ok: boolean; diff?: string; identical?: boolean; error?: string }> {
+  const res = await fetch(
+    `/api/skill-diff?left=${encodeURIComponent(left)}&right=${encodeURIComponent(right)}&path=${encodeURIComponent(path)}`,
+    { cache: 'no-store' },
+  )
+  return (await res.json()) as { ok: boolean; diff?: string; identical?: boolean; error?: string }
+}
