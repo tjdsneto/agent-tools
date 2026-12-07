@@ -65,6 +65,9 @@ case "$cmd" in
   browser)
     exec "$ROOT/modules/browser/bin/browser-harness" "$@"
     ;;
+  models)
+    exec python3 "$ROOT/modules/models/models.py" "$@"
+    ;;
   glue)
     sub="${1:-}"; [ $# -gt 0 ] && shift || true
     case "$sub" in
@@ -86,6 +89,7 @@ agt — agent-tools
   agt inbox …             agent-inbox
   agt browser …           browser-harness: drive the already-running Chrome over CDP
   agt glue scan …         glue-miner
+  agt models …          model discovery + a generation probe per harness
 EOF
     exit 0
     ;;
