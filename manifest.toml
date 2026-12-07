@@ -201,6 +201,14 @@ cli = ["agt tools"]
 skills = ["tool-registry"]
 works_in = "C Cu"
 
+[[tool]]
+name = "skill-manager"
+group = "act"
+summary = "Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only)."
+cli = ["python3 ~/projects/agent-tools/modules/skill-manager/actions.py"]
+skills = ["skill-manager"]
+works_in = "C Cu Cx"
+
 # --- Skills: which engines' skill dirs install.sh links each into.
 
 [skill.session-awareness]
@@ -274,6 +282,9 @@ engines = ["claude"]
 
 [skill.tool-registry]
 engines = ["claude", "cursor"]
+
+[skill.skill-manager]
+engines = ["claude", "cursor", "codex"]
 
 [skill.add-harness]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]

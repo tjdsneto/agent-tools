@@ -18,7 +18,8 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 | `actions.py` | Locate / uninstall plan (dry-run default) across harnesses |
 | `serve.py` | Serves React `web/dist` + `/api/data` + localhost `POST /api/refresh` on `:8801` |
 | `refresh.sh` | Debounced regenerate (button / WatchPaths / interval) |
-| `web/` | React + TypeScript + Vite SPA (Review + Learning/Evals placeholders) |
+| `web/` | React SPA: Review lista + `/skills/:id` detalhe; Learning/Evals placeholders |
+| `../../skills/skill-manager/` | Agent skill — apply inventory/group/uninstall changes (UI is draft only) |
 | `regenerate.sh` | inventory → classify → build |
 | `launchd/com.tjdsneto.skill-manager-refresh.plist` | WatchPaths on skill roots + 30m `StartInterval` |
 | `out/` | Generated artifacts (gitignored) |

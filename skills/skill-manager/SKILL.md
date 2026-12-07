@@ -1,0 +1,53 @@
+---
+name: skill-manager
+description: Use when managing global agent skills across harnesses — inventory, grouping, enable/disable, uninstall plans, or when Tiago asks to change skill groupings, review installed skills, or act on decisions from https://agent-skills.home. Also for "skill manager", "inventário de skills", "desinstalar skill X".
+---
+
+# skill-manager
+
+Multi-harness skill inventory and actions live in `~/projects/agent-tools/modules/skill-manager/`.
+The web UI at `https://agent-skills.home` is **feedback and browsing only** — it does not install,
+uninstall, or rewrite groups. **You** (the agent) do that, with this skill and the CLI.
+
+## When to load this
+
+- Change functional groups / seed (`data/group-seed.json`) or scope proposals
+- Act on UI decisions (habilitar / desabilitar / desinstalar / revisar)
+- Refresh inventário, locate a skill across harnesses, plan uninstall
+- Explain what is installed where (Claude, Cursor, Codex, `.agents`, Hermes, Gemini, DSH)
+
+## Source of truth
+
+| Piece | Role |
+|---|---|
+| `inventory.py` → `out/inventory.json` | Live disk scan |
+| `classify.py` + `data/group-seed.json` | Semantic groups |
+| `build.py` → `out/app-data.json` | Payload the UI reads |
+| `refresh.sh` / launchd WatchPaths | Rebuild snapshot (debounced) |
+| `actions.py` | Locate / uninstall plan (**dry-run default**) |
+| UI localStorage | Human draft decisions — not authorization |
+
+```bash
+cd ~/projects/agent-tools/modules/skill-manager
+bash refresh.sh --force          # or: regenerate.sh
+python3 actions.py locate NAME
+python3 actions.py uninstall NAME          # dry-run
+python3 actions.py uninstall NAME --apply  # only with explicit named target
+```
+
+## Rules
+
+1. **UI export ≠ apply.** A “Desinstalar” mark in the app is intent for you to plan; never delete from the browser alone.
+2. **Dry-run first.** `--apply` only after Tiago confirms the named target and harness list.
+3. **Adapted forks** (`adapted from` / `adaptada de` in SKILL.md) — never silent delete; surface and ask.
+4. **Plugin cache members** — disable/uninstall the plugin as a unit; do not `rmtree` one skill inside a plugin cache.
+5. **Group changes** — edit `data/group-seed.json`, regenerate, and say what moved. Do not invent groups only in localStorage.
+6. **Install/uninstall across every harness** where the skill lives (see user AGENTS.md). Inventory first; act on all hits when safe.
+
+## UI ↔ agent loop
+
+1. Human browses list / detail at `https://agent-skills.home`, marks habilitar · desabilitar · desinstalar · revisar.
+2. Human (or you) exports the draft JSON / summary.
+3. You load this skill, refresh inventário if stale, map marks to `actions.py` / seed edits, dry-run, then apply only when asked.
+
+README: `modules/skill-manager/README.md` (refresh triggers, launchd, API).

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { loadAppData, refreshInventory } from './api'
 import type { AppData } from './types'
 import { Review } from './pages/Review'
+import { SkillDetail } from './pages/SkillDetail'
 import { Placeholder } from './pages/Placeholder'
 
 export default function App() {
@@ -90,6 +91,7 @@ export default function App() {
       {data && (
         <Routes>
           <Route path="/" element={<Review data={data} />} />
+          <Route path="/skills/:skillId" element={<SkillDetail data={data} />} />
           <Route
             path="/learning"
             element={

@@ -125,6 +125,117 @@ button.primary {
   color: var(--muted);
 }
 
+.agent-callout {
+  margin: 0 0 22px;
+  padding: 14px 16px;
+  border: 1px solid #c5d4c8;
+  border-left: 4px solid var(--green);
+  background: #f0f6f1;
+  border-radius: 8px;
+}
+
+.agent-callout strong {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.agent-callout p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.agent-callout code {
+  font-size: 0.92em;
+  background: #e4ebe5;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.crumb {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+
+.detail-panel {
+  margin: 22px 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+
+.detail-panel h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+
+.origin-block {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+
+.path-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.excerpt {
+  white-space: pre-wrap;
+  background: #f6f7f3;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 12px;
+  font-size: 11px;
+  max-height: 320px;
+  overflow: auto;
+  margin: 8px 0 0;
+}
+
+.adjacent-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.adjacent-list li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.adjacent-list a {
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.adjacent-list a:hover {
+  color: var(--green);
+}
+
+.group-list-meta {
+  padding: 0 12px 8px;
+}
+
+.simple-child .skill-name {
+  text-decoration: none;
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.simple-child .skill-name:hover {
+  color: var(--green);
+  text-decoration: underline;
+}
+
+.decisions-compact button {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
 main.page {
   max-width: 1060px;
   margin: auto;
@@ -340,15 +451,19 @@ textarea {
   border-left: 3px solid #c6ccc5;
 }
 
-.simple-child[data-state='keep'] {
+.simple-child[data-state='enable'] {
   border-left-color: var(--green);
 }
 
-.simple-child[data-state='remove'] {
+.simple-child[data-state='disable'] {
+  border-left-color: #5a6b7a;
+}
+
+.simple-child[data-state='uninstall'] {
   border-left-color: var(--red);
 }
 
-.simple-child[data-state='reflect'] {
+.simple-child[data-state='review'] {
   border-left-color: var(--amber);
 }
 
@@ -439,15 +554,19 @@ textarea {
   border-top: 1px solid var(--line);
 }
 
-.skill[data-state='keep'] {
+.skill[data-state='enable'] {
   border-left-color: var(--green);
 }
 
-.skill[data-state='remove'] {
+.skill[data-state='disable'] {
+  border-left-color: #5a6b7a;
+}
+
+.skill[data-state='uninstall'] {
   border-left-color: var(--red);
 }
 
-.skill[data-state='reflect'] {
+.skill[data-state='review'] {
   border-left-color: var(--amber);
 }
 
@@ -485,19 +604,25 @@ textarea {
   flex-wrap: wrap;
 }
 
-.decisions button[aria-pressed='true'][data-value='keep'] {
+.decisions button[aria-pressed='true'][data-value='enable'] {
   background: #e4f3eb;
   color: var(--green);
   border-color: var(--green);
 }
 
-.decisions button[aria-pressed='true'][data-value='remove'] {
+.decisions button[aria-pressed='true'][data-value='disable'] {
+  background: #e8eef2;
+  color: #5a6b7a;
+  border-color: #5a6b7a;
+}
+
+.decisions button[aria-pressed='true'][data-value='uninstall'] {
   background: #fcebea;
   color: var(--red);
   border-color: var(--red);
 }
 
-.decisions button[aria-pressed='true'][data-value='reflect'] {
+.decisions button[aria-pressed='true'][data-value='review'] {
   background: #fff3d9;
   color: var(--amber);
   border-color: var(--amber);

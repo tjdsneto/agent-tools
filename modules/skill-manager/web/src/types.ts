@@ -1,5 +1,6 @@
 export type Scope = 'global' | 'project' | 'on-demand'
-export type ValueState = 'keep' | 'remove' | 'reflect'
+/** Draft intent in the UI — not authorization to change disk. */
+export type ValueState = 'enable' | 'disable' | 'uninstall' | 'review'
 
 export type Group = {
   id: string
@@ -43,4 +44,12 @@ export type AppData = {
   }
   scope_overrides?: Record<string, { scope: Scope; reason: string }>
   export_disclaimer?: string
+}
+
+export type DecisionMeta = {
+  groups: Record<string, string>
+  scopes: Record<string, Scope>
+  groupScopes: Record<string, Scope>
+  notes: Record<string, string>
+  groupNotes: Record<string, string>
 }
