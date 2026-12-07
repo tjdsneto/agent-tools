@@ -304,7 +304,7 @@ textarea {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
   border-top: 1px solid var(--line);
