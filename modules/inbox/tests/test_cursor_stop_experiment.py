@@ -71,6 +71,17 @@ def test_stale_wrong_session_or_empty_rearms_then_budget_ends(listener, entries)
 	assert revisions == [None, "snapshot"]
 
 
+def test_poll_returning_at_total_deadline_does_not_rearm(listener):
+	now = 100
+
+	def poll(*_):
+		nonlocal now
+		now = 105
+		return {"rev": "snapshot", "entries": []}
+
+	assert invoke(listener, poll, lambda: now) == ("budget-ended", {})
+
+
 def test_missing_and_disabled_listener(listener):
 	def poll(*_):
 		pytest.fail("inactive listeners must not poll")

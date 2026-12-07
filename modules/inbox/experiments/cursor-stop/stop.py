@@ -96,7 +96,7 @@ def run(payload, runtime, poll=poll_inbox, clock=time.time, window=WINDOW_SECOND
 					with receipt.open("x"):
 						pass
 					return "delivered", {"followup_message": message}
-		if window_end == deadline:
+		if window_end == deadline or clock() >= deadline:
 			return "budget-ended", {}
 		return "rearm", {"followup_message": REARM}
 
