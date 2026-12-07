@@ -555,7 +555,11 @@ def codex_resume_argv(
 def cursor_resume_argv(
     session_id: str, message: str, binary: str = "cursor-agent"
 ) -> list[str]:
-    """Cursor has no inbound nudge. Both liveness branches are a new headless process."""
+    """Cursor has no inbound nudge into an open IDE chat.
+
+    Both liveness branches are a new headless process. Research lock:
+    ``docs/cursor-live-delivery.md`` (2026-12-06).
+    """
     return [binary, "--resume", session_id, "--force", "-p", message]
 
 

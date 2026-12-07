@@ -70,7 +70,7 @@ Then exactly one of these happens:
 
 For `multi`, repeat `--value` once per option. For `text`, `--value` is his words. For `approve`, `--value approve`, or `--value revise` with his reason in `--comment`.
 
-Cursor: the inbox cannot reach an open Cursor chat. An inbox answer resumes the conversation as a separate headless run, so in Cursor the chat answer is the reliable path while he is at the IDE.
+Cursor: the inbox cannot reach an open Cursor chat (research 2026-12-06: no supported IDE inject by conversation id; see `modules/registry/docs/cursor-live-delivery.md`). An inbox answer resumes the conversation as a separate headless run, so in Cursor the chat answer is the reliable path while he is at the IDE.
 
 ## Who is asking
 

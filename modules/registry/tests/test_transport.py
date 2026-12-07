@@ -563,6 +563,37 @@ def test_cursor_wake_always_resumes(tmp_registry, tmp_path):
     assert calls[0][1] == "/proj"
 
 
+def test_cursor_resolve_stays_not_alive_even_when_pid_check_would_pass(
+    tmp_registry, tmp_path,
+):
+    """Open IDE chat still has no nudge address; wake must stay headless resume.
+
+    Stub delivery path for done criteria: "chat open" and "chat not open" are
+    the same Cursor transport (docs/cursor-live-delivery.md).
+    """
+    lifecycle.ensure("cursor", "chat-open", "/proj")
+    _write_cursor_meta(tmp_path, "chat-open", "/proj")
+    view = resolve_session(
+        "chat-open",
+        cursor_chats=tmp_path,
+        alive_check=lambda pid: True,
+        codex_live=lambda sid: True,
+    )
+    assert view["alive"] is False
+    calls = []
+
+    def runner(argv, cwd):
+        calls.append((argv, cwd))
+        return "ok", 0
+
+    out = wake("chat-open", "inbox answer", cursor_chats=tmp_path, runner=runner)
+    assert out["mode"] == "resume"
+    assert out["result"] == "landed"
+    assert calls[0][0] == [
+        "cursor-agent", "--resume", "chat-open", "--force", "-p", "inbox answer",
+    ]
+
+
 def test_agy_wake_always_resumes(tmp_registry):
     lifecycle.ensure("agy", "conv-1", "/proj")
     view = resolve_session("conv-1", alive_check=lambda pid: True)
