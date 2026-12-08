@@ -28,6 +28,15 @@ GROUP_LABELS = (("none", "None"), ("intent", "Intent"), ("tree", "Topic tree"))
 GROUP_COOKIE = "ib_group"
 GROUP_MAX_AGE = 365 * 24 * 3600
 FINISHED_COOKIE = "ib_finished"
+# needs is the feed's own order: open questions, then unread reports, then the rest. The others name store.ORDERS.
+SORT_LABELS = (
+    ("needs", "Needs you first"), ("newest", "Newest"), ("oldest", "Oldest"),
+    ("urgent", "Urgent first"), ("updated", "Last activity"),
+)
+SORTS = tuple(value for value, _ in SORT_LABELS)
+SORT_COOKIE = "ib_sort"
+# The filters a view carries from the feed to an entry and back. Group by and Sort by are cookies, not view keys.
+VIEW_KEYS = ("kind", "state", "history", "project", "engine", "intent")
 
 _HEAD = """<!doctype html>
 <html lang="en">
@@ -62,8 +71,14 @@ a {{ color: var(--link); text-underline-offset: 2px; }}
 :focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 input, textarea, select, button {{ font: inherit; color: inherit; caret-color: var(--accent); }}
 .bar {{ position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); }}
-.bar-in {{ max-width: 720px; margin: 0 auto; height: 56px; display: flex; align-items: center; justify-content: space-between;
+/* The top bar: back or title and the tools on the first row, the view pills on the second. Wide split pages fit both on one row.
+   --bar-h is its height, for everything that sticks below it. */
+:root {{ --bar-h: 109px; }}
+.bar-in {{ max-width: 720px; margin: 0 auto; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 56px auto;
+  grid-template-areas: "lead tools" "tabs tabs"; align-items: center; column-gap: 12px;
   padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }}
+.bar-in > .lead {{ grid-area: lead; display: flex; align-items: center; min-width: 0; }}
+.bar-in > .tools {{ grid-area: tools; justify-self: end; }}
 .bar h1 {{ margin: 0; font-size: 20px; line-height: 1.2; font-weight: 650; }}
 .back {{ display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -10px; padding: 0 10px;
   border-radius: 10px; font-weight: 550; text-decoration: none; }}
@@ -120,6 +135,7 @@ main {{ max-width: 720px; margin: 0 auto; padding: 20px max(16px, env(safe-area-
 .tabs .sm {{ display: none; }}
 @media (max-width: 479px) {{ .tabs {{ gap: 4px; }} .tabs a {{ padding: 0 10px; }} .tabs .lg {{ display: none; }} .tabs .sm {{ display: inline; }} }}
 @media (max-width: 379px) {{ .tabs a {{ padding: 0 8px; }} }}
+.bar .tabs {{ grid-area: tabs; margin: 0 -16px; padding: 4px 16px 12px; }}
 .tools {{ display: flex; align-items: center; gap: 12px; }}
 .step {{ position: relative; display: inline-flex; align-items: center; gap: 2px; height: 36px; padding: 0 10px 0 14px; border-radius: 18px;
   background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }}
@@ -183,11 +199,11 @@ form.dismiss .btn {{ width: 100%; min-height: 50px; }}
   .row b {{ white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }}
   .row .rid {{ display: none; }}
 }}
-.day h2 {{ position: sticky; top: 56px; z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
+.day h2 {{ position: sticky; top: calc(var(--bar-h) - 1px); z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
   color: var(--mute); font-size: 13px; font-weight: 650; line-height: 1.2; }}
 .day:first-child h2 {{ padding-top: 4px; }}
 .row .chips {{ grid-area: chips; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }}
-.grp h2 {{ position: sticky; top: 56px; z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
+.grp h2 {{ position: sticky; top: calc(var(--bar-h) - 1px); z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
   color: var(--mute); font-size: 13px; font-weight: 650; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
 .grp:first-child h2 {{ padding-top: 4px; }}
 .grp h3 {{ margin: 0 -16px; padding: 12px 16px 6px 32px; color: var(--mute); font-size: 13px; font-weight: 600; line-height: 1.2;
@@ -204,6 +220,9 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .meta.who > span:last-child {{ flex: 1; min-width: 0; padding-top: 3px; }}
 .meta .nw {{ white-space: nowrap; }}
 .meta.sub {{ margin-bottom: 16px; }}
+.meta.sub form.drop {{ margin: 0 0 0 auto; }}
+.drop .btn {{ position: relative; min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 15px; color: var(--ink); }}
+.drop .btn::after {{ content: ""; position: absolute; inset: -4px 0; }}
 .sum {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
 .sum > :first-child {{ margin-top: 0; }} .sum > :last-child {{ margin-bottom: 0; }}
 .md > * {{ max-width: 68ch; }}
@@ -348,10 +367,13 @@ dialog.review menu .btn.primary {{ width: auto; }}
 /* Entry view: use the full viewport. Markdown keeps a reading measure; the agent frame can use the column. */
 .pane-resize {{ display: none; }}
 @media (min-width: 1100px) {{
-  .split .bar-in {{ max-width: none; }}
-  .split-body {{ display: grid; grid-template-columns: var(--pane-w, 300px) minmax(0, 1fr); max-width: none; margin: 0; min-height: calc(100vh - 57px); }}
+  .split {{ --bar-h: 57px; }}
+  .split .bar-in {{ max-width: none; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 56px;
+    grid-template-areas: "lead tabs tools"; column-gap: 16px; }}
+  .split .bar .tabs {{ margin: 0; padding: 4px 0; mask-image: none; -webkit-mask-image: none; }}
+  .split-body {{ display: grid; grid-template-columns: var(--pane-w, 300px) minmax(0, 1fr); max-width: none; margin: 0; min-height: calc(100vh - var(--bar-h)); }}
   .split.pane-collapsed .split-body {{ grid-template-columns: minmax(0, 1fr); }}
-  .pane {{ display: block; position: sticky; top: 57px; height: calc(100vh - 57px); overflow-y: auto; border-right: 1px solid var(--line); }}
+  .pane {{ display: block; position: sticky; top: var(--bar-h); height: calc(100vh - var(--bar-h)); overflow-y: auto; border-right: 1px solid var(--line); }}
   .split.pane-collapsed .pane {{ display: none; }}
   .split-body {{ position: relative; }}
   .pane-resize {{
@@ -361,9 +383,6 @@ dialog.review menu .btn.primary {{ width: auto; }}
   .split.pane-collapsed .pane-resize {{ display: none; }}
   .split.pane-resizing, .split.pane-resizing * {{ cursor: col-resize; user-select: none; }}
   .split.pane-resizing .pane-resize {{ background: var(--accent); opacity: .35; }}
-  .pane .tabs {{ position: sticky; top: 0; z-index: 1; margin: 0; padding: 12px 12px 8px; background: var(--bg);
-    gap: 6px; mask-image: none; -webkit-mask-image: none; }}
-  .pane .tabs a {{ padding: 0 10px; font-size: 14px; }}
   .pane .list {{ margin: 0; border-top: 0; }}
   .pane .row {{ grid-template-areas: "av title time" "av meta meta" "av chips chips"; padding-left: 16px; }}
   .pane .row.has-ctx {{ grid-template-areas: "av ctx ctx" "av title time" "av meta meta" "av chips chips"; }}
@@ -378,19 +397,23 @@ dialog.review menu .btn.primary {{ width: auto; }}
 @media (max-width: 1099px) {{
   .split .bar-in {{ max-width: none; }}
   .split .pane {{
-    display: none; position: fixed; z-index: 4; top: 57px; left: 0; bottom: 0;
+    display: none; position: fixed; z-index: 4; top: var(--bar-h); left: 0; bottom: 0;
     width: min(360px, 92vw); max-width: 100%; background: var(--bg); border-right: 1px solid var(--line);
     overflow-y: auto; box-shadow: 8px 0 24px rgb(0 0 0 / .14);
     padding-bottom: env(safe-area-inset-bottom);
   }}
   .split.pane-open .pane {{ display: block; }}
   .split.pane-open .pane-scrim {{
-    display: block; position: fixed; z-index: 3; inset: 57px 0 0 0; border: 0; padding: 0;
+    display: block; position: fixed; z-index: 3; inset: var(--bar-h) 0 0 0; border: 0; padding: 0;
     background: rgb(0 0 0 / .35); cursor: pointer;
   }}
   .split-body main {{ max-width: none; width: 100%; margin: 0; padding: 16px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }}
-  .split .pane .tabs {{ margin: 0; padding: 12px 12px 8px; gap: 6px; mask-image: none; -webkit-mask-image: none; }}
   .split .pane .list {{ margin: 0; }}
+}}
+/* A phone's entry bar holds Back, Filters, List and Next: the count and the List label give way. */
+@media (max-width: 479px) {{
+  .split .bar .count, .split .pane-toggle .lg {{ display: none; }}
+  .split .pane-toggle {{ padding: 0 9px; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
   .btn:active {{ transform: none; }}
@@ -429,10 +452,11 @@ if (target && target.closest(".tree")) {
 // Filters apply as soon as one changes; the panel closes on Escape or a click outside it.
 document.querySelectorAll(".filt select").forEach((el) => el.addEventListener("change", () => el.form.requestSubmit()));
 const filt = document.querySelector(".filt");
-// J presses Next (or Finish) and K goes back to the inbox, unless a field has the keys.
+// J presses Next (or Finish), K goes back to the inbox and E dismisses, unless a field has the keys.
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
-  const to = e.key === "j" ? document.querySelector("a.step") : e.key === "k" ? document.querySelector("a.back") : null;
+  const keys = { j: "a.step", k: "a.back", e: "[data-dismiss]" };
+  const to = keys[e.key] ? document.querySelector(keys[e.key]) : null;
   if (to) { e.preventDefault(); to.click(); }
 });
 if (filt) {
@@ -630,10 +654,12 @@ _CHECK = (
     'stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5 8 14l7.5-8"/></svg>'
 )
 
-_BACK = (
-    '<a class="back" href="/"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" '
-    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>Inbox</a>'
-)
+def _back(vq: str = "") -> str:
+    """Back to the feed, in the view the entry was opened from."""
+    return (
+        f'<a class="back" href="/{_esc(vq)}"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" '
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>Inbox</a>'
+    )
 
 
 def _esc(value: object) -> str:
@@ -730,15 +756,36 @@ def _cookie(header: str | None, name: str) -> str | None:
     return None
 
 
-def _group_choice(qs: dict, cookie_header: str | None) -> tuple[str, str | None]:
-    """The Group by mode and, when this request picked one, the Set-Cookie that remembers it.
+def _choice(qs: dict, cookie_header: str | None, key: str, cookie: str, allowed, default: str) -> tuple[str, str | None]:
+    """A remembered view option and, when this request picked one, the Set-Cookie that remembers it.
 
     A cookie rather than the URL, so the choice survives the live reload, the tab links and the phone."""
-    asked = _query_value(qs, "group")
-    if asked in grouping.GROUPS:
-        return asked, f"{GROUP_COOKIE}={asked}; Path=/; Max-Age={GROUP_MAX_AGE}; SameSite=Lax"
-    value = _cookie(cookie_header, GROUP_COOKIE)
-    return (value if value in grouping.GROUPS else "none"), None
+    asked = _query_value(qs, key)
+    if asked in allowed:
+        return asked, f"{cookie}={asked}; Path=/; Max-Age={GROUP_MAX_AGE}; SameSite=Lax"
+    value = _cookie(cookie_header, cookie)
+    return (value if value in allowed else default), None
+
+
+def _group_choice(qs: dict, cookie_header: str | None) -> tuple[str, str | None]:
+    """The Group by mode."""
+    return _choice(qs, cookie_header, "group", GROUP_COOKIE, grouping.GROUPS, "none")
+
+
+def _sort_choice(qs: dict, cookie_header: str | None) -> tuple[str, str | None]:
+    """The Sort by order."""
+    return _choice(qs, cookie_header, "sort", SORT_COOKIE, SORTS, "needs")
+
+
+def _view(qs: dict) -> dict[str, str]:
+    """The filters of a query string (parse_qs form), one value each, empty ones dropped."""
+    return {key: _query_value(qs, key) for key in VIEW_KEYS if _query_value(qs, key)}
+
+
+def _vq(qs: dict) -> str:
+    """The view as a query string to append to a link: "?kind=post", or "" for the plain feed."""
+    view = _view(qs)
+    return f"?{urlencode(view)}" if view else ""
 
 
 def _finished_choice(qs: dict, cookie_header: str | None) -> tuple[bool, str | None]:
@@ -749,7 +796,9 @@ def _finished_choice(qs: dict, cookie_header: str | None) -> tuple[bool, str | N
     return _cookie(cookie_header, FINISHED_COOKIE) == "1", None
 
 
-def load_feed(conn, qs: dict) -> list[dict]:
+def load_feed(conn, qs: dict, sort: str = "needs") -> list[dict]:
+    """The rows of a view. sort "needs" is the feed's own order; any other names store.ORDERS."""
+    order = None if sort == "needs" else sort
     kind = _query_value(qs, "kind")
     engine = _query_value(qs, "engine")
     state = _query_value(qs, "state")
@@ -757,10 +806,12 @@ def load_feed(conn, qs: dict) -> list[dict]:
     common = {"kind": kind, "engine": engine, "project": project, "limit": 200}
     if _query_value(qs, "history") == "1":
         states = [state] if state else list(HISTORY_STATES)
-        return store.list_entries(conn, states=states, newest=True, **common)
-    rows = store.list_entries(conn, states=[state] if state else None, **common)
+        return store.list_entries(conn, states=states, newest=True, order=order, **common)
+    rows = store.list_entries(conn, states=[state] if state else None, order=order, **common)
     hidden = HIDDEN_STATES if state else HIDDEN_STATES | DONE_STATES
     visible = [row for row in rows if row["state"] not in hidden and not _dismissed(row)]
+    if order:
+        return visible
     opened = [row for row in visible if row["kind"] == "ask" and row["state"] == "open"]
     unread = [row for row in visible if row["kind"] == "post" and row["state"] == "unread"]
     seen = {row["id"] for row in opened + unread}
@@ -828,7 +879,7 @@ def _day(value) -> str:
     return label if when.year == today.year else f"{label}, {when.year}"
 
 
-def _by_day(rows: list[dict]) -> str:
+def _by_day(rows: list[dict], vq: str = "") -> str:
     """History, one list per day under a heading that sticks below the bar."""
     groups: list[tuple[str, list[dict]]] = []
     for row in rows:
@@ -838,16 +889,16 @@ def _by_day(rows: list[dict]) -> str:
         groups[-1][1].append(row)
     return "".join(
         f'<section class="day"><h2>{_esc(label)}</h2><ul class="list">'
-        + "".join(_card(row, by_day=True) for row in items)
+        + "".join(_card(row, by_day=True, vq=vq) for row in items)
         + "</ul></section>"
         for label, items in groups
     )
 
 
-def _grouped(groups: list[grouping.Group]) -> str:
+def _grouped(groups: list[grouping.Group], vq: str = "") -> str:
     """Group by: one section per intent or root with a one-line heading; tree nests forked intents one level."""
     def rows(items: list[dict]) -> str:
-        return ('<ul class="list">' + "".join(_card(row) for row in items) + "</ul>") if items else ""
+        return ('<ul class="list">' + "".join(_card(row, vq=vq) for row in items) + "</ul>") if items else ""
 
     def heading(group: grouping.Group, tag: str) -> str:
         project = _who(group.lead) if group.key and tag == "h2" else ""
@@ -937,11 +988,13 @@ def _avatar(row: dict, small: bool = False, kind: bool = False) -> str:
     )
 
 
-def _bar(left: str, count: int | None, tools: str = "") -> str:
+def _bar(left: str, count: int | None, tools: str = "", tabs: str = "") -> str:
+    """The top bar: left (title or Back), the view pills, and the waiting count with the page's tools."""
     right = f'<span class="count">{count} waiting</span>' if count else ""
-    if tools:
-        right = f'<div class="tools">{right}{tools}</div>'
-    return f'<header class="bar"><div class="bar-in">{left}{right}</div></header>'
+    return (
+        f'<header class="bar"><div class="bar-in"><div class="lead">{left}</div>{tabs}'
+        f'<div class="tools">{right}{tools}</div></div></header>'
+    )
 
 
 # Shown on entry pages that carry the feed pane. Wide: collapses the column. Narrow: opens a drawer.
@@ -952,7 +1005,8 @@ _PANE_TOGGLE = (
 )
 
 
-def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False) -> str:
+def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "") -> str:
+    """One feed row. vq is the view its link keeps, so the entry page lists the same feed."""
     engine = (row.get("asker") or {}).get("engine") or ""
     answer = row.get("answer") or {}
     said = f"You: {_shown(row, answer.get('value'))}" if row["kind"] == "ask" and answer else ""
@@ -977,7 +1031,7 @@ def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool =
     here = ' aria-current="page"' if current else ""
     return (
         f'<li class="item">{box}'
-        f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}"{here}>{_avatar(row, kind=True)}<b>{_esc(row["title"])}</b>{line}'
+        f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>{_avatar(row, kind=True)}<b>{_esc(row["title"])}</b>{line}'
         f'<time>{_esc(_hour(row.get("created_at")) if by_day else _clock(row.get("created_at")))}</time>'
         f'<small>{meta}<span class="rid"> · <span class="id">{_esc(row["id"])}</span></span></small>'
         f'<span class="chips">{_urgent(row)}{_chip(row)}</span></a>'
@@ -1002,29 +1056,21 @@ def _tab(current: dict) -> tuple[str, dict]:
     return TABS[pick][1], TABS[pick][2]
 
 
-def _tabs(home: str) -> str:
+def _tab_href(href: str, base: str) -> str:
+    """A tab's link from base: the feed, or an entry page, which keeps him on that entry. Topics always leaves."""
+    if base == "/" or href == "/topics":
+        return href
+    query = href.partition("?")[2]
+    return base + (f"?{query}" if query else "")
+
+
+def _tabs(home: str, base: str = "/") -> str:
     """The view tabs, with the one at home marked current."""
     mark = ' aria-current="page"'
-    tabs = "".join(f'<a href="{href}"{mark if href == home else ""}>{label}</a>' for label, href, _ in TABS)
+    tabs = "".join(
+        f'<a href="{_tab_href(href, base)}"{mark if href == home else ""}>{label}</a>' for label, href, _ in TABS
+    )
     return f'<nav class="tabs" aria-label="Views">{tabs}</nav>'
-
-
-def _pane_tabs(entry_id: str, qs: dict) -> str:
-    """View pills above the entry pane list. They keep him on this entry; Topics leaves it."""
-    eid = quote(entry_id)
-    current = {key: _query_value(qs, key) for key in ("kind", "state", "history") if _query_value(qs, key)}
-    home, _ = _tab(current)
-    mark = ' aria-current="page"'
-    parts = []
-    for label, href, _ in TABS:
-        if href == "/topics":
-            link = "/topics"
-        elif href == "/":
-            link = f"/e/{eid}"
-        else:
-            link = f"/e/{eid}?{href.split('?', 1)[1]}"
-        parts.append(f'<a href="{link}"{mark if href == home else ""}>{label}</a>')
-    return f'<nav class="tabs" aria-label="Views">{"".join(parts)}</nav>'
 
 
 def _group_select(group: str) -> str:
@@ -1034,10 +1080,21 @@ def _group_select(group: str) -> str:
     return f'<label>Group by<select name="group">{opts}</select></label>'
 
 
+def _sort_select(sort: str) -> str:
+    opts = "".join(
+        f'<option value="{value}"{" selected" if value == sort else ""}>{label}</option>' for value, label in SORT_LABELS
+    )
+    return f'<label>Sort by<select name="sort">{opts}</select></label>'
+
+
 def _nav(
     qs: dict, projects: list[str] = (), intents: list[tuple[str, str]] = (), group: str = "none",
+    sort: str = "needs", base: str = "/",
 ) -> tuple[str, str]:
-    """The view tabs, and the filter button and panel that sit in the header bar."""
+    """The view tabs, and the filter button and panel that sit in the header bar.
+
+    base is the page they act on: the feed, or an entry page, where they narrow the list beside it.
+    Group by only shapes the feed, so an entry page leaves it out. Sort by, like Group by, is never counted."""
     current = {key: _query_value(qs, key) for key in ("kind", "state", "history") if _query_value(qs, key)}
     home, want = _tab(current)
     # The filter panel narrows the current tab: it keeps the tab's history, and counts
@@ -1062,21 +1119,22 @@ def _nav(
 
     badge = f"<b>{on}</b>" if on else ""
     said = f", {on} on" if on else ""
-    clear = f'<a class="btn" href="{home}">Clear</a>' if on else ""
+    clear = f'<a class="btn" href="{_esc(_tab_href(home, base))}">Clear</a>' if on else ""
     filters = (
         f'<details class="filt{" on" if on else ""}"><summary aria-label="Filters{said}" title="Filters">{_FUNNEL}{badge}</summary>'
-        '<form method="get" action="/">'
+        f'<form method="get" action="{_esc(base)}">'
         + hidden
         + options("Type", "kind", (("ask", "Question"), ("post", "Report")))
         + options("Project", "project", [(path, Path(path).name) for path in projects])
         + options("Engine", "engine", ("claude", "codex", "cursor"))
         + options("State", "state", ("open", "unread", "answered", "delivered", "undelivered", "expired", "read"))
         + (options("Intent", "intent", intents) if intents else "")
-        + _group_select(group)
+        + (_group_select(group) if base == "/" else "")
+        + _sort_select(sort)
         + f'<div class="pair">{clear}<button class="btn go" type="submit">Apply</button></div>'
         "</form></details>"
     )
-    return _tabs(home), filters
+    return _tabs(home, base), filters
 
 
 def _waiting(rows: list[dict]) -> int:
@@ -1085,19 +1143,20 @@ def _waiting(rows: list[dict]) -> int:
 
 def _feed_page(
     rows: list[dict], qs: dict, error: str | None = None, banner: str = "", waiting: int | None = None,
-    projects: list[str] = (), intents: list[tuple[str, str]] = (), group: str = "none",
+    projects: list[str] = (), intents: list[tuple[str, str]] = (), group: str = "none", sort: str = "needs",
 ) -> str:
     err = f'<p class="notice err" role="alert">{_esc(error)}</p>' if error else ""
+    vq = _vq(qs)
     line = f'<p class="notice warn">{_esc(banner)}</p>' if banner else ""
     if rows:
         if group in ("intent", "tree"):
-            listing = _grouped(grouping.group_rows(rows, group))
+            listing = _grouped(grouping.group_rows(rows, group), vq)
         elif _query_value(qs, "history") == "1":
-            listing = _by_day(rows)
+            listing = _by_day(rows, vq)
         else:
-            listing = '<ul class="list">' + "".join(_card(row) for row in rows) + "</ul>"
+            listing = '<ul class="list">' + "".join(_card(row, vq=vq) for row in rows) + "</ul>"
         body = (
-            '<form method="post" action="/batch">'
+            f'<form method="post" action="/batch{_esc(vq)}">'
             + listing
             + '<div class="actions">'
             '<button class="btn danger" type="submit" name="action" value="withdraw">Withdraw</button>'
@@ -1105,7 +1164,7 @@ def _feed_page(
             "</div></form>"
         )
     else:
-        if any(key != "group" for key in qs):
+        if any(key not in ("group", "sort") for key in qs):
             body = '<p class="empty"><b>Nothing here</b>Nothing matches this view.</p>'
         else:
             body = (
@@ -1113,12 +1172,11 @@ def _feed_page(
                 'Answered questions and read reports are in <a href="/?history=1">History</a>.</p>'
             )
     count = _waiting(rows) if waiting is None else waiting
-    tabs, filters = _nav(qs, projects, intents, group)
+    tabs, filters = _nav(qs, projects, intents, group, sort)
     return (
         _HEAD.format(title="Inbox", body="")
-        + _bar("<h1>Inbox</h1>", count, filters)
+        + _bar("<h1>Inbox</h1>", count, filters, tabs)
         + "<main>"
-        + tabs
         + line
         + err
         + body
@@ -1193,6 +1251,19 @@ def _closed_notice(delivery: dict) -> str:
             "Dismiss clears it from the inbox.</p>"
         )
     return ""
+
+
+def _dismissable(entry: dict) -> bool:
+    """Anything still in the feed can be dismissed: not archived, withdrawn, superseded, or already dismissed."""
+    return entry["state"] not in HIDDEN_STATES and not _dismissed(entry)
+
+
+def _drop_form(entry_id: str, then: str) -> str:
+    """The Dismiss button beside the entry's state, for every entry that has no full-width one. E presses it."""
+    return (
+        f'<form class="drop" method="post" action="/e/{_esc(entry_id)}/dismiss{then}">'
+        '<button class="btn" type="submit" data-dismiss title="Dismiss (E)">Dismiss</button></form>'
+    )
 
 
 def _dismiss_form(entry_id: str, then: str) -> str:
@@ -1335,34 +1406,40 @@ def _crumbs(entry: dict) -> str:
     return f'<nav class="crumbs" aria-label="Topic"><ol>{items}</ol></nav>'
 
 
-def _on_topic(related: list[dict]) -> str:
+def _on_topic(related: list[dict], vq: str = "") -> str:
     """The other entries on the same topic: title, state and age, each linking to its page."""
     if not related:
         return ""
     items = "".join(
-        f'<li><a href="/e/{_esc(row["id"])}"><b>{_esc(row["title"])}</b>'
+        f'<li><a href="/e/{_esc(row["id"])}{_esc(vq)}"><b>{_esc(row["title"])}</b>'
         f'<span class="end">{_chip(row)}<time>{_esc(_ago(row.get("created_at")))}</time></span></a></li>'
         for row in related
     )
     return f'<section class="ontopic" aria-label="On this topic"><h2>On this topic</h2><ul>{items}</ul></section>'
 
 
-def _step(next_id: str | None) -> str:
-    """The Next button: the entry after this one in the feed, or Finish, back to the inbox, at the end. J presses it."""
+def _step(next_id: str | None, vq: str = "") -> str:
+    """The Next button: the entry after this one in the feed, or Finish, back to the inbox, at the end. J presses it.
+
+    Both keep the view, so walking the list never drops its filter."""
     if not next_id:
-        return f'<a class="step" href="/" title="Finish (J)">Finish{_CHECK}</a>'
-    return f'<a class="step" href="/e/{_esc(next_id)}" rel="next" title="Next (J)">Next{_CHEVRON}</a>'
+        return f'<a class="step" href="/{_esc(vq)}" title="Finish (J)">Finish{_CHECK}</a>'
+    return f'<a class="step" href="/e/{_esc(next_id)}{_esc(vq)}" rel="next" title="Next (J)">Next{_CHEVRON}</a>'
 
 
 def _entry_page(
     entry: dict, error: str | None = None, frame_origin: str | None = None, waiting: int | None = None,
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
-    qs: dict | None = None,
+    qs: dict | None = None, projects: list[str] = (), intents: list[tuple[str, str]] = (), sort: str = "needs",
 ) -> str:
-    """One entry. sidebar is the feed, shown beside the entry on wide screens only."""
+    """One entry. sidebar is the feed, shown beside the entry on wide screens only.
+
+    qs is the view it was opened in (parse_qs form): the side list, the bar's pills and filters,
+    Back, Next and Finish all keep it."""
     eid = _esc(entry["id"])
+    vq = _vq(qs or {})
     # A form posts back with the next entry and the pane's view, so Next stays in the same filter.
-    keep = {key: values[0] for key, values in (qs or {}).items() if values and key != "next"}
+    keep = _view(qs or {})
     if next_id:
         keep["next"] = next_id
     then = f"?{urlencode(keep)}" if keep else ""
@@ -1374,15 +1451,15 @@ def _entry_page(
     # An urgent entry already carries the Urgent chip.
     kind = "Report" if entry["kind"] == "post" else ("Question" if entry.get("priority") == "urgent" else "Normal priority")
     body = ' class="split"' if sidebar is not None else ""
-    tools = (_PANE_TOGGLE + _step(next_id)) if sidebar is not None else _step(next_id)
-    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_BACK, waiting, tools)]
+    tabs, filters = _nav(qs or {}, projects, intents, sort=sort, base=f"/e/{quote(entry['id'])}")
+    tools = filters + ((_PANE_TOGGLE + _step(next_id, vq)) if sidebar is not None else _step(next_id, vq))
+    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), waiting, tools, tabs)]
     if sidebar is not None:
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
         listed = sidebar if any(row["id"] == entry["id"] for row in sidebar) else [entry, *sidebar]
-        rows = "".join(_card(row, pick=False, current=row["id"] == entry["id"]) for row in listed)
-        pills = _pane_tabs(entry["id"], qs or {})
+        rows = "".join(_card(row, pick=False, current=row["id"] == entry["id"], vq=vq) for row in listed)
         parts.append(
-            f'<div class="split-body"><nav class="pane" id="inbox-pane" aria-label="Inbox entries">{pills}'
+            '<div class="split-body"><nav class="pane" id="inbox-pane" aria-label="Inbox entries">'
             f'<ul class="list">{rows}</ul></nav>'
             f'<button type="button" class="pane-resize" aria-orientation="vertical" aria-label="Resize list"></button>'
             f'<button type="button" class="pane-scrim" aria-label="Close list" tabindex="-1"></button>'
@@ -1390,11 +1467,18 @@ def _entry_page(
     parts.append("<main>")
     if error:
         parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
+    delivery = entry.get("delivery") or {}
+    # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed gets this one.
+    wide_dismiss = entry["kind"] == "ask" and (
+        (entry["state"] == "undelivered" and not _dismissed(entry))
+        or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
+    )
+    drop = _drop_form(entry["id"], then) if _dismissable(entry) and not wide_dismiss else ""
     parts.append(
         _crumbs(entry)
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
-        f'<p class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span></p>'
+        f'<div class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{drop}</div>'
     )
     review_button, review_saved, review_dialog = _review_box(entry, then)
     if entry.get("summary"):
@@ -1465,7 +1549,7 @@ def _entry_page(
         parts.append(f'<div class="pair clarify">{review_button}</div>{review_saved}')
     parts.append(review_dialog)
     # After the follow-up form, so the thread and its reply box stay together.
-    parts.append(_on_topic(related or []))
+    parts.append(_on_topic(related or [], vq))
     parts.append("</main>" + ("</div>" if sidebar is not None else "") + _SCRIPT)
     return "".join(parts)
 
@@ -1597,9 +1681,8 @@ def _topics_page(views: list[topic_graph.View] | None, finished: bool, waiting: 
             body = f'<p class="empty"><b>{empty}</p>' + body
     return (
         _HEAD.format(title="Topics", body="")
-        + _bar("<h1>Inbox</h1>", waiting)
+        + _bar("<h1>Inbox</h1>", waiting, tabs=_tabs("/topics"))
         + "<main>"
-        + _tabs("/topics")
         + body
         + "</main>"
         + _SCRIPT
@@ -1612,24 +1695,20 @@ def open_count(conn) -> int:
 
 
 def dismiss(conn, entry_id: str) -> None:
+    """Clear an entry from the feed. A report is archived. An open question is withdrawn, so its waiter
+    and the waiting count clear (hiding it alone would leave it open). Any other question is marked
+    dismissed: it leaves the feed and stays in History."""
     row = conn.execute("SELECT id, kind, state, delivery FROM entries WHERE id = %s", (entry_id,)).fetchone()
     if row is None:
         raise NotFoundError(f"no entry {entry_id}")
+    if not _dismissable(row):
+        raise ValidationError(f"{entry_id} is already dismissed")
     if row["kind"] == "post":
-        if row["state"] not in ("unread", "read"):
-            raise ValidationError(f"{entry_id} cannot be dismissed")
         store.archive(conn, entry_id)
         return
-    if row["kind"] != "ask":
-        raise ValidationError(f"{entry_id} cannot be dismissed")
-    # Open and unreachable: withdraw so waiters and the waiting count clear (hide alone would leave it open).
     if row["state"] == "open":
-        if (row["delivery"] or {}).get("reachability") != "unreachable":
-            raise ValidationError(f"{entry_id} cannot be dismissed")
         store.withdraw(conn, entry_id, note_later=True)
         return
-    if row["state"] != "undelivered":
-        raise ValidationError(f"{entry_id} cannot be dismissed")
     with conn.transaction():
         locked = conn.execute("SELECT delivery FROM entries WHERE id = %s FOR UPDATE", (entry_id,)).fetchone()
         delivery = dict(locked["delivery"] or {})
@@ -1672,16 +1751,17 @@ class InboxHandler(BaseHTTPRequestHandler):
             self._events()
             return
         if method == "GET" and path == "/":
-            group, cookie = _group_choice(qs, self.headers.get("Cookie"))
+            group, group_cookie = _group_choice(qs, self.headers.get("Cookie"))
+            sort, sort_cookie = _sort_choice(qs, self.headers.get("Cookie"))
             with db.connect() as conn:
                 from agent_inbox.notify import urgent_counts
-                rows = load_feed(conn, qs)
+                rows = load_feed(conn, qs, sort)
                 # The intent filter offers the intents in the view before it narrows it.
                 intents = grouping.intents_in(rows)
                 self._html(200, _feed_page(
                     grouping.only_intent(rows, _query_value(qs, "intent")), qs, banner=urgent_counts(conn),
-                    waiting=open_count(conn), projects=store.list_projects(conn), intents=intents, group=group,
-                ), cookie=cookie)
+                    waiting=open_count(conn), projects=store.list_projects(conn), intents=intents, group=group, sort=sort,
+                ), cookie=[c for c in (group_cookie, sort_cookie) if c])
             return
         if method == "GET" and path == "/topics":
             finished, cookie = _finished_choice(qs, self.headers.get("Cookie"))
@@ -1702,17 +1782,21 @@ class InboxHandler(BaseHTTPRequestHandler):
             self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"), qs)
             return
         if method == "POST" and path == "/batch":
-            self._batch()
+            self._batch(qs)
             return
         self._bytes(404, b"not found", "text/plain; charset=utf-8")
 
     def _show(
         self, entry_id: str, status: int, error: str | None, after: str | None = None, qs: dict | None = None,
     ) -> None:
-        view = {key: values for key, values in (qs or {}).items() if key != "next"}
+        view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
+        sort, cookie = _sort_choice(qs or {}, self.headers.get("Cookie"))
         with db.connect() as conn:
             # The feed is read before opening marks a report read, so the entry keeps its place in it.
-            feed = load_feed(conn, view)
+            feed = load_feed(conn, view, sort)
+            # The intent filter offers the intents in the view before it narrows it, as on the feed.
+            intents = grouping.intents_in(feed)
+            feed = grouping.only_intent(feed, _query_value(view, "intent"))
             entry = store.get_entry(conn, entry_id)
             if entry["kind"] == "post" and entry["state"] in ("unread", "read"):
                 store.mark_read(conn, entry_id)
@@ -1723,13 +1807,14 @@ class InboxHandler(BaseHTTPRequestHandler):
             self._html(status, _entry_page(
                 entry, error, _frame_origin(self.headers.get("Host")), open_count(conn), sidebar=listed,
                 next_id=next_entry(listed, entry_id, after), related=store.same_topic(conn, entry), qs=view,
-            ))
+                projects=store.list_projects(conn), intents=intents, sort=sort,
+            ), cookie=cookie)
 
     def _post_entry(
         self, entry_id: str, action: str, after: str | None = None, qs: dict | None = None,
     ) -> None:
         form = self._form()
-        view = {key: values for key, values in (qs or {}).items() if key != "next"}
+        view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         try:
             with db.connect() as conn:
                 if action == "answer":
@@ -1776,7 +1861,9 @@ class InboxHandler(BaseHTTPRequestHandler):
         )
         self._redirect(f"/e/{quote(entry_id)}" + (f"?{query}" if query else ""))
 
-    def _batch(self) -> None:
+    def _batch(self, qs: dict) -> None:
+        """Withdraw or dismiss the ticked rows, then back to the feed in the view they were ticked in."""
+        view = {key: values for key, values in qs.items() if key in VIEW_KEYS}
         form = self._form()
         action = (form.get("action") or [""])[0]
         applied = 0
@@ -1797,13 +1884,15 @@ class InboxHandler(BaseHTTPRequestHandler):
                 message = errors[0] if errors else "nothing selected"
                 from agent_inbox.notify import urgent_counts
                 group, _ = _group_choice({}, self.headers.get("Cookie"))
-                rows = load_feed(conn, {})
+                sort, _ = _sort_choice({}, self.headers.get("Cookie"))
+                rows = load_feed(conn, view, sort)
                 self._html(409, _feed_page(
-                    rows, {}, message, banner=urgent_counts(conn), waiting=open_count(conn),
-                    projects=store.list_projects(conn), intents=grouping.intents_in(rows), group=group,
+                    grouping.only_intent(rows, _query_value(view, "intent")), view, message, banner=urgent_counts(conn),
+                    waiting=open_count(conn), projects=store.list_projects(conn), intents=grouping.intents_in(rows),
+                    group=group, sort=sort,
                 ))
                 return
-        self._redirect("/")
+        self._redirect("/" + _vq(view))
 
     def _events(self) -> None:
         self.send_response(200)
@@ -1829,16 +1918,16 @@ class InboxHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(min(length, 1_000_000)).decode()
         return parse_qs(raw, keep_blank_values=True)
 
-    def _bytes(self, status: int, payload: bytes, content_type: str, cookie: str | None = None) -> None:
+    def _bytes(self, status: int, payload: bytes, content_type: str, cookie: str | list[str] | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
-        if cookie:
-            self.send_header("Set-Cookie", cookie)
+        for one in [cookie] if isinstance(cookie, str) else cookie or []:
+            self.send_header("Set-Cookie", one)
         self.end_headers()
         self.wfile.write(payload)
 
-    def _html(self, status: int, page: str, cookie: str | None = None) -> None:
+    def _html(self, status: int, page: str, cookie: str | list[str] | None = None) -> None:
         self._bytes(status, page.encode(), "text/html; charset=utf-8", cookie)
 
     def _redirect(self, location: str) -> None:

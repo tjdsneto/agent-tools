@@ -18,6 +18,13 @@ from agent_inbox.validate import validate_answer, validate_control, validate_upd
 ID_ATTEMPTS = 10
 LIST_HIDDEN = ("html", "summary", "detail")
 PRIORITY_ORDER = "CASE priority WHEN 'urgent' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END"
+# list_entries orders by name. The default (None) is urgent first, then oldest first.
+ORDERS = {
+    "newest": "created_at DESC, id DESC",
+    "oldest": "created_at, id",
+    "urgent": f"{PRIORITY_ORDER}, created_at DESC, id DESC",
+    "updated": "updated_at DESC, id DESC",
+}
 
 
 def _now_iso() -> str:
@@ -313,8 +320,13 @@ def list_entries(
     session_id: str | None = None,
     limit: int = 50,
     newest: bool = False,
+    order: str | None = None,
 ) -> list[dict]:
-    """Urgent first, then oldest first; newest=True is plain newest first, for history."""
+    """Urgent first, then oldest first; newest=True is plain newest first, for history.
+
+    order names one of ORDERS and wins over newest."""
+    if order is not None and order not in ORDERS:
+        raise ValidationError(f"order must be one of {', '.join(ORDERS)}")
     where: list[str] = []
     params: list[Any] = []
     for col, val in (("kind", kind), ("project", project), ("engine", engine), ("session_id", session_id)):
@@ -327,8 +339,9 @@ def list_entries(
     sql = "SELECT * FROM entries"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    order = "created_at DESC, id DESC" if newest else f"{PRIORITY_ORDER}, created_at, id"
-    sql += f" ORDER BY {order} LIMIT %s"
+    if order is None:
+        order = "newest" if newest else None
+    sql += f" ORDER BY {ORDERS[order] if order else f'{PRIORITY_ORDER}, created_at, id'} LIMIT %s"
     params.append(limit)
     return [
         {k: v for k, v in _shape(r).items() if k not in LIST_HIDDEN}
