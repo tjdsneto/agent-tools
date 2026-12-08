@@ -39,6 +39,20 @@ def test_parsers() -> None:
     check(models.parse_deepseek({"data": [{"id": "deepseek-v4-pro", "name": "DeepSeek-V4-Pro", "context_window": 1048576}]})
           == [{"id": "deepseek-v4-pro", "name": "DeepSeek-V4-Pro", "context_window": 1048576}], "deepseek parse wrong")
     check(models.ALIAS_KINDS["claude"] == "alias" and models.ALIAS_KINDS["codex"] == "canonical", "id kinds wrong")
+    check(models.parse_agy("Fetching available models...\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n"
+                           "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n")
+          == [{"id": "gemini-4-hydrogen-high", "name": "Gemini 4 Hydrogen (High)"},
+              {"id": "gemini-4-hydrogen-low", "name": "Gemini 4 Hydrogen (Low)"}], "agy parse wrong")
+    dump = ("- id: agent-default-model\n"
+            "  name: '@deepseek-ai/dsh-agent-default-model'\n"
+            "  config:\n"
+            "    provider: deepseek-official\n"
+            "    model: deepseek-flash\n"
+            "- id: jobs\n")
+    check(models.parse_dsh_dump(dump) == [{"id": "deepseek-flash", "name": "deepseek-flash",
+                                           "provider": "deepseek-official", "default": True}],
+          "dsh dump parse wrong")
+    check(models.parse_dsh_dump("- id: jobs\n") == [], "dsh dump without a default entry not empty")
 
 
 def test_discovery_and_cache() -> None:
@@ -90,10 +104,35 @@ def test_probe() -> None:
         check(result["exit"] == 0 and result["model_reported"] == "gpt-6.2-sol", f"codex probe wrong: {result}")
 
 
+def test_agy_and_dsh_probe() -> None:
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        agy = tmp / "fake-agy"
+        agy.write_text("#!" + sys.executable + "\nimport json\nprint(json.dumps({'conversation_id': 'c', 'status': 'SUCCESS', 'response': 'OK'}))\n")
+        agy.chmod(0o755)
+        dsh = tmp / "fake-dsh"
+        dsh.write_text("#!" + sys.executable + "\nimport json,sys\nsys.stdin.read()\n"
+                       "print(json.dumps({'type': 'final', 'sessionId': 's', 'text': 'OK'}))\n")
+        dsh.chmod(0o755)
+        models.HARNESS_BIN = {"agy": str(agy), "dsh": str(dsh)}
+        models.resolve_bin = lambda name: name
+        result = models.run_probe("agy", "gemini-4-hydrogen-low")
+        check(result["exit"] == 0 and result["response"] == "OK" and result["model_reported"] == "not reported",
+              f"agy probe wrong: {result}")
+        result = models.run_probe("dsh", "deepseek-flash")
+        check(result["exit"] == 0 and result["response"] == "OK", f"dsh probe wrong: {result}")
+        command = models.probe_command("dsh", "deepseek-v4-pro", "hi", tmp)
+        check(command[:4] == [str(dsh), "--profile", "headless", "--patch"] and "--json" in command
+              and command[-1] == "-", f"dsh probe command wrong: {command}")
+        check((tmp / "model-patch.yml").read_text().count("deepseek-v4-pro") == 1, "dsh probe patch missing the model")
+        check(models.probe_command("agy", "m", "hi", tmp)[-1] == "--print=hi", "agy probe prompt not attached")
+
+
 def main() -> None:
     test_parsers()
     test_discovery_and_cache()
     test_probe()
+    test_agy_and_dsh_probe()
     print("ok: models")
 
 

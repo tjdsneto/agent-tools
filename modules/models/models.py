@@ -26,12 +26,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # The ana engine names, mapped to the harness binary each one drives.
-HARNESS_BIN = {"cursor": "agent", "codex": "codex", "claude": "claude", "deepseek": "claude-deepseek"}
+HARNESS_BIN = {"cursor": "agent", "codex": "codex", "claude": "claude", "deepseek": "claude-deepseek",
+               "agy": "agy", "dsh": "dsh"}
 
 # How the `id` of a catalog entry should be read. Claude Code entries are picker aliases whose
 # canonical model id only appears at generation time (`modelUsage`); the others are ids you pass
 # to the engine as-is.
-ALIAS_KINDS = {"claude": "alias", "cursor": "model", "codex": "canonical", "deepseek": "canonical"}
+ALIAS_KINDS = {"claude": "alias", "cursor": "model", "codex": "canonical", "deepseek": "canonical",
+               "agy": "model", "dsh": "model"}
 
 DEFAULT_CACHE = Path.home() / ".local" / "state" / "agent-tools" / "models.json"
 
@@ -41,6 +43,8 @@ TOOLS_OFF = {
     "deepseek": "disabled (--tools '')",
     "codex": "not supported (no tools flag)",
     "cursor": "not supported (no tools flag)",
+    "agy": "read-only (--mode plan)",
+    "dsh": "read-only (--permission-mode read-only)",
 }
 
 CLAUDE_FAMILY = frozenset({"claude", "deepseek"})
@@ -102,6 +106,46 @@ def parse_claude(data: dict) -> list[dict]:
             entry["description"] = m.get("description")
         models.append(entry)
     return models
+
+
+def parse_agy(text: str) -> list[dict]:
+    """`agy models` prints a banner line, then `id<TAB>Display Name` rows."""
+    models = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or "\t" not in line:
+            continue
+        identifier, label = line.split("\t", 1)
+        identifier, label = identifier.strip(), label.strip()
+        if not identifier or " " in identifier:
+            continue  # the banner ("Fetching available models...") and any prose
+        models.append({"id": identifier, "name": label or None})
+    return models
+
+
+def parse_dsh_dump(text: str) -> list[dict]:
+    """The profile's `agent-default-model` entry from `dsh --dump-config`: the route a fresh session uses.
+
+    DSH has no model-listing command; its profile names one default provider/model, and the provider
+    adapter advertises the rest. This reads the entry (four-space `provider:`/`model:` under `config:`).
+    """
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip() != "- id: agent-default-model":
+            continue
+        provider = model = None
+        for row in lines[i + 1:]:
+            if row.startswith("- id:") or row.startswith("# =="):
+                break
+            key, _, value = row.strip().partition(":")
+            if key in ("provider", "model") and value.strip():
+                if key == "provider":
+                    provider = value.strip()
+                else:
+                    model = value.strip()
+            if provider and model:
+                return [{"id": model, "name": model, "provider": provider, "default": True}]
+    return []
 
 
 def parse_deepseek(data: dict) -> list[dict]:
@@ -234,11 +278,45 @@ def discover_deepseek(run=None, key_reader=None) -> list[dict]:
     return models
 
 
+def discover_agy(binary: str, run=None) -> list[dict]:
+    run = run or subprocess.run
+    p = run([binary, "models"], capture_output=True, text=True, timeout=45)
+    if p.returncode != 0:
+        raise RuntimeError(f"{binary} models exited {p.returncode}")
+    models = parse_agy(p.stdout)
+    if not models:
+        raise RuntimeError("no models parsed from `agy models`")
+    return models
+
+
+def discover_dsh(binary: str, run=None, key_reader=None) -> list[dict]:
+    """The profile's default route, plus the DeepSeek listing its adapter advertises when it can be read."""
+    run = run or subprocess.run
+    p = run([binary, "--profile", "headless", "--dump-config"], capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        raise RuntimeError(f"{binary} --dump-config exited {p.returncode}")
+    default = parse_dsh_dump(p.stdout)
+    if not default:
+        raise RuntimeError("no agent-default-model entry in the headless profile")
+    if not default[0]["provider"].startswith("deepseek"):
+        return default  # another provider's route: only the configured selection is certain
+    try:
+        for entry in discover_deepseek(run=run, key_reader=key_reader):
+            entry["provider"] = default[0]["provider"]
+            entry["default"] = entry["id"] == default[0]["id"]
+            default.append(entry) if entry["id"] != default[0]["id"] else None
+    except Exception:  # noqa: BLE001 - the API listing is advisory; the default route still stands
+        pass
+    return default
+
+
 DISCOVERY = {
     "cursor": discover_cursor,
     "codex": discover_codex,
     "claude": discover_claude,
     "deepseek": discover_deepseek,
+    "agy": discover_agy,
+    "dsh": discover_dsh,
 }
 
 SOURCES = {
@@ -246,6 +324,8 @@ SOURCES = {
     "codex": "Codex app-server model/list",
     "claude": "Claude Code SDK control initialize response, without user prompt",
     "deepseek": "authenticated GET https://api.deepseek.com/models",
+    "agy": "agy models",
+    "dsh": "dsh --profile headless --dump-config, plus the provider's advisory listing",
 }
 
 NOTES = {
@@ -253,14 +333,16 @@ NOTES = {
     "codex": "No Codex task was started; listing is not a quota or generation test.",
     "claude": "Picker aliases are distinct from canonical model ids reported by generation.",
     "deepseek": "[1m] is a Claude Code context suffix, not a DeepSeek API model id. API credentials are not saved.",
+    "agy": "Antigravity models are the Gemini family it routes; Google's quota is not read here.",
+    "dsh": "A DeepSeek Harness session picks a route per session; `ana` pins one with a profile patch. IDs are the profile default and its provider's listing.",
 }
 
 
 def discover(engine: str, run=None, key_reader=None, at: str | None = None) -> dict:
     binary = resolve_bin(HARNESS_BIN[engine])
     fn = DISCOVERY[engine]
-    models = fn(binary, run=run) if engine == "cursor" else fn(binary, run=run, key_reader=key_reader) \
-        if engine == "deepseek" else fn(binary)
+    models = (fn(binary, run=run, key_reader=key_reader) if engine in ("deepseek", "dsh") else
+              fn(binary, run=run) if engine in ("cursor", "agy") else fn(binary))
     return {
         "engine": engine, "harness": binary, "source": SOURCES[engine], "id_kind": ALIAS_KINDS[engine],
         "at": at or now_iso(), "live": True, "note": NOTES[engine], "models": models,
@@ -325,6 +407,20 @@ def probe_command(engine: str, model: str, prompt: str, workdir: Path) -> list[s
     if engine == "cursor":
         return [binary, "-p", "--print", "--output-format", "json", "--force", "--trust",
                 "--model", model, prompt]
+    if engine == "agy":
+        return [binary, "--model", model, "--mode", "plan", "--output-format", "json",
+                f"--print={prompt}"]
+    if engine == "dsh":
+        patch = workdir / "model-patch.yml"
+        patch.write_text(
+            "- id: agent-default-model\n"
+            "  name: '@deepseek-ai/dsh-agent-default-model'\n"
+            "  config:\n"
+            "    provider: deepseek-official\n"
+            f"    model: {model}\n"
+        )
+        return [binary, "--profile", "headless", "--patch", str(patch), "--json",
+                "--permission-mode", "read-only", "-"]
     raise ValueError(f"no probe adapter for engine {engine!r}")
 
 
@@ -347,6 +443,8 @@ def _reported_model(engine: str, stdout: str) -> str:
     text = (stdout or "").strip()
     if not text:
         return "not reported"
+    if engine in ("agy", "dsh"):
+        return "not reported"  # neither prints the route it used
     if engine in CLAUDE_FAMILY:
         try:
             obj = json.loads(text)
@@ -393,7 +491,7 @@ def run_probe(engine: str, model: str, prompt: str = HARMLESS_PROMPT, timeout: i
 def _run_probe(engine: str, model: str, prompt: str, timeout: int, tmp: Path) -> dict:
     command = probe_command(engine, model, prompt, tmp)
     try:
-        proc = subprocess.run(command, cwd=tmp, input=(prompt + "\n") if engine == "codex" else None,
+        proc = subprocess.run(command, cwd=tmp, input=(prompt + "\n") if engine in ("codex", "dsh") else None,
                               capture_output=True, text=True, timeout=timeout)
         timed_out = False
     except subprocess.TimeoutExpired:
@@ -408,6 +506,20 @@ def _run_probe(engine: str, model: str, prompt: str, timeout: int, tmp: Path) ->
     response = ""
     if engine == "codex" and (tmp / "last_message.md").is_file():
         response = (tmp / "last_message.md").read_text().strip()
+    elif engine == "agy" and stdout.strip():
+        try:
+            response = str(json.loads(stdout.strip()).get("response") or "").strip()[:500]
+        except ValueError:
+            response = stdout.strip()[:500]
+    elif engine == "dsh" and stdout.strip():
+        for line in stdout.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("type") == "final":
+                response = str(row.get("text") or "").strip()[:500]
+        response = response or stdout.strip()[:500]
     elif stdout.strip():
         try:
             obj = json.loads(stdout.strip())
