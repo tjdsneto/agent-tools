@@ -50,7 +50,7 @@ def test_feed_pins_open_questions_above_unread_info(conn, http):
     status, body = _get(http, "/")
     assert status == 200
     assert body.index(f'href="/e/{q["id"]}"') < body.index(f'href="/e/{info["id"]}"')
-    assert "Old" not in body
+    assert old["id"] not in body
     assert q["id"] in body and info["id"] in body
     # Live reload, except once a field was touched: then the page offers it.
     assert "if (dirty ||" in body and "location.reload()" in body
@@ -287,22 +287,29 @@ def test_entry_page_lists_the_feed_beside_it_and_marks_the_current_one(conn, htt
     # The pane is navigation only: batch checkboxes stay on the feed.
     pane = body[body.index('id="inbox-pane"'):body.index("<main>")]
     assert 'type="checkbox"' not in pane
-    # View pills sit above the pane list and keep him on this entry (Topics still leaves).
-    assert 'aria-label="Views"' in pane
-    assert f'href="/e/{b["id"]}" aria-current="page">Active</a>' in pane
-    assert f'href="/e/{b["id"]}?kind=ask&state=open"' in pane
-    assert 'href="/topics"' in pane
+    # View pills and filters sit in the top bar, not the pane, and keep him on this entry (Topics still leaves).
+    assert 'aria-label="Views"' not in pane
+    bar = body[body.index('<header class="bar">'):body.index("</header>")]
+    assert 'aria-label="Views"' in bar and 'class="filt"' in bar
+    assert f'href="/e/{b["id"]}" aria-current="page">Active</a>' in bar
+    assert f'href="/e/{b["id"]}?kind=ask&state=open"' in bar
+    assert 'href="/topics"' in bar
+    # The filter panel narrows the list beside this entry, so it stays here; Group by only shapes the feed.
+    assert f'<form method="get" action="/e/{b["id"]}">' in bar
+    assert 'name="sort"' in bar and 'name="group"' not in bar
 
 
 def test_entry_pane_pills_narrow_the_list_on_this_entry(conn, http):
     ask = store.create_entry(conn, "ask", validate_request({"title": "A question", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     post = store.create_entry(conn, "post", validate_request({"title": "A report"}, "post"), script="cron")
     _, body = _get(http, f"/e/{ask['id']}?kind=post")
+    bar = body[body.index('<header class="bar">'):body.index("</header>")]
+    assert f'href="/e/{ask["id"]}?kind=post" aria-current="page">Info</a>' in bar
     pane = body[body.index('class="pane"'):body.index("<main>")]
-    assert f'href="/e/{ask["id"]}?kind=post" aria-current="page">Info</a>' in pane
     assert post["id"] in pane
-    # The open entry stays in the pane even when the filter would drop it.
-    assert f'href="/e/{ask["id"]}" aria-current="page"' in pane
+    # The open entry stays in the pane even when the filter would drop it, and its rows keep the view.
+    assert f'href="/e/{ask["id"]}?kind=post" aria-current="page"' in pane
+    assert f'href="/e/{post["id"]}?kind=post"' in pane
 
 
 def test_answered_questions_leave_the_default_view_for_history(conn, http):
@@ -409,6 +416,8 @@ def test_entry_dismiss_clears_unreachable_and_undelivered(conn, http):
     assert f'action="/e/{open_q["id"]}/dismiss?next={next_post["id"]}"' in page
     assert f'action="/e/{open_q["id"]}/answer' not in page  # unreachable: dismiss only, no answer form
     assert 'class="dismiss"' in page
+    # E presses the full-width Dismiss too. The session is gone, so it does not ask first.
+    assert '<button class="btn" type="submit" data-dismiss title="Dismiss (E)">Dismiss</button>' in page
     status, location, _ = _post(http, f"/e/{open_q['id']}/dismiss?next={next_post['id']}", "")
     assert status == 303 and location == f"/e/{next_post['id']}"
     assert store.get_entry(conn, open_q["id"])["state"] == "withdrawn"
@@ -426,18 +435,60 @@ def test_entry_dismiss_clears_unreachable_and_undelivered(conn, http):
     assert store.get_entry(conn, failed["id"])["state"] == "undelivered"
 
 
-def test_live_open_question_cannot_be_dismissed(conn, http):
+def test_a_live_open_question_can_be_dismissed_and_only_once(conn, http):
     e = store.create_entry(
         conn, "ask", validate_request({"title": "Live", "control": CHOICE}, "ask"),
         engine="claude", session_id="s-live",
     )
     conn.execute("UPDATE entries SET delivery = delivery || '{\"reachability\": \"live\"}' WHERE id = %s", (e["id"],))
     _, page = _get(http, f"/e/{e['id']}")
-    assert f'action="/e/{e["id"]}/dismiss"' not in page
+    # The answer form stays; Dismiss sits beside the state, not full width.
+    assert f'action="/e/{e["id"]}/answer' in page
+    assert f'<form class="drop" method="post" action="/e/{e["id"]}/dismiss">' in page
+    assert 'class="dismiss"' not in page
+    # Withdrawing a live question ends the agent's wait, so the button (and E, which presses it) asks first.
+    assert 'data-dismiss data-confirm="Withdraw this question? The agent stops waiting for an answer."' in page
+    assert "btn.dataset.confirm && !confirm(btn.dataset.confirm)" in page
+    status, location, _ = _post(http, f"/e/{e['id']}/dismiss", "")
+    assert status == 303 and location == "/"
+    assert store.get_entry(conn, e["id"])["state"] == "withdrawn"
+    # Gone from the feed, and its page offers no second Dismiss.
+    _, feed = _get(http, "/")
+    assert e["id"] not in feed
+    _, page = _get(http, f"/e/{e['id']}")
+    assert "/dismiss" not in page
     status, _, body = _post(http, f"/e/{e['id']}/dismiss", "")
-    assert status == 400
-    assert "cannot be dismissed" in body
-    assert store.get_entry(conn, e["id"])["state"] == "open"
+    assert status == 400 and "is already withdrawn" in body
+
+
+def test_every_kind_of_entry_can_be_dismissed(conn, http):
+    unread = store.create_entry(conn, "post", validate_request({"title": "Unread"}, "post"), script="cron")
+    read = store.create_entry(conn, "post", validate_request({"title": "Read"}, "post"), script="cron")
+    store.mark_read(conn, read["id"])
+    states = {}
+    for state in ("answered", "delivered", "expired"):
+        q = store.create_entry(conn, "ask", validate_request({"title": state, "control": CHOICE}, "ask"), engine="claude", session_id=f"s-{state}")
+        conn.execute("UPDATE entries SET state = %s WHERE id = %s", (state, q["id"]))
+        states[state] = q["id"]
+    ids = [unread["id"], read["id"], *states.values()]
+    for entry_id in ids:
+        _, page = _get(http, f"/e/{entry_id}")
+        assert f'action="/e/{entry_id}/dismiss' in page, entry_id
+        # Only a live question's Dismiss asks first; the rest are not withdrawals.
+        assert "data-confirm=" not in page, entry_id
+    status, location, _ = _post(http, "/batch?kind=post", "action=dismiss&" + "&".join(f"id={i}" for i in ids))
+    # The batch bar goes back to the view it was used in.
+    assert status == 303 and location == "/?kind=post"
+    assert store.get_entry(conn, unread["id"])["state"] == "archived"
+    assert store.get_entry(conn, read["id"])["state"] == "archived"
+    for state, entry_id in states.items():
+        got = store.get_entry(conn, entry_id)
+        # A question that is no longer open keeps its state and its place in History.
+        assert got["state"] == state and got["delivery"]["dismissed"] is True
+    _, feed = _get(http, "/")
+    assert states["expired"] not in feed
+    _, history = _get(http, "/?history=1")
+    assert states["delivered"] in history
 
 
 def test_history_lists_the_newest_first(conn, http):
@@ -800,3 +851,75 @@ def test_review_stays_on_the_entry_and_does_not_wake_the_agent(conn, http):
     body = _get(http, f"/e/{e['id']}")[1]
     assert "Última revisão: Mais ou menos" in body
     assert "faltou o texto na pagina" in body
+
+
+def test_an_entry_opened_from_a_filtered_feed_keeps_the_filter(conn, http):
+    mine = [store.create_entry(conn, "post", validate_request({"title": f"Codex {i}"}, "post"), engine="codex", session_id=f"s-{i}") for i in range(3)]
+    other = store.create_entry(conn, "post", validate_request({"title": "Claude one"}, "post"), engine="claude", session_id="s-c")
+    _, feed = _get(http, "/?kind=post&engine=codex")
+    # Feed rows link with the view, so the entry page lists the same feed.
+    for e in mine:
+        assert f'href="/e/{e["id"]}?kind=post&amp;engine=codex"' in feed
+    assert other["id"] not in feed
+    order = sorted((e["id"] for e in mine), key=feed.index)
+    _, page = _get(http, f"/e/{order[0]}?kind=post&engine=codex")
+    pane = page[page.index('id="inbox-pane"'):page.index("<main>")]
+    assert all(e["id"] in pane for e in mine) and other["id"] not in pane
+    bar = page[page.index('<header class="bar">'):page.index("</header>")]
+    # Back, Next and the filter panel all keep it; the filter counts the engine.
+    assert '<a class="back" href="/?kind=post&amp;engine=codex">' in bar
+    assert f'<a class="step" href="/e/{order[1]}?kind=post&amp;engine=codex" rel="next"' in bar
+    assert 'class="filt on"' in bar and '<option value="codex" selected>codex</option>' in bar
+    assert f'<a class="btn" href="/e/{order[0]}?kind=post">Clear</a>' in bar
+    # Dismiss walks on inside the view; at the end Finish goes back to the filtered feed.
+    status, location, _ = _post(http, f"/e/{order[1]}/dismiss?kind=post&engine=codex&next={order[2]}", "")
+    assert status == 303 and location == f"/e/{order[2]}?kind=post&engine=codex"
+    _, page = _get(http, location)
+    assert '<a class="step" href="/?kind=post&amp;engine=codex" title="Finish (J)">' in page
+
+
+def test_the_entry_list_applies_the_intent_filter(conn, http, fake_registry):
+    other = {"id": "tp-other", "title": "Another intent", "kind": "intent"}
+    a = _with_path(conn, fake_registry, [ROOT, PLAN], title="On plan", kind="post")
+    b = _with_path(conn, fake_registry, [other], title="Elsewhere", kind="post")
+    _, page = _get(http, f"/e/{a['id']}?intent={ROOT['id']}")
+    pane = page[page.index('id="inbox-pane"'):page.index("<main>")]
+    assert a["id"] in pane and b["id"] not in pane
+    # The intent picker still offers both, as the feed's does.
+    assert f'<option value="{ROOT["id"]}" selected>' in page and f'<option value="{other["id"]}">' in page
+
+
+def test_sort_orders_the_feed_and_next_follows_it(conn, http):
+    old = store.create_entry(conn, "post", validate_request({"title": "Old"}, "post"), script="cron")
+    mid = store.create_entry(conn, "post", validate_request({"title": "Mid", "priority": "urgent"}, "post"), script="cron")
+    new = store.create_entry(conn, "post", validate_request({"title": "New"}, "post"), script="cron")
+    for hours, e in ((3, old), (2, mid), (1, new)):
+        conn.execute("UPDATE entries SET created_at = now() - make_interval(hours => %s), updated_at = now() - make_interval(hours => %s) WHERE id = %s", (hours, hours, e["id"]))
+    conn.execute("UPDATE entries SET updated_at = now() WHERE id = %s", (old["id"],))
+
+    def order(body):
+        return sorted((old["id"], mid["id"], new["id"]), key=lambda i: body.index(f'href="/e/{i}'))
+
+    _, body = _get(http, "/")
+    assert order(body) == [mid["id"], old["id"], new["id"]]  # needs you first: urgent, then oldest
+    assert '<option value="needs" selected>Needs you first</option>' in body
+    conn_http = HTTPConnection(*http, timeout=5)
+    conn_http.request("GET", "/?sort=newest")
+    resp = conn_http.getresponse()
+    body = resp.read().decode()
+    # The pick is remembered next to Group by, and is not counted as a filter.
+    assert any(h.startswith("ib_sort=newest;") for h in resp.headers.get_all("Set-Cookie"))
+    assert order(body) == [new["id"], mid["id"], old["id"]]
+    assert '<option value="newest" selected>Newest</option>' in body and 'class="filt"' in body
+    _, body = _get(http, "/", headers={"Cookie": "ib_sort=oldest"})
+    assert order(body) == [old["id"], mid["id"], new["id"]]
+    _, body = _get(http, "/", headers={"Cookie": "ib_sort=updated"})
+    assert order(body)[0] == old["id"]
+    _, body = _get(http, "/", headers={"Cookie": "ib_sort=urgent"})
+    assert order(body) == [mid["id"], new["id"], old["id"]]
+    # Next walks the list in the same order.
+    _, page = _get(http, f"/e/{new['id']}", headers={"Cookie": "ib_sort=newest"})
+    assert f'<a class="step" href="/e/{mid["id"]}" rel="next"' in page
+    # An unknown value falls back to the feed's own order (new was read just now, so it left Active).
+    _, body = _get(http, "/?sort=bogus")
+    assert body.index(f'href="/e/{mid["id"]}') < body.index(f'href="/e/{old["id"]}') and new["id"] not in body
