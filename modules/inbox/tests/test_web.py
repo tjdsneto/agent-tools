@@ -458,7 +458,7 @@ def test_a_live_open_question_can_be_dismissed_and_only_once(conn, http):
     _, page = _get(http, f"/e/{e['id']}")
     assert "/dismiss" not in page
     status, _, body = _post(http, f"/e/{e['id']}/dismiss", "")
-    assert status == 400 and "already dismissed" in body
+    assert status == 400 and "is already withdrawn" in body
 
 
 def test_every_kind_of_entry_can_be_dismissed(conn, http):

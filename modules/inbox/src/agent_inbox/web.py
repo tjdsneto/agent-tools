@@ -1708,7 +1708,9 @@ def dismiss(conn, entry_id: str) -> None:
     row = conn.execute("SELECT id, kind, state, delivery FROM entries WHERE id = %s", (entry_id,)).fetchone()
     if row is None:
         raise NotFoundError(f"no entry {entry_id}")
-    if not _dismissable(row):
+    if row["state"] in HIDDEN_STATES:
+        raise ValidationError(f"{entry_id} is already {row['state']}")
+    if _dismissed(row):
         raise ValidationError(f"{entry_id} is already dismissed")
     if row["kind"] == "post":
         store.archive(conn, entry_id)
