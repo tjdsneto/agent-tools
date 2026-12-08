@@ -101,6 +101,21 @@ Accessibility, then re-run `mac-approve`. Subsequent runs don't re-prompt.
 - Doctor's `Browser Use cloud auth — FAIL` is **optional** — only needed for
   cloud/parallel browsers, not for driving local Chrome.
 
+## Log the problems you hit
+
+When a step with this skill fails, or works only after a workaround, append an entry to `~/projects/agent-tools/skills/chrome-as-me/problems.md` (beside this file; create it if missing). Do not edit this SKILL.md to record it. Tiago reviews the log later and decides which problems the skill should solve.
+
+```markdown
+## YYYY-MM-DD — <the problem, in one line>
+- **Intent:** what the task was trying to do when it failed
+- **Tried:** the helper or `cdp(...)` call, with any secret left out
+- **Error:** the shortest decisive line, verbatim
+- **Worked:** what got past it, or "unresolved"
+- **Session:** engine and session id
+```
+
+Never write a secret into the log: no cookie values, tokens, passwords, typed field text, or URL query strings (host and path only).
+
 ## Related
 
 - `jev-browse` — autonomous natural-language goal on the real Chrome
