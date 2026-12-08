@@ -14,7 +14,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Put the launcher on your PATH and install the Claude Code, Codex, and Cursor plugin:
+Put the launcher on your PATH and install the per-harness plugins (Claude Code, Codex, Cursor, Antigravity, DeepSeek Harness). Folder map: [`plugin/README.md`](plugin/README.md):
 
 ```bash
 plugin/install
