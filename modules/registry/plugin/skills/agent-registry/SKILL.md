@@ -19,11 +19,13 @@ that other agents would treat as list output.
 
 ## Ownership split
 
-- **Hooks (Claude Code, Codex, Cursor, Antigravity/`agy`):** `ensure` on session start, throttled `heartbeat`,
-  `end` on session end. Agents should not manually ping for liveness when hooks are installed.
-  Archiving happens inside ops when unregister/replace/prune run. `agy` hooks install into
-  `~/.gemini/config/hooks.json` via `modules/registry/plugin/install`. Wake resumes with
-  `agy --conversation <id> --print …`.
+- **Hooks (Claude Code, Codex, Cursor, Antigravity/`agy`, DeepSeek Harness/`dsh`):** `ensure` on session
+  start, throttled `heartbeat`, `end` on session end. Agents should not manually ping for
+  liveness when hooks are installed. Archiving happens inside ops when
+  unregister/replace/prune run. `agy` hooks are an Antigravity plugin installed by
+  `modules/registry/plugin/install` (`agy plugin install`); `dsh` hooks are the Cordis
+  plugin in `plugin/dsh`, mounted into the profile. Wake resumes with
+  `agy --conversation <id> --print …` or `dsh --profile headless --session-id <id> …`.
 - **Agents (this skill):** `update` on focus change; `list` before claiming an issue/PR;
   children still pass `--parent-session` when hooks cannot (Claude subagents in v1).
 - **Humans:** `agt registry dashboard` for Live | Archive UI; `archive list|show|purge`

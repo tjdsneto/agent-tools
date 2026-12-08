@@ -212,79 +212,79 @@ works_in = "C Cu Cx"
 # --- Skills: which engines' skill dirs install.sh links each into.
 
 [skill.session-awareness]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.claude-session-mngr]
 engines = ["claude"]
 
 [skill.session-locate]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.conversation]
-engines = ["claude", "cursor", "codex"]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.probe]
-engines = ["claude", "cursor", "codex"]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.agent-inbox]
-engines = ["claude", "cursor", "codex"]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.inbox-craft]
-engines = ["claude", "cursor", "codex"]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.inbox-reviews]
-engines = ["claude", "cursor", "codex"]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.inbox]
 engines = ["hermes"]
 
 [skill.agent-say]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.agent-read]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.recover-pasted-files]
 engines = ["claude"]
 
 [skill.chrome-as-me]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.whatsapp]
-engines = ["claude", "cursor", "codex", "hermes"]
+engines = ["claude", "cursor", "codex", "hermes", "agy", "dsh"]
 
 [skill.session-waker]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.check-usage]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.fresh-continuation]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.chatgpt-handoff]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.chatgpt-pickup]
-engines = ["claude", "cursor", "codex"]   # ChatGPT on the Mac runs it through Codex
+engines = ["claude", "cursor", "codex", "agy", "dsh"]   # ChatGPT on the Mac runs it through Codex
 
 [skill.closing-session-sweep]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.end-session]
 engines = ["claude"]
 
 [skill.glue-miner]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.session-review]
 engines = ["claude"]
 
 [skill.tool-registry]
-engines = ["claude", "cursor"]
+engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.skill-manager]
-engines = ["claude", "cursor", "codex"]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.add-harness]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]

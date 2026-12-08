@@ -3,7 +3,7 @@
 > **Scope:** `plugin/`, `.claude-plugin/marketplace.json`, and the `PYTHONPATH` line in `bin/agent-registry`.
 > **Baseline:** main @ 3c95360
 
-Claude Code, Codex, and Cursor presence hooks, plus the skill those agents follow. Each line below states what the code does and ends with the file that does it.
+Claude Code, Codex, Cursor, Antigravity, and DeepSeek Harness presence hooks, plus the skill those agents follow. Each line below states what the code does and ends with the file that does it.
 
 ## Layout
 
@@ -15,6 +15,7 @@ Claude Code, Codex, and Cursor presence hooks, plus the skill those agents follo
 - Claude Code runs `ensure` on SessionStart, `ping` on UserPromptSubmit and PreToolUse, `heartbeat` on Stop, and `end` on SessionEnd. The hook file sits under `.claude-plugin/` so Codex does not treat it as its own. — `plugin/.claude-plugin/hooks/hooks.json`, `plugin/.claude-plugin/plugin.json`
 - Codex runs `ensure` on SessionStart, `ping` on UserPromptSubmit, `heartbeat` on Stop, and `end` on SessionEnd from `~/.codex/hooks.json` and from `plugin/.codex-plugin/hooks.json`. Those commands pass `codex`. — `plugin/.codex-plugin/hooks.json`, `plugin/install`
 - Cursor runs `ensure` on sessionStart and subagentStart, `ping` on beforeSubmitPrompt, `heartbeat` on stop, and `end` on sessionEnd and subagentStop. A Cursor `ping` prints `{"continue":true}`; Cursor `ensure` prints `{"additional_context": …}` when the session has a topic line; other Cursor events print `{}`. A payload with `cursor_version` or a lowercase hook event name is registered as cursor, and the directory is the first workspace root when `cwd` is absent. — `plugin/cursor/hooks.json`, `plugin/scripts/registry-hook`
+- Antigravity (`agy`) installs a real plugin from `plugin/antigravity`: `plugin.json` declares the bundled `agent-registry` skill, and the root `hooks.json` runs `ensure` on SessionStart, `ping` on PreInvocation, and `heartbeat` on Stop through the absolute `registry-hook` path. `agy plugin install` copies it to `~/.gemini/config/plugins/agent-registry`; the source template keeps a `__REGISTRY_HOOK__` placeholder that `plugin/antigravity/build.py stage` replaces. — `plugin/antigravity/plugin.json`, `plugin/antigravity/hooks.json`, `plugin/antigravity/build.py`
 - DeepSeek Harness (`dsh`) has no `hooks.json`. A Cordis plugin `apply(ctx)` listens for `session/created` → `ensure`, `session/event` `user/message` → `ping`, `session/event` `turn/end` → `heartbeat`, and `session/disposed` → `end`, using `session.id` as the stable id. — `plugin/dsh/index.js`, `plugin/scripts/registry-hook`
 - Cursor hook payloads do not carry a chat title. When `ensure` or `heartbeat` receives no `--title` for a cursor session, it reads the composer `name` from Cursor's `state.vscdb` and records that as `title` (not as `summary`). A changed name bypasses the heartbeat throttle. — `plugin/scripts/registry-hook`, `lifecycle._resolve_title`, `usage.cursor_composer_names`
 - Claude hooks often omit `session_title` even when the jsonl has `customTitle` / `aiTitle`. When `ensure` or `heartbeat` receives no `--title` for a claude session, it reads the latest of those from `~/.claude/projects/*/<session_id>.jsonl`. — `lifecycle._resolve_title`, `usage.claude_session_title`
@@ -32,10 +33,11 @@ Claude Code, Codex, and Cursor presence hooks, plus the skill those agents follo
 
 ## Install
 
-- `plugin/install` links `bin/agent-registry` into `~/.local/bin`, links the skill into `~/.claude/skills/agent-registry` and `~/.codex/skills/agent-registry`, and removes a `tjdsneto-setup/bin/agent-registry` symlink when that symlink points at this repo. — `plugin/install`
+- `plugin/install` links `bin/agent-registry` into `~/.local/bin`, links the skill into `~/.claude/skills/agent-registry`, `~/.codex/skills/agent-registry`, and `~/.dsh/skills/agent-registry`, and removes a `tjdsneto-setup/bin/agent-registry` symlink when that symlink points at this repo. — `plugin/install`
 - It enables the Claude Code plugin `agent-registry@agent-registry`, removes registry commands from `~/.claude/settings.json`, inserts `plugin/scripts/hook-log` on SessionStart, UserPromptSubmit, PreToolUse, Stop, and SessionEnd there, and records the marketplace. — `plugin/install`
 - It points the six Cursor events at `plugin/scripts/registry-hook` and deletes `~/.cursor/hooks/agent-registry.sh`. — `plugin/install`
-- It writes a Cordis `insert` for `plugin/dsh` into `~/.dsh/profiles/tui`, `web`, and `headless` `cordis.patch.yml` (absolute path; `dsh plugin add` still needs pnpm). — `plugin/install`, `plugin/dsh/README.md`
+- It stages `plugin/antigravity` with absolute hook commands, runs `agy plugin install`, and removes the old `agent-registry` named hook from `~/.gemini/config/hooks.json` while keeping every other named hook. The source folder is never edited. — `plugin/install`, `plugin/antigravity/build.py`
+- It writes a Cordis `insert` for `plugin/dsh` into `~/.dsh/profiles/desktop`, `tui`, `web`, and `headless` `cordis.patch.yml` (absolute path; `dsh plugin add` still needs pnpm). `desktop` is managed by the Electron app but its patch layer is still a plain file. — `plugin/install`, `plugin/dsh/README.md`
 - It adds the Codex marketplace and enables `agent-registry@agent-registry` in `~/.codex/config.toml`, and writes the four Codex events into `~/.codex/hooks.json`. It does not write `com.tjdsneto.agent-registry.plist`. — `plugin/install`
 
 ## Skill
