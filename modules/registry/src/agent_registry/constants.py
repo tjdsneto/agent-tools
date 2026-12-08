@@ -17,13 +17,52 @@ EXIT_CONFLICT = 4
 TOPIC_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
 TOPIC_ID_PREFIX = "tp-"
 TOPIC_ID_LEN = 4
-# Where each engine puts the session's own id in its shell environment.
-SESSION_ENV = {
+# Harness/engine facts come from agent-tools/manifest.toml, the canonical registry.
+_FALLBACK_SESSION_ENV = {
     "claude": "CLAUDE_CODE_SESSION_ID",
     "codex": "CODEX_THREAD_ID",
     "cursor": "CURSOR_CONVERSATION_ID",
-    # Antigravity CLI (`agy`) — hooks carry conversationId; no stable public env yet.
     "agy": "AGY_CONVERSATION_ID",
-    # DeepSeek Harness — Cordis session id once the registry Cordis plugin lands.
     "dsh": "DSH_SESSION_ID",
 }
+_FALLBACK_PROVIDERS = {
+    "claude": "anthropic",
+    "codex": "openai",
+    "cursor": "cursor-plan",
+    "agy": "google",
+    "dsh": "deepseek",
+}
+
+
+def _load_registry():
+    try:
+        import tomllib
+        from pathlib import Path
+        manifest = Path(__file__).resolve().parents[4] / "manifest.toml"
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError, ImportError):
+        return {}, {}
+    session_env: dict[str, str] = {}
+    providers: dict[str, str] = {}
+    enabled = set(data.get("enabled", {}).get("harnesses", []))
+    for harness, spec in data.get("harness", {}).items():
+        if harness not in enabled:
+            continue
+        engines = spec.get("engines", {})
+        for engine, route in engines.items():
+            # agent_type is the harness; `deepseek` is an engine under claude and
+            # shares Claude Code's env, so it has no separate harness identity.
+            if engine == harness and route.get("session_env"):
+                session_env[engine] = route["session_env"]
+        for route in engines.values():
+            if route.get("provider"):
+                providers[harness] = route["provider"]
+                break
+    return session_env, providers
+
+
+_SESSION_ENV, _PROVIDERS = _load_registry()
+# Where each engine puts the session's own id in its shell environment.
+SESSION_ENV = _SESSION_ENV or _FALLBACK_SESSION_ENV
+# Billing account for budget / inbox hold. Distinct from agent_type (harness).
+DEFAULT_PROVIDERS = _PROVIDERS or _FALLBACK_PROVIDERS

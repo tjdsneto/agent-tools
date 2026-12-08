@@ -25,29 +25,53 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-# The ana engine names, mapped to the harness binary each one drives.
-HARNESS_BIN = {"cursor": "agent", "codex": "codex", "claude": "claude", "deepseek": "claude-deepseek",
-               "agy": "agy", "dsh": "dsh"}
+ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = ROOT / "manifest.toml"
 
-# How the `id` of a catalog entry should be read. Claude Code entries are picker aliases whose
-# canonical model id only appears at generation time (`modelUsage`); the others are ids you pass
-# to the engine as-is.
-ALIAS_KINDS = {"claude": "alias", "cursor": "model", "codex": "canonical", "deepseek": "canonical",
-               "agy": "model", "dsh": "model"}
+# Fallback only when manifest.toml is unavailable (a standalone copy of this module).
+_FALLBACK_ROUTES = {
+    "claude": {"binary": "claude", "id_kind": "alias", "tools_off": "disabled (--tools '')",
+               "family": "claude", "provider": "anthropic"},
+    "deepseek": {"binary": "claude-deepseek", "id_kind": "canonical", "tools_off": "disabled (--tools '')",
+                 "family": "claude", "provider": "deepseek"},
+    "cursor": {"binary": "agent", "id_kind": "model", "tools_off": "not supported (no tools flag)",
+               "family": "cursor", "provider": "cursor-plan"},
+    "codex": {"binary": "codex", "id_kind": "canonical", "tools_off": "not supported (no tools flag)",
+              "family": "codex", "provider": "openai"},
+    "agy": {"binary": "agy", "id_kind": "model", "tools_off": "read-only (--mode plan)",
+            "family": "agy", "provider": "google"},
+    "dsh": {"binary": "dsh", "id_kind": "model", "tools_off": "read-only (--permission-mode read-only)",
+            "family": "dsh", "provider": "deepseek"},
+}
+
+
+def _load_routes() -> dict[str, dict]:
+    """engine -> route fields from manifest.toml [harness.*.engines], with the enabled flag."""
+    try:
+        import tomllib
+        manifest = tomllib.loads(MANIFEST.read_text(encoding="utf-8"))
+    except (OSError, ValueError, ImportError):
+        return {engine: {**route, "harness": None, "enabled": True}
+                for engine, route in _FALLBACK_ROUTES.items()}
+    enabled = set(manifest.get("enabled", {}).get("harnesses", []))
+    routes: dict[str, dict] = {}
+    for harness, spec in manifest.get("harness", {}).items():
+        for engine, route in spec.get("engines", {}).items():
+            routes[engine] = {**route, "harness": harness, "enabled": harness in enabled}
+    return routes or {engine: {**route, "harness": None, "enabled": True}
+                      for engine, route in _FALLBACK_ROUTES.items()}
+
+
+_ROUTES = _load_routes()
+HARNESS_BIN = {engine: route["binary"] for engine, route in _ROUTES.items()}
+ALIAS_KINDS = {engine: route["id_kind"] for engine, route in _ROUTES.items()}
+TOOLS_OFF = {engine: route["tools_off"] for engine, route in _ROUTES.items()}
+CLAUDE_FAMILY = frozenset(engine for engine, route in _ROUTES.items() if route.get("family") == "claude")
+ENABLED_ENGINES = [engine for engine, route in _ROUTES.items() if route.get("enabled", True)]
 
 DEFAULT_CACHE = Path.home() / ".local" / "state" / "agent-tools" / "models.json"
 
 HARMLESS_PROMPT = "Reply with the single word OK."
-TOOLS_OFF = {
-    "claude": "disabled (--tools '')",
-    "deepseek": "disabled (--tools '')",
-    "codex": "not supported (no tools flag)",
-    "cursor": "not supported (no tools flag)",
-    "agy": "read-only (--mode plan)",
-    "dsh": "read-only (--permission-mode read-only)",
-}
-
-CLAUDE_FAMILY = frozenset({"claude", "deepseek"})
 
 
 def now_iso() -> str:
@@ -564,11 +588,14 @@ def _print_catalog(catalog: dict) -> None:
 
 
 def cmd_list(args) -> int:
-    engines = list(args.engine) or list(HARNESS_BIN)
+    engines = list(args.engine) or (list(HARNESS_BIN) if args.all else list(ENABLED_ENGINES))
     unknown = [e for e in engines if e not in HARNESS_BIN]
     if unknown:
         print(f"agt models: unknown engine {unknown[0]!r}; there are: {', '.join(HARNESS_BIN)}", file=sys.stderr)
         return 1
+    disabled = [e for e in engines if e not in ENABLED_ENGINES]
+    if disabled:
+        print(f"agt models: {', '.join(disabled)} not enabled in manifest.toml [enabled]", file=sys.stderr)
     cache_path = Path(args.cache or os.environ.get("AGT_MODELS_CACHE") or DEFAULT_CACHE)
     catalogs = [catalog(e, cache_path, args.refresh) for e in engines]
     if args.json:
@@ -626,6 +653,7 @@ def main() -> int:
     p.add_argument("--json", action="store_true")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--offset", type=int, default=0)
+    p.add_argument("--all", action="store_true", help="include engines whose harness is disabled")
     p.add_argument("--cache", help="cache file (default: ~/.local/state/agent-tools/models.json)")
     p.set_defaults(handler=cmd_list)
     q = sub.add_parser("probe", help="run one ENGINE/MODEL with a harmless prompt, tools off where supported")

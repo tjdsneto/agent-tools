@@ -47,7 +47,8 @@ link_skill() {
   done
 }
 
-# Skills: manifest.toml says which engines' skill dirs get each one (Hermes only when installed).
+# Skills: manifest.toml [enabled] + [harness.*] say which enabled skill roots get each one
+# (Hermes only when installed).
 skill_lines="$("$ROOT/scripts/manifest" skills)"
 while IFS=$'\t' read -r -a fields; do
   link_skill "${fields[@]}"

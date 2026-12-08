@@ -10,12 +10,34 @@ from typing import Callable
 
 HELD_PCT = 88
 
-# Mirror of registry DEFAULT_PROVIDERS — harness → historical billing default.
-# Keep in sync with agent_registry.models.DEFAULT_PROVIDERS (issue 0050).
-_DEFAULT_PROVIDERS = {
+# Harness → historical billing default, from agent-tools/manifest.toml (the canonical
+# registry) with a fallback for a standalone copy of this module.
+def _load_providers() -> dict[str, str]:
+    try:
+        import tomllib
+        from pathlib import Path
+        manifest = Path(__file__).resolve().parents[4] / "manifest.toml"
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError, ImportError):
+        return {}
+    providers: dict[str, str] = {}
+    enabled = set(data.get("enabled", {}).get("harnesses", []))
+    for harness, spec in data.get("harness", {}).items():
+        if harness not in enabled:
+            continue
+        for route in spec.get("engines", {}).values():
+            if route.get("provider"):
+                providers[harness] = route["provider"]
+                break
+    return providers
+
+
+_DEFAULT_PROVIDERS = _load_providers() or {
     "claude": "anthropic",
     "codex": "openai",
     "cursor": "cursor-plan",
+    "agy": "google",
+    "dsh": "deepseek",
 }
 
 

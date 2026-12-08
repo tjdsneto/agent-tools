@@ -2,7 +2,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
-from agent_registry.constants import STALE_SECONDS
+from agent_registry.constants import DEFAULT_PROVIDERS, STALE_SECONDS
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -27,15 +27,6 @@ def normalize_text(value: str | None) -> str | None:
 
 # Back-compat alias used by older call sites / docs.
 normalize_model = normalize_text
-
-# Billing account for budget / inbox hold. Distinct from agent_type (harness).
-DEFAULT_PROVIDERS: dict[str, str] = {
-    "claude": "anthropic",
-    "codex": "openai",
-    "cursor": "cursor-plan",
-    "agy": "google",
-    "dsh": "deepseek",
-}
 
 
 def resolve_provider(agent_type: str | None, provider: str | None = None) -> str | None:

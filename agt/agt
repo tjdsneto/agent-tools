@@ -68,6 +68,9 @@ case "$cmd" in
   models)
     exec python3 "$ROOT/modules/models/models.py" "$@"
     ;;
+  harnesses)
+    exec "$ROOT/scripts/manifest" harnesses "$@"
+    ;;
   glue)
     sub="${1:-}"; [ $# -gt 0 ] && shift || true
     case "$sub" in
@@ -90,6 +93,7 @@ agt — agent-tools
   agt browser …           browser-harness: drive the already-running Chrome over CDP
   agt glue scan …         glue-miner
   agt models …          model discovery + a generation probe per harness
+  agt harnesses …       the enabled harness registry (roots, engines, providers, ana targets)
 EOF
     exit 0
     ;;

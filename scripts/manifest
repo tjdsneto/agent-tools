@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""manifest — read manifest.toml, the one list of what agent-tools offers.
+"""manifest — read manifest.toml, the one registry of what agent-tools offers.
 
   scripts/manifest skills           name<TAB>dest roots, for install.sh to link
+  scripts/manifest harnesses [--all] [--json]  enabled harnesses + engines for setup/ana
   scripts/manifest readme [--check] write the README's tool tables (--check: exit 1 if stale)
   scripts/manifest check            exit 1 if the manifest drifted from skills/ or agt/agt
 """
@@ -24,16 +25,91 @@ def load():
         return tomllib.load(f)
 
 
+SURFACES = frozenset({"skills", "instructions", "hooks", "registry", "models", "ana", "agents", "plugins"})
+AGENT_FORMATS = frozenset({"claude", "cursor", "codex", "antigravity", "dsh"})
+
+
+def enabled_harness_names(m):
+    """The enabled harnesses, in manifest order, ignoring names with no definition."""
+    defined = m.get("harness", {})
+    return [h for h in m.get("enabled", {}).get("harnesses", []) if h in defined]
+
+
+def harness_skill_root(m, harness, personal=False):
+    spec = m["harness"].get(harness, {})
+    root = spec.get("personal_skill_root") if personal else None
+    root = root or spec.get("skill_root")
+    return os.path.expanduser(root) if root else None
+
+
+def enabled_engines(m):
+    """engine -> {harness, route fields} for enabled harnesses only."""
+    enabled = set(enabled_harness_names(m))
+    out = {}
+    for harness, spec in m.get("harness", {}).items():
+        if harness not in enabled:
+            continue
+        for engine, route in spec.get("engines", {}).items():
+            out[engine] = {"harness": harness, **route}
+    return out
+
+
 def cmd_skills(m):
+    enabled = set(enabled_harness_names(m))
     for name, sk in m["skill"].items():
         roots = []
-        for engine in sk["engines"]:
-            root = os.path.expanduser(m["engines"][engine])
-            if engine == "hermes" and not os.path.isdir(root):
+        for harness in sk["engines"]:
+            if harness not in enabled:
+                continue
+            root = harness_skill_root(m, harness)
+            if not root:
+                continue
+            # Hermes is linked only when it is installed.
+            if harness == "hermes" and not os.path.isdir(root):
                 continue
             roots.append(root)
         if roots:
             print("\t".join([name] + roots))
+
+
+def registry(m, all_harnesses=False):
+    """The enabled registry as a JSON-ready dict; --all also includes disabled harnesses."""
+    enabled = enabled_harness_names(m)
+    shown = list(m.get("harness", {})) if all_harnesses else enabled
+    harnesses, engines = {}, {}
+    for harness in shown:
+        spec = dict(m["harness"][harness])
+        spec["enabled"] = harness in enabled
+        spec["skill_root"] = harness_skill_root(m, harness)
+        spec["personal_skill_root"] = harness_skill_root(m, harness, personal=True)
+        harnesses[harness] = spec
+        if harness in enabled or all_harnesses:
+            for engine, route in spec.get("engines", {}).items():
+                engines[engine] = {"harness": harness, **route}
+    return {"enabled": enabled, "harnesses": harnesses, "engines": engines}
+
+
+def cmd_harnesses(m, args):
+    if "--json" in args or "--tsv" not in args:
+        import json
+        print(json.dumps(registry(m, all_harnesses="--all" in args), indent=2))
+        return 0
+    # TSV for shell installers: harness, enabled, personal root, skill root, instruction,
+    # instruction source, capabilities.
+    enabled = set(enabled_harness_names(m))
+    for harness, spec in m.get("harness", {}).items():
+        if "--all" not in args and harness not in enabled:
+            continue
+        print("\t".join([
+            harness,
+            "1" if harness in enabled else "0",
+            harness_skill_root(m, harness, personal=True) or "",
+            harness_skill_root(m, harness) or "",
+            spec.get("instruction", ""),
+            spec.get("instruction_source", ""),
+            ",".join(spec.get("capabilities", [])),
+        ]))
+    return 0
 
 
 def tables(m):
@@ -72,8 +148,55 @@ def cmd_readme(m, check):
 
 def cmd_check(m):
     errors = []
-    groups, skills, engines = set(m["group"]), set(m["skill"]), set(m["engines"])
+    groups, skills = set(m["group"]), set(m["skill"])
+    harnesses = m.get("harness", {})
+    enabled = enabled_harness_names(m)
     used = set()
+
+    for harness in m.get("enabled", {}).get("harnesses", []):
+        if harness not in harnesses:
+            errors.append(f"[enabled]: unknown harness {harness}")
+    if len(enabled) != len(set(m.get("enabled", {}).get("harnesses", []))):
+        errors.append("[enabled]: duplicate harness")
+    if not enabled:
+        errors.append("[enabled]: no enabled harness")
+
+    seen_engines = {}
+    for harness, spec in harnesses.items():
+        if not spec.get("skill_root"):
+            errors.append(f"[harness.{harness}]: no skill_root")
+        capabilities = spec.get("capabilities", [])
+        for cap in capabilities:
+            if cap not in SURFACES:
+                errors.append(f"[harness.{harness}]: unknown capability {cap}")
+        if spec.get("personal_skill_root") and not spec.get("skill_root"):
+            errors.append(f"[harness.{harness}]: personal_skill_root without skill_root")
+        for engine, route in spec.get("engines", {}).items():
+            if engine in seen_engines:
+                errors.append(f"engine {engine} is under both {seen_engines[engine]} and {harness}")
+            seen_engines[engine] = harness
+            for key in ("binary", "provider", "session_env", "models_adapter", "id_kind", "tools_off", "family"):
+                if not route.get(key):
+                    errors.append(f"[harness.{harness}.engines.{engine}]: missing {key}")
+            if "ana" not in capabilities:
+                errors.append(f"[harness.{harness}]: defines engine {engine} but no ana capability")
+        agents = spec.get("agents")
+        if agents:
+            for key in ("dir", "file", "layout", "format"):
+                if not agents.get(key):
+                    errors.append(f"[harness.{harness}.agents]: missing {key}")
+            if agents.get("file") and "{name}" not in agents["file"]:
+                errors.append(f"[harness.{harness}.agents]: file must contain {{name}}")
+            if agents.get("layout") not in (None, "flat", "per-dir"):
+                errors.append(f"[harness.{harness}.agents]: unknown layout {agents.get('layout')}")
+            if agents.get("format") and agents["format"] not in AGENT_FORMATS:
+                errors.append(f"[harness.{harness}.agents]: unknown format {agents['format']}")
+            if "agents" not in capabilities:
+                errors.append(f"[harness.{harness}]: defines agents but no agents capability")
+        if spec.get("instruction") and "instructions" not in capabilities:
+            errors.append(f"[harness.{harness}]: instruction without instructions capability")
+        if spec.get("skill_root") and "skills" not in capabilities:
+            errors.append(f"[harness.{harness}]: skill_root without skills capability")
     for t in m["tool"]:
         if t["group"] not in groups:
             errors.append(f"tool {t['name']}: unknown group {t['group']}")
@@ -84,9 +207,11 @@ def cmd_check(m):
     for s in sorted(skills - used):
         errors.append(f"[skill.{s}] is not offered by any [[tool]]")
     for s, sk in m["skill"].items():
-        for e in sk["engines"]:
-            if e not in engines:
-                errors.append(f"[skill.{s}]: unknown engine {e}")
+        for harness in sk["engines"]:
+            if harness not in harnesses:
+                errors.append(f"[skill.{s}]: unknown harness {harness}")
+            elif not harness_skill_root(m, harness):
+                errors.append(f"[skill.{s}]: harness {harness} has no skill_root")
 
     on_disk = {d for d in os.listdir(os.path.join(ROOT, "skills"))
                if os.path.isfile(os.path.join(ROOT, "skills", d, "SKILL.md"))}
@@ -124,6 +249,8 @@ def cmd_check(m):
 
 def main(argv):
     m = load()
+    if argv[:1] == ["harnesses"]:
+        return cmd_harnesses(m, argv[1:])
     if argv[:1] == ["skills"]:
         cmd_skills(m)
         return 0

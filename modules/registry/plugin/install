@@ -9,6 +9,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AGENT_TOOLS_ROOT="$(cd "$ROOT/../.." && pwd)"
 HOOK="$ROOT/plugin/scripts/registry-hook"
 HOOK_LOG="$ROOT/plugin/scripts/hook-log"
+ENABLED_HARNESSES="$("$AGENT_TOOLS_ROOT/scripts/manifest" harnesses | tr '\n' ' ')"
 chmod +x "$HOOK" "$HOOK_LOG"
 
 resolve_path() {
@@ -24,7 +25,15 @@ resolve_path() {
   echo "$(cd "$(dirname "$p")" && pwd)/$(basename "$p")"
 }
 
-mkdir -p "$HOME/.local/bin" "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.dsh/skills"
+mkdir -p "$HOME/.local/bin"
+for _harness in $ENABLED_HARNESSES; do
+  case "$_harness" in
+    claude) mkdir -p "$HOME/.claude/skills" "$HOME/.claude/plugins" ;;
+    cursor) mkdir -p "$HOME/.cursor" ;;
+    codex) mkdir -p "$HOME/.codex/skills" ;;
+    dsh) mkdir -p "$HOME/.dsh/skills" ;;
+  esac
+done
 PATH_LINK="$HOME/.local/bin/agent-registry"
 if [[ -e "$PATH_LINK" || -L "$PATH_LINK" ]]; then
   RESOLVED="$(resolve_path "$PATH_LINK")"
@@ -45,15 +54,19 @@ if [[ -L "$SETUP_LINK" ]]; then
   fi
 fi
 
-for dest in "$HOME/.claude/skills/agent-registry" "$HOME/.codex/skills/agent-registry" \
-            "$HOME/.dsh/skills/agent-registry"; do
-  rm -rf "$dest"
-  ln -sfn "$ROOT/plugin/skills/agent-registry" "$dest"
+for _pair in claude:"$HOME/.claude/skills" codex:"$HOME/.codex/skills" dsh:"$HOME/.dsh/skills"; do
+  _harness="${_pair%%:*}"
+  _dest="${_pair#*:}"
+  case " $ENABLED_HARNESSES " in *" $_harness "*) ;; *) continue ;; esac
+  rm -rf "$_dest/agent-registry"
+  ln -sfn "$ROOT/plugin/skills/agent-registry" "$_dest/agent-registry"
 done
 
-rm -f "$HOME/.cursor/hooks/agent-registry.sh"
+case " $ENABLED_HARNESSES " in
+  *" cursor "*) rm -f "$HOME/.cursor/hooks/agent-registry.sh" ;;
+esac
 
-ROOT="$ROOT" HOOK="$HOOK" HOOK_LOG="$HOOK_LOG" python3 - <<'PY'
+ROOT="$ROOT" HOOK="$HOOK" HOOK_LOG="$HOOK_LOG" ENABLED_HARNESSES="$ENABLED_HARNESSES" python3 - <<'PY'
 import json
 import os
 from datetime import datetime, timezone
@@ -62,6 +75,7 @@ from pathlib import Path
 root = os.environ["ROOT"]
 hook = os.environ["HOOK"]
 hook_log = os.environ["HOOK_LOG"]
+enabled = set(os.environ.get("ENABLED_HARNESSES", "").split())
 
 def load(path):
     file = Path(path)
@@ -84,173 +98,181 @@ def hook_log_command(cmd):
     text = str(cmd or "")
     return "scripts/hook-log" in text or text.rstrip().endswith("/hook-log")
 
-settings_path = Path.home() / ".claude" / "settings.json"
-settings = load(settings_path) or {}
-hooks = {}
-for event, groups in (settings.get("hooks") or {}).items():
-    kept_groups = []
-    for group in groups if isinstance(groups, list) else []:
-        if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
-            kept_groups.append(group)
-            continue
-        kept = [
-            item for item in group["hooks"]
-            if not (
-                isinstance(item, dict)
-                and (registry_command(item.get("command")) or hook_log_command(item.get("command")))
-            )
-        ]
-        if kept:
-            group = dict(group)
-            group["hooks"] = kept
-            kept_groups.append(group)
-    if kept_groups:
-        hooks[event] = kept_groups
-# User-settings hooks that never go through registry-hook still need a fire line.
-for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "SessionEnd"):
-    groups = list(hooks.get(event) or [])
-    groups.insert(0, {
-        "hooks": [{
-            "type": "command",
-            "command": hook_log,
-            "timeout": 5,
-        }]
-    })
-    hooks[event] = groups
-settings["hooks"] = hooks
-settings.setdefault("enabledPlugins", {})["agent-registry@agent-registry"] = True
-settings.setdefault("extraKnownMarketplaces", {})["agent-registry"] = {
-    "source": {"source": "directory", "path": root}
-}
-save(settings_path, settings)
-
-known_path = Path.home() / ".claude" / "plugins" / "known_marketplaces.json"
-known = load(known_path) or {}
-known["agent-registry"] = {
-    "source": {"source": "directory", "path": root},
-    "installLocation": root,
-    "lastUpdated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-}
-save(known_path, known)
-
-cursor_path = Path.home() / ".cursor" / "hooks.json"
-cursor = load(cursor_path) or {"version": 1, "hooks": {}}
-template = load(Path(root) / "plugin" / "cursor" / "hooks.json")
-cursor_hooks = dict(cursor.get("hooks") or {})
-for event, entries in (template.get("hooks") or {}).items():
-    current = [e for e in (cursor_hooks.get(event) or []) if isinstance(e, dict)]
-    kept = [e for e in current if not registry_command(e.get("command"))]
-    have = {str(e.get("command") or "") for e in kept}
-    for entry in entries:
-        command = str(entry.get("command") or "").replace("plugin/scripts/registry-hook", hook)
-        if command not in have:
-            kept.append({"command": command})
-            have.add(command)
-    cursor_hooks[event] = kept
-cursor["hooks"] = cursor_hooks
-cursor.setdefault("version", 1)
-save(cursor_path, cursor)
-
-# Codex 0.166 reads plugin hook files and does not run them (feature
-# plugin_hooks is removed). User hooks in ~/.codex/hooks.json do run.
-codex_hooks_path = Path.home() / ".codex" / "hooks.json"
-codex_hooks = load(codex_hooks_path) or {"hooks": {}}
-codex_template = load(Path(root) / "plugin" / ".codex-plugin" / "hooks.json")
-codex_events = dict(codex_hooks.get("hooks") or {})
-for event, groups in (codex_template.get("hooks") or {}).items():
-    current = [g for g in (codex_events.get(event) or []) if isinstance(g, dict)]
-    kept = []
-    have = set()
-    for group in current:
-        items = group.get("hooks")
-        if not isinstance(items, list):
-            kept.append(group)
-            continue
-        filtered = []
-        for item in items:
-            if isinstance(item, dict) and registry_command(item.get("command")):
+if "claude" in enabled:
+    settings_path = Path.home() / ".claude" / "settings.json"
+    settings = load(settings_path) or {}
+    hooks = {}
+    for event, groups in (settings.get("hooks") or {}).items():
+        kept_groups = []
+        for group in groups if isinstance(groups, list) else []:
+            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+                kept_groups.append(group)
                 continue
-            filtered.append(item)
-            if isinstance(item, dict):
-                have.add(str(item.get("command") or ""))
-        if filtered:
-            group = dict(group)
-            group["hooks"] = filtered
-            kept.append(group)
-    for group in groups if isinstance(groups, list) else []:
-        for item in group.get("hooks") or []:
-            command = str(item.get("command") or "")
-            command = command.replace('"${CODEX_PLUGIN_ROOT}/scripts/registry-hook"', hook)
-            command = command.replace("${CODEX_PLUGIN_ROOT}/scripts/registry-hook", hook)
-            if command and command not in have:
-                kept.append({"hooks": [{"type": "command", "command": command}]})
+            kept = [
+                item for item in group["hooks"]
+                if not (
+                    isinstance(item, dict)
+                    and (registry_command(item.get("command")) or hook_log_command(item.get("command")))
+                )
+            ]
+            if kept:
+                group = dict(group)
+                group["hooks"] = kept
+                kept_groups.append(group)
+        if kept_groups:
+            hooks[event] = kept_groups
+    # User-settings hooks that never go through registry-hook still need a fire line.
+    for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "SessionEnd"):
+        groups = list(hooks.get(event) or [])
+        groups.insert(0, {
+            "hooks": [{
+                "type": "command",
+                "command": hook_log,
+                "timeout": 5,
+            }]
+        })
+        hooks[event] = groups
+    settings["hooks"] = hooks
+    settings.setdefault("enabledPlugins", {})["agent-registry@agent-registry"] = True
+    settings.setdefault("extraKnownMarketplaces", {})["agent-registry"] = {
+        "source": {"source": "directory", "path": root}
+    }
+    save(settings_path, settings)
+
+    known_path = Path.home() / ".claude" / "plugins" / "known_marketplaces.json"
+    known = load(known_path) or {}
+    known["agent-registry"] = {
+        "source": {"source": "directory", "path": root},
+        "installLocation": root,
+        "lastUpdated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+    }
+    save(known_path, known)
+
+if "cursor" in enabled:
+    cursor_path = Path.home() / ".cursor" / "hooks.json"
+    cursor = load(cursor_path) or {"version": 1, "hooks": {}}
+    template = load(Path(root) / "plugin" / "cursor" / "hooks.json")
+    cursor_hooks = dict(cursor.get("hooks") or {})
+    for event, entries in (template.get("hooks") or {}).items():
+        current = [e for e in (cursor_hooks.get(event) or []) if isinstance(e, dict)]
+        kept = [e for e in current if not registry_command(e.get("command"))]
+        have = {str(e.get("command") or "") for e in kept}
+        for entry in entries:
+            command = str(entry.get("command") or "").replace("plugin/scripts/registry-hook", hook)
+            if command not in have:
+                kept.append({"command": command})
                 have.add(command)
-    codex_events[event] = kept
-codex_hooks["hooks"] = codex_events
-save(codex_hooks_path, codex_hooks)
+        cursor_hooks[event] = kept
+    cursor["hooks"] = cursor_hooks
+    cursor.setdefault("version", 1)
+    save(cursor_path, cursor)
 
-codex = Path.home() / ".codex" / "config.toml"
-text = codex.read_text(encoding="utf-8") if codex.exists() else ""
-block = (
-    "\n[marketplaces.agent-registry]\n"
-    'source_type = "local"\n'
-    f'source = "{root}"\n'
-    "\n"
-    '[plugins."agent-registry@agent-registry"]\n'
-    "enabled = true\n"
-)
-if "[marketplaces.agent-registry]" not in text:
-    if text and not text.endswith("\n"):
-        text += "\n"
-    codex.write_text(text + block, encoding="utf-8")
+if "codex" in enabled:
+    # Codex 0.166 reads plugin hook files and does not run them (feature
+    # plugin_hooks is removed). User hooks in ~/.codex/hooks.json do run.
+    codex_hooks_path = Path.home() / ".codex" / "hooks.json"
+    codex_hooks = load(codex_hooks_path) or {"hooks": {}}
+    codex_template = load(Path(root) / "plugin" / ".codex-plugin" / "hooks.json")
+    codex_events = dict(codex_hooks.get("hooks") or {})
+    for event, groups in (codex_template.get("hooks") or {}).items():
+        current = [g for g in (codex_events.get(event) or []) if isinstance(g, dict)]
+        kept = []
+        have = set()
+        for group in current:
+            items = group.get("hooks")
+            if not isinstance(items, list):
+                kept.append(group)
+                continue
+            filtered = []
+            for item in items:
+                if isinstance(item, dict) and registry_command(item.get("command")):
+                    continue
+                filtered.append(item)
+                if isinstance(item, dict):
+                    have.add(str(item.get("command") or ""))
+            if filtered:
+                group = dict(group)
+                group["hooks"] = filtered
+                kept.append(group)
+        for group in groups if isinstance(groups, list) else []:
+            for item in group.get("hooks") or []:
+                command = str(item.get("command") or "")
+                command = command.replace('"${CODEX_PLUGIN_ROOT}/scripts/registry-hook"', hook)
+                command = command.replace("${CODEX_PLUGIN_ROOT}/scripts/registry-hook", hook)
+                if command and command not in have:
+                    kept.append({"hooks": [{"type": "command", "command": command}]})
+                    have.add(command)
+        codex_events[event] = kept
+    codex_hooks["hooks"] = codex_events
+    save(codex_hooks_path, codex_hooks)
 
-# DeepSeek Harness: Cordis insert into profile overlays (absolute path; no pnpm required).
-# Manual `dsh plugin add` still needs pnpm — see plugin/dsh/README.md.
-# `desktop` is the Electron app's profile; its patch layer is still a plain file.
-# cordis.patch.yml must be one YAML sequence (not `[]` plus a second document).
-# Merge preserves non-managed entries; a leading '#' alone must not wipe patches.
-import importlib.util
-import sys
+    codex = Path.home() / ".codex" / "config.toml"
+    text = codex.read_text(encoding="utf-8") if codex.exists() else ""
+    block = (
+        "\n[marketplaces.agent-registry]\n"
+        'source_type = "local"\n'
+        f'source = "{root}"\n'
+        "\n"
+        '[plugins."agent-registry@agent-registry"]\n'
+        "enabled = true\n"
+    )
+    if "[marketplaces.agent-registry]" not in text:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        codex.write_text(text + block, encoding="utf-8")
 
-dsh_dir = Path(root) / "plugin" / "dsh"
-spec = importlib.util.spec_from_file_location(
-    "merge_cordis_patch", dsh_dir / "merge_cordis_patch.py"
-)
-mod = importlib.util.module_from_spec(spec)
-assert spec.loader is not None
-spec.loader.exec_module(mod)
+if "dsh" in enabled:
+    # DeepSeek Harness: Cordis insert into profile overlays (absolute path; no pnpm required).
+    # Manual `dsh plugin add` still needs pnpm — see plugin/dsh/README.md.
+    # `desktop` is the Electron app's profile; its patch layer is still a plain file.
+    # cordis.patch.yml must be one YAML sequence (not `[]` plus a second document).
+    # Merge preserves non-managed entries; a leading '#' alone must not wipe patches.
+    import importlib.util
+    import sys
 
-dsh_plugin = dsh_dir.resolve()
-profiles_root = Path.home() / ".dsh" / "profiles"
-for profile in ("desktop", "tui", "web", "headless"):
-    profile_dir = profiles_root / profile
-    if not profile_dir.is_dir():
-        continue
-    patch_path = profile_dir / "cordis.patch.yml"
-    existing = patch_path.read_text(encoding="utf-8") if patch_path.exists() else ""
-    text = mod.merge_cordis_patch(existing, dsh_plugin)
-    patch_path.write_text(text, encoding="utf-8")
+    dsh_dir = Path(root) / "plugin" / "dsh"
+    spec = importlib.util.spec_from_file_location(
+        "merge_cordis_patch", dsh_dir / "merge_cordis_patch.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+
+    dsh_plugin = dsh_dir.resolve()
+    profiles_root = Path.home() / ".dsh" / "profiles"
+    for profile in ("desktop", "tui", "web", "headless"):
+        profile_dir = profiles_root / profile
+        if not profile_dir.is_dir():
+            continue
+        patch_path = profile_dir / "cordis.patch.yml"
+        existing = patch_path.read_text(encoding="utf-8") if patch_path.exists() else ""
+        text = mod.merge_cordis_patch(existing, dsh_plugin)
+        patch_path.write_text(text, encoding="utf-8")
 PY
 
 # Antigravity: a real plugin at plugin/antigravity (plugin.json + root hooks.json +
 # the agent-registry skill). `agy plugin install` copies it into
 # ~/.gemini/config/plugins, so stage a copy whose hook commands carry this
 # checkout's absolute registry-hook path, and refresh the skill from the shared one.
-AGY_PLUGIN="$ROOT/plugin/antigravity"
-AGY_GLOBAL_HOOKS="$HOME/.gemini/config/hooks.json"
-if command -v agy >/dev/null; then
-  AGY_STAGE="$(mktemp -d)"
-  python3 "$AGY_PLUGIN/build.py" stage "$AGY_PLUGIN" "$AGY_STAGE/agent-registry" \
-    "$HOOK" "$ROOT/plugin/skills/agent-registry"
-  if agy plugin install "$AGY_STAGE/agent-registry"; then
-    # The named hook used to be merged into the global file; the plugin owns it now.
-    python3 "$AGY_PLUGIN/build.py" unglobal "$AGY_GLOBAL_HOOKS"
+if [[ " $ENABLED_HARNESSES " == *" agy "* ]]; then
+  AGY_PLUGIN="$ROOT/plugin/antigravity"
+  AGY_GLOBAL_HOOKS="$HOME/.gemini/config/hooks.json"
+  if command -v agy >/dev/null; then
+    AGY_STAGE="$(mktemp -d)"
+    python3 "$AGY_PLUGIN/build.py" stage "$AGY_PLUGIN" "$AGY_STAGE/agent-registry" \
+      "$HOOK" "$ROOT/plugin/skills/agent-registry"
+    if agy plugin install "$AGY_STAGE/agent-registry"; then
+      # The named hook used to be merged into the global file; the plugin owns it now.
+      python3 "$AGY_PLUGIN/build.py" unglobal "$AGY_GLOBAL_HOOKS"
+    else
+      echo "warning: agy plugin install failed; antigravity presence is not updated" >&2
+    fi
+    rm -rf "$AGY_STAGE"
   else
-    echo "warning: agy plugin install failed; antigravity presence is not updated" >&2
+    echo "agy not on PATH; install $AGY_PLUGIN later with: agy plugin install <staged copy>"
   fi
-  rm -rf "$AGY_STAGE"
 else
-  echo "agy not on PATH; install $AGY_PLUGIN later with: agy plugin install <staged copy>"
+  echo "antigravity not enabled in manifest.toml; skipping its registry plugin"
 fi
 
 echo "agent-registry plugin installed from $ROOT"

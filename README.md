@@ -9,7 +9,7 @@ git clone https://github.com/tjdsneto/agent-tools.git ~/projects/agent-tools
 cd ~/projects/agent-tools && ./install.sh
 ```
 
-macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the engines it works in, builds the Python modules' virtualenvs, and loads the launchd agents.
+macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, builds the Python modules' virtualenvs, and loads the launchd agents.
 
 ## The tools
 
@@ -22,6 +22,8 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | registry | Presence for every session: where it runs, its intent and topics, forks, and waking a session by id. Engine hooks keep it current. | `agt registry` | `session-awareness`, `add-harness` | C Cu Cx Ag Dsh |
+| models | Lists the models each enabled harness accepts, and probes one generation. | `agt models` | — | C Cu Cx Ag Dsh |
+| harnesses | The enabled harness registry: roots, engines, providers, and ana project-agent targets. | `agt harnesses` | — | C Cu Cx Ag Dsh |
 | sessions | List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit. | `agt sessions` | `session-awareness`, `claude-session-mngr`, `session-locate` | C |
 
 ### Talk — between the person and their sessions
@@ -72,10 +74,10 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 
 ## How it fits together
 
-- **`manifest.toml`** lists every tool once: its group, summary, CLI, skills and engines. The tables above are generated from it (`scripts/manifest readme`), `install.sh` links skills from it, and `tests/test_manifest.sh` fails when it drifts from `skills/`, `agt/agt` or this README.
+- **`manifest.toml`** is the canonical registry: `[enabled]` names the harnesses this machine uses, and `[harness.*]` defines each one's skill roots, instruction file, engines (binary, provider, session env, model adapter) and project-agent folder/format. `install.sh` links skills only for enabled harnesses, `agt models` lists only their engines, the registry/inbox read their providers, and ana reads the same registry through `agt harnesses`; the tables below are generated from the catalog part (`[group.*]`, `[[tool]]`, `[skill.*]`). `tests/test_manifest.sh` fails when it drifts from `skills/`, `agt/agt` or this README.
 - **`agt/agt`** dispatches each subcommand to its module. **`shims/`** keep the old names on `PATH`.
 - **`modules/<name>/`** holds a tool's code, tests and design docs (`docs/`). The Python modules have their own `.venv`.
-- **`skills/<name>/SKILL.md`** is what an agent reads; `install.sh` links each into the engines it works in (`~/.claude/skills`, `~/.cursor/skills`, `~/.codex/skills`, `~/.hermes/skills`, `~/.gemini/config/skills` for Antigravity, `~/.dsh/skills` for DeepSeek Harness).
+- **`skills/<name>/SKILL.md`** is what an agent reads; `install.sh` links each into the `skill_root` of every enabled harness it works in (`manifest.toml [harness.*]`), keeping the `[skill.*].engines` list as the per-skill gate.
 - **Engine hooks:** the registry ships a plugin per harness (`modules/registry/plugin/`): Claude Code, Cursor and Codex keep presence current, Antigravity gets an `agy plugin install` plugin with the bundled skill, and DeepSeek Harness mounts a Cordis plugin into every profile including `desktop`. The conversation core is injected at session start where the harness supports it.
 - **launchd agents:** inbox delivery and backup, the weekly glue-miner, and the waker's monitor (loaded only while a session is registered).
 

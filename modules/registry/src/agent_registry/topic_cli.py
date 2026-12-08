@@ -95,7 +95,7 @@ def _identity(args: argparse.Namespace) -> tuple[str, str]:
         if sid:
             return engine, sid
     raise topics.TopicUsageError(
-        "no session: pass --type and --session-id, or run inside Claude Code, Codex or Cursor"
+        "no session: pass --type and --session-id, or run inside an enabled harness"
     )
 
 

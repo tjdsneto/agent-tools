@@ -4,14 +4,14 @@ import pytest
 
 from agent_registry import topics
 from agent_registry.cli import main
-from agent_registry.constants import EXIT_CONFLICT, EXIT_NOT_FOUND, EXIT_OK, EXIT_USAGE
+from agent_registry.constants import EXIT_CONFLICT, EXIT_NOT_FOUND, EXIT_OK, EXIT_USAGE, SESSION_ENV
 
 WHO = ["--type", "claude", "--session-id", "s1"]
 
 
 @pytest.fixture(autouse=True)
 def no_session_env(monkeypatch):
-    for var in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID"):
+    for var in SESSION_ENV.values():
         monkeypatch.delenv(var, raising=False)
 
 

@@ -1,18 +1,158 @@
 # Every tool agent-tools offers, once.
-#   install.sh links each [skill.*] into its engines' skill dirs.
+#   [enabled] + [harness.*] are the canonical registry of the harnesses this machine uses.
+#   install.sh links each [skill.*] into the enabled harnesses' skill dirs.
 #   scripts/manifest readme writes the README's tool tables from [group.*] and [[tool]].
+#   scripts/manifest harnesses prints the enabled registry for tjdsneto-setup and ana.
 #   tests/test_manifest.sh fails when this drifts from skills/, agt/agt or the README.
 #
 # works_in uses the README legend: C Claude Code, Cu Cursor, Cx Codex, H Hermes,
 # Ag Antigravity (agy), Dsh DeepSeek Harness.
 
-[engines]
-claude = "~/.claude/skills"
-cursor = "~/.cursor/skills"
-codex = "~/.codex/skills"
-hermes = "~/.hermes/skills"   # linked only when Hermes is installed
-agy = "~/.gemini/config/skills"   # Antigravity / Gemini CLI global skills
-dsh = "~/.dsh/skills"             # DeepSeek Harness user skill root
+[enabled]
+# The one switch. A harness not listed here gets no skills, instructions, hooks,
+# models, or ana agents; its engines disappear from `agt models` and ana's choices.
+harnesses = ["claude", "cursor", "codex", "agy", "dsh", "hermes"]
+
+# ---------------------------------------------------------------------------
+# Harness registry
+#
+# harness  = the agent runtime (Claude Code, Cursor, Codex, Antigravity, DSH, Hermes)
+# engine   = an ana/`agt models` launch route. Claude Code has two: `claude`
+#            (Anthropic) and `deepseek` (claude-deepseek on DeepSeek's API).
+# provider = the billing account the registry/budget read.
+#
+# A harness gets a surface from `capabilities` and from which keys it defines:
+#   skill_root + [skill.*].engines  → global skills
+#   instruction                     → global instruction file (setup repo)
+#   [harness.*.engines]             → agt models, registry providers, ana engines
+#   [harness.*.agents]              → ana project subagents
+# ---------------------------------------------------------------------------
+
+[harness.claude]
+label = "Claude Code"
+skill_root = "~/.claude/skills"
+instruction = "~/.claude/CLAUDE.md"
+instruction_source = "claude/CLAUDE.md"
+capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
+
+[harness.claude.agents]
+dir = ".claude/agents"
+file = "{name}.md"
+layout = "flat"
+format = "claude"
+
+[harness.claude.engines.claude]
+binary = "claude"
+provider = "anthropic"
+session_env = "CLAUDE_CODE_SESSION_ID"
+models_adapter = "claude"
+id_kind = "alias"
+tools_off = "disabled (--tools '')"
+family = "claude"
+
+[harness.claude.engines.deepseek]
+binary = "claude-deepseek"
+provider = "deepseek"
+session_env = "CLAUDE_CODE_SESSION_ID"
+models_adapter = "deepseek"
+id_kind = "canonical"
+tools_off = "disabled (--tools '')"
+family = "claude"
+
+[harness.cursor]
+label = "Cursor"
+skill_root = "~/.cursor/skills"
+personal_skill_root = "~/.cursor/skills-cursor"
+instruction = "~/AGENTS.md"
+instruction_source = "cursor/user-rules.md"
+capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
+
+[harness.cursor.agents]
+dir = ".cursor/agents"
+file = "{name}.md"
+layout = "flat"
+format = "cursor"
+
+[harness.cursor.engines.cursor]
+binary = "agent"
+provider = "cursor-plan"
+session_env = "CURSOR_CONVERSATION_ID"
+models_adapter = "cursor"
+id_kind = "model"
+tools_off = "not supported (no tools flag)"
+family = "cursor"
+
+[harness.codex]
+label = "Codex"
+skill_root = "~/.codex/skills"
+instruction = "~/.codex/AGENTS.md"
+instruction_source = "codex/AGENTS.md"
+capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
+
+[harness.codex.agents]
+dir = ".codex/agents"
+file = "{name}.toml"
+layout = "flat"
+format = "codex"
+
+[harness.codex.engines.codex]
+binary = "codex"
+provider = "openai"
+session_env = "CODEX_THREAD_ID"
+models_adapter = "codex"
+id_kind = "canonical"
+tools_off = "not supported (no tools flag)"
+family = "codex"
+
+[harness.agy]
+label = "Antigravity"
+skill_root = "~/.gemini/config/skills"
+instruction = "~/.gemini/GEMINI.md"
+instruction_source = "antigravity/GEMINI.md"
+capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
+
+[harness.agy.agents]
+dir = ".agents/agents"
+file = "{name}/agent.md"
+layout = "per-dir"
+format = "antigravity"
+
+[harness.agy.engines.agy]
+binary = "agy"
+provider = "google"
+session_env = "AGY_CONVERSATION_ID"
+models_adapter = "agy"
+id_kind = "model"
+tools_off = "read-only (--mode plan)"
+family = "agy"
+
+[harness.dsh]
+label = "DeepSeek Harness"
+skill_root = "~/.dsh/skills"
+instruction = "~/.dsh/AGENTS.md"
+instruction_source = "deepseek/AGENTS.md"
+capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
+
+[harness.dsh.agents]
+dir = ".dsh/skills"
+file = "{name}/SKILL.md"
+layout = "per-dir"
+format = "dsh"
+
+[harness.dsh.engines.dsh]
+binary = "dsh"
+provider = "deepseek"
+session_env = "DSH_SESSION_ID"
+models_adapter = "dsh"
+id_kind = "model"
+tools_off = "read-only (--permission-mode read-only)"
+family = "dsh"
+
+[harness.hermes]
+label = "Hermes"
+skill_root = "~/.hermes/skills"
+personal_skills = false
+capabilities = ["skills"]
 
 [group.see]
 title = "See"
@@ -46,6 +186,22 @@ group = "see"
 summary = "Presence for every session: where it runs, its intent and topics, forks, and waking a session by id. Engine hooks keep it current."
 cli = ["agt registry"]
 skills = ["session-awareness", "add-harness"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "models"
+group = "see"
+summary = "Lists the models each enabled harness accepts, and probes one generation."
+cli = ["agt models"]
+skills = []
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "harnesses"
+group = "see"
+summary = "The enabled harness registry: roots, engines, providers, and ana project-agent targets."
+cli = ["agt harnesses"]
+skills = []
 works_in = "C Cu Cx Ag Dsh"
 
 [[tool]]
