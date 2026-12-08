@@ -444,6 +444,9 @@ def test_a_live_open_question_can_be_dismissed_and_only_once(conn, http):
     assert f'action="/e/{e["id"]}/answer' in page
     assert f'<form class="drop" method="post" action="/e/{e["id"]}/dismiss">' in page
     assert 'class="dismiss"' not in page
+    # Withdrawing a live question ends the agent's wait, so the button (and E, which presses it) asks first.
+    assert 'data-dismiss data-confirm="Withdraw this question? The agent stops waiting for an answer."' in page
+    assert "btn.dataset.confirm && !confirm(btn.dataset.confirm)" in page
     status, location, _ = _post(http, f"/e/{e['id']}/dismiss", "")
     assert status == 303 and location == "/"
     assert store.get_entry(conn, e["id"])["state"] == "withdrawn"
@@ -469,6 +472,8 @@ def test_every_kind_of_entry_can_be_dismissed(conn, http):
     for entry_id in ids:
         _, page = _get(http, f"/e/{entry_id}")
         assert f'action="/e/{entry_id}/dismiss' in page, entry_id
+        # Only a live question's Dismiss asks first; the rest are not withdrawals.
+        assert "data-confirm=" not in page, entry_id
     status, location, _ = _post(http, "/batch?kind=post", "action=dismiss&" + "&".join(f"id={i}" for i in ids))
     # The batch bar goes back to the view it was used in.
     assert status == 303 and location == "/?kind=post"

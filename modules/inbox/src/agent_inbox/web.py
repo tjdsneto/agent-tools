@@ -477,6 +477,8 @@ if (reviewDialog && openReview) {
 document.querySelectorAll("form").forEach((form) => {
   form.addEventListener("submit", (e) => {
     const btn = e.submitter;
+    // A button that withdraws a live question asks first; a no stops the post.
+    if (btn && btn.dataset.confirm && !confirm(btn.dataset.confirm)) { e.preventDefault(); return; }
     const action = (btn && btn.getAttribute("formaction")) || form.getAttribute("action") || "";
     if (!/\\/e\\/[^/?]+\\/(answer|followup|dismiss|review)/.test(action)) return;
     if (form.dataset.sending) { e.preventDefault(); return; }
@@ -1258,11 +1260,16 @@ def _dismissable(entry: dict) -> bool:
     return entry["state"] not in HIDDEN_STATES and not _dismissed(entry)
 
 
-def _drop_form(entry_id: str, then: str) -> str:
+# Dismissing a live open question withdraws it and ends the agent's wait, so the click and E both ask first.
+WITHDRAW_CONFIRM = "Withdraw this question? The agent stops waiting for an answer."
+
+
+def _drop_form(entry: dict, then: str) -> str:
     """The Dismiss button beside the entry's state, for every entry that has no full-width one. E presses it."""
+    ask = ' data-confirm="' + _esc(WITHDRAW_CONFIRM) + '"' if entry["kind"] == "ask" and entry["state"] == "open" else ""
     return (
-        f'<form class="drop" method="post" action="/e/{_esc(entry_id)}/dismiss{then}">'
-        '<button class="btn" type="submit" data-dismiss title="Dismiss (E)">Dismiss</button></form>'
+        f'<form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
+        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form>'
     )
 
 
@@ -1473,7 +1480,7 @@ def _entry_page(
         (entry["state"] == "undelivered" and not _dismissed(entry))
         or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
     )
-    drop = _drop_form(entry["id"], then) if _dismissable(entry) and not wide_dismiss else ""
+    drop = _drop_form(entry, then) if _dismissable(entry) and not wide_dismiss else ""
     parts.append(
         _crumbs(entry)
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
