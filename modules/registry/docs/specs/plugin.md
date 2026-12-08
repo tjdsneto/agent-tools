@@ -37,7 +37,7 @@ Claude Code, Codex, Cursor, Antigravity, and DeepSeek Harness presence hooks, pl
 - It enables the Claude Code plugin `agent-registry@agent-registry`, removes registry commands from `~/.claude/settings.json`, inserts `plugin/scripts/hook-log` on SessionStart, UserPromptSubmit, PreToolUse, Stop, and SessionEnd there, and records the marketplace. — `plugin/install`
 - It points the six Cursor events at `plugin/scripts/registry-hook` and deletes `~/.cursor/hooks/agent-registry.sh`. — `plugin/install`
 - It stages `plugin/antigravity` with absolute hook commands, runs `agy plugin install`, and removes the old `agent-registry` named hook from `~/.gemini/config/hooks.json` while keeping every other named hook. The source folder is never edited. — `plugin/install`, `plugin/antigravity/build.py`
-- It writes a Cordis `insert` for `plugin/dsh` into `~/.dsh/profiles/desktop`, `tui`, `web`, and `headless` `cordis.patch.yml` (absolute path; `dsh plugin add` still needs pnpm). `desktop` is managed by the Electron app but its patch layer is still a plain file. — `plugin/install`, `plugin/dsh/README.md`
+- It writes a Cordis `insert` for `plugin/dsh/index.js` into `~/.dsh/profiles/desktop`, `tui`, `web`, and `headless` `cordis.patch.yml` (absolute entry-file path; a directory fails `ERR_UNSUPPORTED_DIR_IMPORT`, and `dsh plugin add` still needs pnpm). `desktop` is managed by the Electron app but its patch layer is still a plain file. — `plugin/install`, `plugin/dsh/README.md`
 - It adds the Codex marketplace and enables `agent-registry@agent-registry` in `~/.codex/config.toml`, and writes the four Codex events into `~/.codex/hooks.json`. It does not write `com.tjdsneto.agent-registry.plist`. — `plugin/install`
 
 ## Skill
