@@ -76,7 +76,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 - **`agt/agt`** dispatches each subcommand to its module. **`shims/`** keep the old names on `PATH`.
 - **`modules/<name>/`** holds a tool's code, tests and design docs (`docs/`). The Python modules have their own `.venv`.
 - **`skills/<name>/SKILL.md`** is what an agent reads; `install.sh` links each into the engines it works in (`~/.claude/skills`, `~/.cursor/skills`, `~/.codex/skills`, `~/.hermes/skills`, `~/.gemini/config/skills` for Antigravity, `~/.dsh/skills` for DeepSeek Harness).
-- **Engine hooks:** the registry ships Claude Code, Cursor and Codex plugins (`modules/registry/plugin/`) that keep presence current and inject the conversation core at session start. The Claude Code session hooks are wired from the machine-setup repo, pointing at `shims/`.
+- **Engine hooks:** the registry ships a plugin per harness (`modules/registry/plugin/`): Claude Code, Cursor and Codex keep presence current, Antigravity gets an `agy plugin install` plugin with the bundled skill, and DeepSeek Harness mounts a Cordis plugin into every profile including `desktop`. The conversation core is injected at session start where the harness supports it.
 - **launchd agents:** inbox delivery and backup, the weekly glue-miner, and the waker's monitor (loaded only while a session is registered).
 
 Architecture: [`docs/superpowers/specs/2026-11-19-agent-tools-design.md`](docs/superpowers/specs/2026-11-19-agent-tools-design.md).

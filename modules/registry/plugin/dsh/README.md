@@ -17,7 +17,7 @@ Stable session id: `session.id` (same string as `session.header.id` on `@deepsee
 
 ## Install
 
-`modules/registry/plugin/install` overlays an absolute-path insert into `~/.dsh/profiles/tui`, `web`, and `headless` `cordis.patch.yml` (no pnpm required for that path).
+`modules/registry/plugin/install` overlays an absolute-path insert into `~/.dsh/profiles/desktop`, `tui`, `web`, and `headless` `cordis.patch.yml` (no pnpm required for that path). `desktop` is the Electron app's profile; the app applies the same user patch layer.
 
 Manual / marketplace-style install **does** need `pnpm` on `PATH`, because `dsh plugin` forwards to pnpm:
 
@@ -25,6 +25,8 @@ Manual / marketplace-style install **does** need `pnpm` on `PATH`, because `dsh 
 # corepack enable && corepack prepare pnpm@9 --activate   # if pnpm is missing
 dsh plugin --profile tui add /path/to/modules/registry/plugin/dsh
 dsh plugin --profile web add /path/to/modules/registry/plugin/dsh
+# desktop is app-managed: `dsh plugin --profile desktop` refuses, so use the
+# plugin/install overlay into ~/.dsh/profiles/desktop/cordis.patch.yml instead.
 # then ensure cordis.patch.yml inserts id: agent-registry → agent-registry-dsh
 # (see cordis.patch.yml in this folder)
 ```
