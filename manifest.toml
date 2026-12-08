@@ -205,7 +205,6 @@ works_in = "C Cu"
 name = "skill-manager"
 group = "act"
 summary = "Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only)."
-cli = ["python3 ~/projects/agent-tools/modules/skill-manager/actions.py"]
 skills = ["skill-manager"]
 works_in = "C Cu Cx"
 

@@ -41,7 +41,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 |---|---|---|---|---|
 | browser | Drives the already-running Chrome as the person, logged-in sessions included, over CDP. Installs the upstream browser-harness package; the `browser-harness` shim is the same command. | `agt browser` | `chrome-as-me` | C Cu |
 | whatsapp | Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send. | — | `whatsapp` | C Cu Cx H |
-| skill-manager | Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only). | `python3 ~/projects/agent-tools/modules/skill-manager/actions.py` | `skill-manager` | C Cu Cx |
+| skill-manager | Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only). | — | `skill-manager` | C Cu Cx |
 
 ### Keep going — across token limits, sleep and full context
 
