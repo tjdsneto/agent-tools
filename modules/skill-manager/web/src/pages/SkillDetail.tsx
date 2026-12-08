@@ -81,8 +81,6 @@ export function SkillDetail({ data }: Props) {
         <span aria-hidden> / </span>
         <span>{skill.name}</span>
       </p>
-      <AgentCallout />
-      <div className="eyebrow">Detalhe · rascunho local, sem alterar o disco</div>
       <h1 className="skill-detail-title">
         {skill.name} <ProvenanceBadge skill={skill} />
       </h1>
@@ -113,6 +111,7 @@ export function SkillDetail({ data }: Props) {
 
       <section className="detail-panel">
         <h2>Intenção</h2>
+        <p className="muted">Suas decisões ficam no rascunho local, sem alterar o disco.</p>
         <DecisionButtons
           name={skill.name}
           skillId={skill.id}
@@ -214,6 +213,7 @@ export function SkillDetail({ data }: Props) {
         )}
       </section>
 
+      <AgentCallout />
       <p>
         <Link to="/">← Voltar à lista</Link>
       </p>

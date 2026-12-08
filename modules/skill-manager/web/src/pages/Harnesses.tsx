@@ -88,12 +88,12 @@ export function Harnesses({ data }: { data: AppData }) {
             ))}
           </div>
           <div id={panelId} role="tabpanel" aria-labelledby={tabId(selectedIndex)}>
-            <label className="field">
+            <label className="field search-field">
               Buscar neste harness
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nome, origem ou caminho" />
+              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nome, origem ou caminho" />
             </label>
             {roots && roots.length > 0 && (
-              <details key={selected}>
+              <details className="filter-options" key={selected}>
                 <summary>Diretórios coletados ({roots.length})</summary>
                 <ul>
                   {roots.map(({ origin, path }) => (

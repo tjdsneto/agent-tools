@@ -185,15 +185,14 @@ export function Review({ data }: Props) {
   }
 
   let previousGroup = ''
+  const extraFilterCount = [groupFilter, surface, origin, invocation, scopeFilter, proposalFilter].filter(Boolean).length
 
   return (
     <main className="page">
-      <AgentCallout />
-      <div className="eyebrow">Lista rápida ou cards completos · Revisar abre a página da skill</div>
       <h1>Review de skills</h1>
       <p className="lead">
-        <strong>Revisar</strong> abre o conteúdo completo (como os cards). Habilitar / Desabilitar /
-        Desinstalar são intenções para o agente. Nada muda no disco por esta página.
+        Abra uma skill para revisar seu conteúdo. Suas decisões ficam no rascunho para o agente;
+        nada muda no disco por esta página.
       </p>
 
       <div className="stats">
@@ -215,18 +214,21 @@ export function Review({ data }: Props) {
         </div>
       </div>
 
-      <div className="filter-row">
-        <label className="field">
-          Buscar
-          <input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              setPage(0)
-            }}
-            placeholder="nome, descrição, origem…"
-          />
-        </label>
+      <label className="field search-field">
+        Buscar skills
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value)
+            setPage(0)
+          }}
+          placeholder="Nome, descrição ou origem"
+        />
+      </label>
+      <details className="filter-options">
+        <summary>Mais filtros{extraFilterCount > 0 && ` (${extraFilterCount} ${extraFilterCount === 1 ? 'ativo' : 'ativos'})`}</summary>
+        <div className="filter-row">
         <label className="field">
           Grupo
           <select
@@ -245,7 +247,7 @@ export function Review({ data }: Props) {
           </select>
         </label>
         <label className="field">
-          Surface
+          Harness
           <select
             value={surface}
             onChange={(e) => {
@@ -326,7 +328,8 @@ export function Review({ data }: Props) {
             <option value="on-demand">Sob demanda</option>
           </select>
         </label>
-      </div>
+        </div>
+      </details>
 
       <div className="filters" role="group" aria-label="Filtrar por intenção">
         {(
@@ -351,10 +354,11 @@ export function Review({ data }: Props) {
       </div>
 
       <div className="list-toolbar">
-        <p className="muted" style={{ margin: 0 }}>
-          {found.length} skills neste filtro
+        <p className="muted" style={{ margin: 0 }} role="status">
+          {found.length} de {data.skills.length} skills
         </p>
         <div className="collapse-actions">
+          <a href="#rascunho">Ir ao rascunho</a>
           <div className="view-mode" role="group" aria-label="Modo de visualização">
             <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>
               Lista
@@ -548,7 +552,7 @@ export function Review({ data }: Props) {
         </>
       )}
 
-      <section className="export">
+      <section className="export" id="rascunho">
         <h2 style={{ margin: 0, fontSize: 21 }}>Rascunho para o agente</h2>
         <p>
           Exporte e entregue a um agente com a skill <code>skill-manager</code>. Exportar{' '}
@@ -619,6 +623,7 @@ export function Review({ data }: Props) {
         )}
         <p style={{ fontWeight: 600 }}>{copyStatus}</p>
       </section>
+      <AgentCallout />
 
       <footer style={{ paddingTop: 24, fontSize: 12, color: 'var(--muted)' }}>
         <p>{data.scope}</p>

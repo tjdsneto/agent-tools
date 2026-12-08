@@ -3,14 +3,11 @@ type Props = { title: string; blurb: string }
 export function Placeholder({ title, blurb }: Props) {
   return (
     <main className="page">
-      <div className="eyebrow">Em breve</div>
       <h1>{title}</h1>
+      <p className="lead">{blurb}</p>
       <div className="placeholder">
-        <p className="lead">{blurb}</p>
-        <p className="muted">
-          Esta rota existe no shell do Skill Manager. A lógica completa entra em issues
-          seguintes (learning-skill / evals vs modelo puro).
-        </p>
+        <strong>Em breve</strong>
+        <p className="muted">Esta área ainda não está disponível.</p>
       </div>
     </main>
   )

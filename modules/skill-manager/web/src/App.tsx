@@ -57,39 +57,36 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <nav className="topnav" aria-label="Skill manager">
-        <span className="brand">Skill Manager</span>
-        <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : undefined)}>
-          Review
-        </NavLink>
-        <NavLink to="/harnesses" className={({ isActive }) => (isActive ? 'active' : undefined)}>
-          Harnesses
-        </NavLink>
-        <NavLink to="/learning" className={({ isActive }) => (isActive ? 'active' : undefined)}>
-          Learning
-        </NavLink>
-        <NavLink to="/evals" className={({ isActive }) => (isActive ? 'active' : undefined)}>
-          Evals
-        </NavLink>
-        <span className="nav-spacer" />
-        <button type="button" className="nav-refresh" disabled={refreshing} onClick={() => void onRefresh()}>
-          {refreshing ? 'Atualizando…' : 'Atualizar inventário'}
-        </button>
-        {data?.created_at && (
-          <span className="nav-stamp muted">
-            coleta {new Date(data.created_at).toLocaleString('pt-BR')}
-          </span>
-        )}
-      </nav>
-      {refreshNote && <div className="refresh-banner">{refreshNote}</div>}
+      <header className="topbar">
+        <div className="topnav">
+          <span className="brand">Skill Manager</span>
+          <nav className="nav-links" aria-label="Skill Manager">
+            <NavLink to="/" end>Review</NavLink>
+            <NavLink to="/harnesses">Harnesses</NavLink>
+            <NavLink to="/learning">Learning</NavLink>
+            <NavLink to="/evals">Evals</NavLink>
+          </nav>
+          <div className="nav-inventory">
+            <button type="button" className="nav-refresh" disabled={refreshing} onClick={() => void onRefresh()}>
+              {refreshing ? 'Atualizando…' : 'Atualizar inventário'}
+            </button>
+            {data?.created_at && (
+              <span className="nav-stamp muted">
+                coleta {new Date(data.created_at).toLocaleString('pt-BR')}
+              </span>
+            )}
+          </div>
+        </div>
+      </header>
+      {refreshNote && <div className="refresh-banner" role="status"><div>{refreshNote}</div></div>}
       {error && (
         <div className="page">
-          <div className="error-banner">{error}</div>
+          <div className="error-banner" role="alert">{error}</div>
         </div>
       )}
       {!error && !data && (
         <div className="page">
-          <p className="muted">Carregando inventário…</p>
+          <p className="muted" role="status">Carregando inventário…</p>
         </div>
       )}
       {data && (
