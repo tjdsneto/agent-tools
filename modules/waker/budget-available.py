@@ -47,6 +47,7 @@ def codex_answer(snap):
 
 def cursor_answer(snap, model):
     """A billing cycle, not rate windows: `auto` reads auto_pct, other models api_pct."""
+    model = model or 'auto'
     total = pct(snap.get('total_pct'))
     used = pct(snap.get('auto_pct' if model == 'auto' else 'api_pct'))
     message = snap.get('message')
@@ -70,7 +71,8 @@ def answer(engine, model, snap):
 
 
 def main():
-    engine, model = sys.argv[1], sys.argv[2]
+    engine = sys.argv[1]
+    model = sys.argv[2] if len(sys.argv) > 2 else ''
     if engine not in ('codex', 'cursor'):
         print('unknown')
         return

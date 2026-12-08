@@ -111,6 +111,8 @@ for line in sys.stdin:
 
     def test_codex_reads_both_windows(self):
         self.assertEqual(self.answer('gpt-6.2-sol', 'codex'), ['available'])
+        # The model does not change the Codex answer: the engine alone is enough.
+        self.assertEqual(self.cli('available', '--engine', 'codex').stdout.strip().splitlines(), ['available'])
         self.assertFalse(self.count.exists())
         self.assertFalse((self.path / 'cursor-calls').exists())
         self.codex(88, 34)
@@ -132,6 +134,7 @@ for line in sys.stdin:
 
     def test_cursor_billing_cycle(self):
         self.assertEqual(self.answer('auto', 'cursor'), ['available'])
+        self.assertEqual(self.cli('available', '--engine', 'cursor').stdout.strip().splitlines(), ['available'])
         self.assertFalse(self.count.exists())
         self.assertFalse((self.path / 'codex-calls').exists())
         self.cursor(100, 100, 40, "You've hit your usage limit")
@@ -342,7 +345,10 @@ for line in sys.stdin:
         self.assertIn('usage |', result.stderr)
 
     def test_missing_arguments(self):
-        self.assertEqual(self.cli('available', '--engine', 'claude').returncode, 2)
+        # An engine alone is enough; the model is optional (Codex ignores it).
+        self.assertEqual(self.cli('available').returncode, 2)
+        self.assertEqual(self.cli('available', '--engine').returncode, 2)
+        self.assertEqual(self.cli('available', '--engine', 'claude').returncode, 0)
 
 
 if __name__ == '__main__':

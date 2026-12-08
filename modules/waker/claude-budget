@@ -2,7 +2,9 @@
 # claude-budget — Claude token-window (5h session) budget primitive, reusable by ANY script or agent
 # that drives headless `claude -p` work and must survive a saturated window.
 #
-#   claude-budget available --engine ENGINE --model MODEL
+#   claude-budget available --engine ENGINE [--model MODEL]
+#                                     the model is optional and, for Codex, irrelevant: the same
+#                                     windows bind every model, so engine-only answers the same.
 #                                     available below 88% in every window that binds MODEL; otherwise
 #                                     unavailable (then `reset=<epoch>` when known) or unknown (unreadable).
 #                                     Claude: session window for every model, plus the weekly window for
@@ -67,13 +69,13 @@ case "$cmd" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --engine|--model)
-          [ $# -ge 2 ] && [ -n "$2" ] || { echo "available: need --engine ENGINE --model MODEL" >&2; exit 2; }
+          [ $# -ge 2 ] || { echo "available: need a value for $1" >&2; exit 2; }
           if [ "$1" = --engine ]; then engine="$2"; else model="$2"; fi
           shift 2;;
         *) echo "available: unexpected argument $1" >&2; exit 2;;
       esac
     done
-    [ -n "$engine" ] && [ -n "$model" ] || { echo "available: need --engine ENGINE --model MODEL" >&2; exit 2; }
+    [ -n "$engine" ] || { echo "available: need --engine ENGINE [--model MODEL]" >&2; exit 2; }
     if [ "$engine" = deepseek ]; then
       # Prepaid credit, not rate windows: DeepSeek's /user/balance is_available flag.
       snap="$(python3 "$(dirname "$SELF")/budget-usage.py" deepseek 2>/dev/null)" || { echo unknown; exit 0; }
