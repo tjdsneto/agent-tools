@@ -2,7 +2,7 @@
 
 Inventário multi-harness de skills + **app React** (TypeScript/Vite) em
 `https://agent-skills.home`. Coleta skills em Claude Code, Cursor, Codex,
-`.agents`, Hermes, Gemini/Antigravity e DeepSeek; agrupa; marca valor/destino
+`.agents`, Hermes, Gemini/Antigravity, Antigravity CLI e DeepSeek; agrupa; marca valor/destino
 na UI; planeja install/uninstall com CLI dry-run-first.
 
 **Export / copy summary is feedback only.** It is not authorization to uninstall.
@@ -19,7 +19,7 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 | `serve.py` | Serves React `web/dist` + `/api/data` + localhost refresh/tree/file APIs on `:8801` |
 | `skill_fs.py` | Path-safe skill dir tree + file read for the detail page |
 | `refresh.sh` | Debounced regenerate (button / WatchPaths / interval) |
-| `web/` | React SPA: Review lista + `/skills/:id` detalhe; Learning/Evals placeholders |
+| `web/` | React SPA: Review, detalhe de skill, inventário por harness e placeholders Learning/Evals |
 | `../../skills/skill-manager/` | Agent skill — apply inventory/group/uninstall changes (UI is draft only) |
 | `regenerate.sh` | inventory → classify → build |
 | `launchd/com.tjdsneto.skill-manager-refresh.plist` | WatchPaths on skill roots + 30m `StartInterval` |
@@ -50,7 +50,13 @@ bash regenerate.sh
 cd web && npm run dev
 ```
 
-Rotas: `/` Review · `/learning` placeholder · `/evals` placeholder.
+Rotas: `/` Review · `/skills/:id` detalhe · `/harnesses` skills por harness ·
+`/learning` placeholder · `/evals` placeholder.
+
+A aba **Harnesses** lista os harnesses cobertos, mesmo se o diretório de skills
+ainda não existir. A contagem é de nomes de skills distintos naquele harness;
+expanda uma skill para ver as origens, caminhos e status daquela coleta.
+Essa aba não instala, habilita ou remove skills.
 
 ## Inventory refresh
 

@@ -2,6 +2,7 @@ import { NavLink, Route, Routes } from 'react-router-dom'
 import { useCallback, useEffect, useState } from 'react'
 import { loadAppData, refreshInventory } from './api'
 import type { AppData } from './types'
+import { Harnesses } from './pages/Harnesses'
 import { Review } from './pages/Review'
 import { SkillDetail } from './pages/SkillDetail'
 import { Placeholder } from './pages/Placeholder'
@@ -61,6 +62,9 @@ export default function App() {
         <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : undefined)}>
           Review
         </NavLink>
+        <NavLink to="/harnesses" className={({ isActive }) => (isActive ? 'active' : undefined)}>
+          Harnesses
+        </NavLink>
         <NavLink to="/learning" className={({ isActive }) => (isActive ? 'active' : undefined)}>
           Learning
         </NavLink>
@@ -91,6 +95,7 @@ export default function App() {
       {data && (
         <Routes>
           <Route path="/" element={<Review data={data} />} />
+          <Route path="/harnesses" element={<Harnesses data={data} />} />
           <Route path="/skills/:skillId" element={<SkillDetail data={data} />} />
           <Route
             path="/learning"

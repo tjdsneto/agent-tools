@@ -57,6 +57,8 @@ export type AppData = {
   created_at: string
   scope: string
   skills: Skill[]
+  supported_surfaces?: string[]
+  roots?: Array<{ path: string; surface: string; origin: string; status: string }>
   errors?: Array<{ path: string; error: string }>
   warnings?: unknown[]
   counts?: Record<string, number>

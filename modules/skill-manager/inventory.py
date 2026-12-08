@@ -35,6 +35,17 @@ SKIP_DIRS = {
     "examples",
 }
 
+GLOBAL_SKILL_ROOTS = {
+    "Claude Code": ".claude/skills",
+    "Cursor": ".cursor/skills",
+    "Codex": ".codex/skills",
+    "Hermes": ".hermes/skills",
+    "Compartilhadas (.agents)": ".agents/skills",
+    "Gemini / Antigravity": ".gemini/config/skills",
+    "Antigravity CLI": ".gemini/antigravity-cli/skills",
+    "DeepSeek Harness": ".dsh/skills",
+}
+
 
 def add_root(roots: list, path, surface: str, origin: str, status: str = "disponível; uso não verificado"):
     p = Path(path).expanduser()
@@ -46,23 +57,8 @@ def collect_roots() -> tuple[list, list]:
     roots: list = []
     warnings: list[str] = []
 
-    for folder, surface in [
-        (".claude", "Claude Code"),
-        (".cursor", "Cursor"),
-        (".codex", "Codex"),
-        (".hermes", "Hermes"),
-    ]:
-        add_root(roots, HOME / folder / "skills", surface, f"{folder}/skills")
-
-    add_root(roots, HOME / ".agents" / "skills", "Compartilhadas (.agents)", ".agents/skills")
-    add_root(roots, HOME / ".gemini" / "config" / "skills", "Gemini / Antigravity", ".gemini/config/skills")
-    add_root(
-        roots,
-        HOME / ".gemini" / "antigravity-cli" / "skills",
-        "Antigravity CLI",
-        ".gemini/antigravity-cli/skills",
-    )
-    add_root(roots, HOME / ".dsh" / "skills", "DeepSeek Harness", ".dsh/skills")
+    for surface, root in GLOBAL_SKILL_ROOTS.items():
+        add_root(roots, HOME / root, surface, root)
 
     hermes_cfg = HOME / ".hermes" / "config.yaml"
     if hermes_cfg.is_file():
@@ -430,6 +426,7 @@ def main() -> int:
         "created_at": datetime.now().astimezone().isoformat(),
         "skills": skills,
         "plugins": plugin_summary,
+        "supported_surfaces": list(GLOBAL_SKILL_ROOTS),
         "roots": [
             {"path": str(p), "surface": s, "origin": o, "status": st} for p, s, o, st in roots
         ],
@@ -443,7 +440,7 @@ def main() -> int:
         },
         "scope": (
             "Skills encontradas em Claude Code, Cursor, Codex, Hermes (default + external_dirs), "
-            ".agents, Gemini/Antigravity, DeepSeek Harness e plugins Claude de escopo user. "
+            ".agents, Gemini/Antigravity, Antigravity CLI, DeepSeek Harness e plugins Claude de escopo user. "
             "Não inclui skills locais de projetos, perfis de personas, plugins só de projeto, "
             "regras/commands que não são SKILL.md, nem pacotes remotos não instalados. "
             "Agrupamento por nome declarado; variantes de conteúdo ficam explícitas. "
