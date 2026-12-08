@@ -75,7 +75,7 @@ Decide which column you are adding. Most work touches one; a new product (Antigr
 | `cursor` | `~/.cursor/hooks.json` | same install | conversation id | `cursor-plan` |
 | `codex` | `~/.codex/hooks.json` | same install | thread id | `openai` |
 | `agy` | Antigravity plugin (root `hooks.json`) | `plugin/install` → stages `plugin/antigravity` and runs `agy plugin install` → `~/.gemini/config/plugins/agent-registry` | `conversationId` | `google` |
-| `dsh` | **Cordis plugin** (not hooks.json) | `plugin/install` → `~/.dsh/profiles/{desktop,tui,web,headless}/cordis.patch.yml` (absolute-path insert; see `plugin/dsh/README.md`) | `session.id` / `session.header.id` | `deepseek` |
+| `dsh` | **Cordis plugin** (not hooks.json) | `plugin/install` → `~/.dsh/profiles/{desktop,tui,web,headless}/cordis.patch.yml` (absolute **entry-file** insert, `…/plugin/dsh/index.js`; see `plugin/dsh/README.md`) | `session.id` / `session.header.id` | `deepseek` |
 
 Wake: `agy` resumes via `transport.agy_resume_argv` → `agy --conversation <id> --print <msg>`. `dsh` resumes via `transport.dsh_resume_argv` → `dsh --profile headless --session-id <id> <msg>` (always resume-only, like `agy` / `cursor`).
 

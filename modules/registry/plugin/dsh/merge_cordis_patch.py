@@ -32,8 +32,21 @@ def _has_sequence_entries(body: str) -> bool:
     return any(line.lstrip().startswith("-") for line in body.splitlines())
 
 
+def entry_point(plugin_path: str | Path) -> str:
+    """Return the module file Cordis can import.
+
+    Cordis turns `name` into an ES module URL. Node rejects a directory import
+    (`ERR_UNSUPPORTED_DIR_IMPORT`), so a plugin folder must point at its entry
+    file (`index.js`), not the folder.
+    """
+    path = Path(plugin_path)
+    if path.is_dir():
+        path = path / "index.js"
+    return path.resolve().as_posix()
+
+
 def insert_block(plugin_path: str | Path) -> str:
-    path = Path(plugin_path).resolve().as_posix()
+    path = entry_point(plugin_path)
     return (
         f"# {MARKER} (managed by modules/registry/plugin/install)\n"
         "- insert:\n"

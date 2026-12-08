@@ -110,3 +110,20 @@ def test_replaces_bare_insert_without_marker(merge_mod, tmp_path):
     assert "some-stock-plugin" in out
     assert "/tmp/stale" not in out
     assert str(plugin.resolve()) in out
+
+
+def test_insert_points_at_the_entry_file_not_the_directory(merge_mod, tmp_path):
+    """Cordis imports `name` as ESM; a directory raises ERR_UNSUPPORTED_DIR_IMPORT."""
+    plugin = tmp_path / "dsh"
+    plugin.mkdir()
+    (plugin / "index.js").write_text("export const name = 'agent-registry'\n")
+    block = merge_mod.insert_block(plugin)
+    assert block.rstrip().endswith("index.js'")
+    assert merge_mod.entry_point(plugin) == (plugin / "index.js").resolve().as_posix()
+
+
+def test_entry_point_accepts_a_file_without_appending_index_js(merge_mod, tmp_path):
+    entry = tmp_path / "dsh" / "index.js"
+    entry.parent.mkdir()
+    entry.write_text("")
+    assert merge_mod.entry_point(entry) == entry.resolve().as_posix()

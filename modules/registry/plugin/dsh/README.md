@@ -17,7 +17,7 @@ Stable session id: `session.id` (same string as `session.header.id` on `@deepsee
 
 ## Install
 
-`modules/registry/plugin/install` overlays an absolute-path insert into `~/.dsh/profiles/desktop`, `tui`, `web`, and `headless` `cordis.patch.yml` (no pnpm required for that path). `desktop` is the Electron app's profile; the app applies the same user patch layer.
+`modules/registry/plugin/install` overlays an absolute-path insert into `~/.dsh/profiles/desktop`, `tui`, `web`, and `headless` `cordis.patch.yml` (no pnpm required for that path). The insert names the plugin's **entry file** (`…/plugin/dsh/index.js`): Cordis resolves `name` as an ES module, and a directory raises `ERR_UNSUPPORTED_DIR_IMPORT`. `desktop` is the Electron app's profile; the app applies the same user patch layer.
 
 Manual / marketplace-style install **does** need `pnpm` on `PATH`, because `dsh plugin` forwards to pnpm:
 
@@ -31,7 +31,7 @@ dsh plugin --profile web add /path/to/modules/registry/plugin/dsh
 # (see cordis.patch.yml in this folder)
 ```
 
-Confirm the row is composed:
+`--dump-config` only checks composition; it does not import the plugin. A startup log line `agent-registry … failed to import` means the insert path is wrong. Confirm the row is composed:
 
 ```bash
 dsh --dump-config --profile tui | grep -A1 agent-registry
