@@ -9,7 +9,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AGENT_TOOLS_ROOT="$(cd "$ROOT/../.." && pwd)"
 HOOK="$ROOT/plugin/scripts/registry-hook"
 HOOK_LOG="$ROOT/plugin/scripts/hook-log"
-ENABLED_HARNESSES="$("$AGENT_TOOLS_ROOT/scripts/manifest" harnesses | tr '\n' ' ')"
+ENABLED_HARNESSES="$("$AGENT_TOOLS_ROOT/scripts/manifest" harnesses --tsv | cut -f1 | tr '\n' ' ')"
 chmod +x "$HOOK" "$HOOK_LOG"
 
 resolve_path() {
