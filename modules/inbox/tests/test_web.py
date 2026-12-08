@@ -416,6 +416,8 @@ def test_entry_dismiss_clears_unreachable_and_undelivered(conn, http):
     assert f'action="/e/{open_q["id"]}/dismiss?next={next_post["id"]}"' in page
     assert f'action="/e/{open_q["id"]}/answer' not in page  # unreachable: dismiss only, no answer form
     assert 'class="dismiss"' in page
+    # E presses the full-width Dismiss too. The session is gone, so it does not ask first.
+    assert '<button class="btn" type="submit" data-dismiss title="Dismiss (E)">Dismiss</button>' in page
     status, location, _ = _post(http, f"/e/{open_q['id']}/dismiss?next={next_post['id']}", "")
     assert status == 303 and location == f"/e/{next_post['id']}"
     assert store.get_entry(conn, open_q["id"])["state"] == "withdrawn"

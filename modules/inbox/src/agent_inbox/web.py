@@ -1277,7 +1277,7 @@ def _dismiss_form(entry_id: str, then: str) -> str:
     """Clear this entry from the queue: withdraw when open and unreachable, hide when undelivered."""
     return (
         f'<form class="dismiss" method="post" action="/e/{_esc(entry_id)}/dismiss{then}">'
-        '<button class="btn" type="submit">Dismiss</button></form>'
+        '<button class="btn" type="submit" data-dismiss title="Dismiss (E)">Dismiss</button></form>'
     )
 
 
