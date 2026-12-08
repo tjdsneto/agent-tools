@@ -7,6 +7,8 @@ Claude Code, Codex, Cursor, Antigravity, and DeepSeek Harness presence hooks, pl
 
 ## Layout
 
+Folder map with install targets: `plugin/README.md`.
+
 - The Python package is `src/agent_registry`. The launcher puts `src/` on `PYTHONPATH` and runs `python -m agent_registry.cli`. — `bin/agent-registry`
 - The marketplace name is `agent-registry` and its only plugin is `plugin/`. — `.claude-plugin/marketplace.json`
 
