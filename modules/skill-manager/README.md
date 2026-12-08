@@ -53,9 +53,11 @@ cd web && npm run dev
 Rotas: `/` Review · `/skills/:id` detalhe · `/harnesses` skills por harness ·
 `/learning` placeholder · `/evals` placeholder.
 
-A aba **Harnesses** lista os harnesses cobertos, mesmo se o diretório de skills
-ainda não existir. A contagem é de nomes de skills distintos naquele harness;
-expanda uma skill para ver as origens, caminhos e status daquela coleta.
+A tela **Harnesses** tem uma aba para cada harness coberto, mesmo se o
+diretório de skills ainda não existir. Cada aba conta nomes de skills distintos.
+O selo **Symlink** indica que as ocorrências são links simbólicos; **Inclui
+symlink** indica que só parte delas é. Expanda uma skill para ver o caminho,
+o status da coleta e, para links simbólicos, o destino resolvido.
 Essa aba não instala, habilita ou remove skills.
 
 ## Inventory refresh

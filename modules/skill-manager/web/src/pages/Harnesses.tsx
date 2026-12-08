@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { AppData, Skill } from '../types'
 
@@ -7,6 +7,7 @@ type Entry = { skill: Skill; copies: Skill['occurrences'] }
 export function Harnesses({ data }: { data: AppData }) {
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState('')
+  const tabsId = useId()
   const byHarness = useMemo(() => {
     const result = new Map<string, Entry[]>((data.supported_surfaces ?? []).map((name) => [name, []]))
     for (const { surface } of data.roots ?? []) result.set(surface, [])
@@ -32,6 +33,23 @@ export function Harnesses({ data }: { data: AppData }) {
   const names = [...byHarness.keys()].sort((a, b) => a.localeCompare(b))
   const requested = params.get('harness')
   const selected = requested && byHarness.has(requested) ? requested : names[0] ?? ''
+  const selectedIndex = names.indexOf(selected)
+  const tabId = (index: number) => `${tabsId}-tab-${index}`
+  const panelId = `${tabsId}-panel`
+  const selectHarness = (name: string) => setParams({ harness: name })
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next: number
+    switch (event.key) {
+      case 'ArrowLeft': next = (index + names.length - 1) % names.length; break
+      case 'ArrowRight': next = (index + 1) % names.length; break
+      case 'Home': next = 0; break
+      case 'End': next = names.length - 1; break
+      default: return
+    }
+    event.preventDefault()
+    event.currentTarget.ownerDocument.getElementById(tabId(next))?.focus()
+    if (next !== index) selectHarness(names[next])
+  }
   const roots = data.roots?.filter(({ surface }) => surface === selected)
   const entries = byHarness.get(selected) ?? []
   const query = search.trim().toLocaleLowerCase()
@@ -51,56 +69,76 @@ export function Harnesses({ data }: { data: AppData }) {
         <p>Nenhum harness detectado neste inventário.</p>
       ) : (
         <>
-          <div className="scope-selects">
-            <label className="field">
-              Harness
-              <select value={selected} onChange={(e) => setParams({ harness: e.target.value })}>
-                {names.map((name) => (
-                  <option key={name} value={name}>{name} · {byHarness.get(name)?.length}</option>
-                ))}
-              </select>
-            </label>
+          <div className="harness-tabs" role="tablist" aria-label="Harnesses">
+            {names.map((name, index) => (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                id={tabId(index)}
+                aria-controls={panelId}
+                aria-selected={name === selected}
+                tabIndex={name === selected ? 0 : -1}
+                className={name === selected ? 'active' : undefined}
+                onClick={() => selectHarness(name)}
+                onKeyDown={(event) => onTabKeyDown(event, index)}
+              >
+                {name}<span className="tab-count">{' '}{byHarness.get(name)?.length}</span>
+              </button>
+            ))}
+          </div>
+          <div id={panelId} role="tabpanel" aria-labelledby={tabId(selectedIndex)}>
             <label className="field">
               Buscar neste harness
               <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nome, origem ou caminho" />
             </label>
+            {roots && roots.length > 0 && (
+              <details key={selected}>
+                <summary>Diretórios coletados ({roots.length})</summary>
+                <ul>
+                  {roots.map(({ origin, path }) => (
+                    <li className="path-line" key={JSON.stringify([origin, path])}>{path}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <p className="muted" aria-live="polite">{visible.length} de {entries.length} skills · {selected}</p>
+            {visible.length === 0 && (
+              <p>{entries.length
+                ? 'Nenhuma skill corresponde à busca.'
+                : roots?.length === 0
+                  ? 'Nenhum diretório de skills detectado neste harness.'
+                  : 'Nenhuma skill detectada neste harness.'}</p>
+            )}
+            <ul className="simple-children">
+              {visible.map(({ skill, copies }) => (
+                <li key={skill.id} className="simple-child">
+                  <div className="simple-child-main">
+                    <div>
+                      <Link className="skill-name" to={`/skills/${encodeURIComponent(skill.id)}`}>{skill.name}</Link>
+                      {copies.some(({ is_symlink }) => is_symlink) && (
+                        <> <span className="badge">
+                          {copies.every(({ is_symlink }) => is_symlink) ? 'Symlink' : 'Inclui symlink'}
+                        </span></>
+                      )}
+                    </div>
+                    <details key={selected}>
+                      <summary>{copies.length === 1 ? copies[0].origin : `${copies.length} origens neste harness`}</summary>
+                      {copies.map((copy) => (
+                        <div className="origin-block" key={JSON.stringify([copy.origin, copy.path])}>
+                          <span>{copy.origin} · {copy.status}{copy.is_symlink && ' · Symlink'}</span>
+                          <div className="path-line">{copy.path}</div>
+                          {copy.is_symlink && copy.canonical !== copy.path && (
+                            <div className="path-line">Destino: {copy.canonical}</div>
+                          )}
+                        </div>
+                      ))}
+                    </details>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
-          {roots && roots.length > 0 && (
-            <details>
-              <summary>Diretórios coletados ({roots.length})</summary>
-              <ul>
-                {roots.map(({ origin, path }) => (
-                  <li className="path-line" key={JSON.stringify([origin, path])}>{path}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-          <p className="muted" aria-live="polite">{visible.length} de {entries.length} skills · {selected}</p>
-          {visible.length === 0 && (
-            <p>{entries.length
-              ? 'Nenhuma skill corresponde à busca.'
-              : roots?.length === 0
-                ? 'Nenhum diretório de skills detectado neste harness.'
-                : 'Nenhuma skill detectada neste harness.'}</p>
-          )}
-          <ul className="simple-children">
-            {visible.map(({ skill, copies }) => (
-              <li key={skill.id} className="simple-child">
-                <div className="simple-child-main">
-                  <Link className="skill-name" to={`/skills/${encodeURIComponent(skill.id)}`}>{skill.name}</Link>
-                  <details key={selected}>
-                    <summary>{copies.length === 1 ? copies[0].origin : `${copies.length} origens neste harness`}</summary>
-                    {copies.map((copy) => (
-                      <div className="origin-block" key={JSON.stringify([copy.origin, copy.path])}>
-                        <span>{copy.origin} · {copy.status}</span>
-                        <div className="path-line">{copy.path}</div>
-                      </div>
-                    ))}
-                  </details>
-                </div>
-              </li>
-            ))}
-          </ul>
         </>
       )}
     </main>

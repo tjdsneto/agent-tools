@@ -126,7 +126,8 @@ def walk_skills(roots: list) -> tuple[list[dict], list[dict]]:
                     dirs[:] = []
                     continue
                 visited.add(identity)
-                if len(p.relative_to(base).parts) > 12:
+                depth = len(p.relative_to(base).parts)
+                if depth > 12:
                     dirs[:] = []
                     continue
                 dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
@@ -174,7 +175,7 @@ def walk_skills(roots: list) -> tuple[list[dict], list[dict]]:
                         "disable_model_invocation": model_disabled,
                         "invocation_means": means,
                         "adapted_fork": adapted,
-                        "is_symlink": f.is_symlink() or p.is_symlink(),
+                        "is_symlink": any(path.is_symlink() for path in (f, p, *p.parents[:depth])),
                     }
                 )
             except Exception as e:  # noqa: BLE001
