@@ -103,7 +103,7 @@ Accessibility, then re-run `mac-approve`. Subsequent runs don't re-prompt.
 
 ## Log the problems you hit
 
-When a step with this skill fails, or works only after a workaround, append an entry to `~/projects/agent-tools/skills/chrome-as-me/problems.md` (beside this file; create it if missing). Do not edit this SKILL.md to record it. Tiago reviews the log later and decides which problems the skill should solve.
+When a step with this skill fails, or works only after a workaround, append an entry to `~/projects/agent-tools/skills/chrome-as-me/problems.md` (create it if missing; use this exact path, not a folder next to a linked copy of this file). Do not edit this SKILL.md to record it. Tiago reviews the log later and decides which problems the skill should solve.
 
 ```markdown
 ## YYYY-MM-DD — <the problem, in one line>
