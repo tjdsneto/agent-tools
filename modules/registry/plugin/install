@@ -275,6 +275,10 @@ else
   echo "antigravity not enabled in manifest.toml; skipping its registry plugin"
 fi
 
-echo "agent-registry plugin installed from $ROOT"
-echo "antigravity plugin: agent-registry → $HOME/.gemini/config/plugins/agent-registry (host agy)"
-echo "dsh Cordis: $HOME/.dsh/profiles/{desktop,tui,web,headless}/cordis.patch.yml → $ROOT/plugin/dsh"
+echo "agent-registry plugin applied from $ROOT for: $ENABLED_HARNESSES"
+if [[ " $ENABLED_HARNESSES " == *" agy "* ]]; then
+  echo "antigravity plugin: agent-registry → $HOME/.gemini/config/plugins/agent-registry (host agy)"
+fi
+if [[ " $ENABLED_HARNESSES " == *" dsh "* ]]; then
+  echo "dsh Cordis: $HOME/.dsh/profiles/{desktop,tui,web,headless}/cordis.patch.yml → $ROOT/plugin/dsh"
+fi
