@@ -80,7 +80,7 @@ def gemini_windows(data):
 NO_GEMINI_CREDITS = 'no credits info found'
 
 
-def gemini_credits(data, directory=None):
+def gemini_credits(data, directory=None, account=''):
     """`agy -p /credits --output-format json`: Google One AI credits, overflow past the weekly quota.
 
     None when the account has no credits (agy says so as an error). The balance is a whole
@@ -103,7 +103,8 @@ def gemini_credits(data, directory=None):
         raise ValueError('missing balance')
     directory = Path(directory) if directory is not None else budget_cache_dir()
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path = directory / 'gemini-credit-high.json'
+    suffix = f'-{account}' if account else ''
+    path = directory / f'gemini-credit-high{suffix}.json'
     high = total
     try:
         high = max(total, int(json.loads(path.read_text())['high']))
@@ -332,26 +333,83 @@ def agy_bin():
             or str(Path.home() / '.local' / 'bin' / 'agy'))
 
 
-def agy_json(*args, check=True):
-    result = subprocess.run([agy_bin(), *args], capture_output=True, text=True,
-                            check=check, stdin=subprocess.DEVNULL)
+def gemini_accounts(path=None):
+    """Gemini (Antigravity) accounts as (name, command) pairs.
+
+    agy reads one Google login, so a second account runs through its own wrapper
+    (e.g. `am-agy`). ~/.config/agent-tools/gemini-accounts (or GEMINI_ACCOUNTS_FILE)
+    lists one `name command` per line; # starts a comment. Missing or empty: plain agy,
+    unnamed.
+    """
+    file_path = Path(path) if path is not None else Path(
+        os.environ.get('GEMINI_ACCOUNTS_FILE',
+                       str(Path.home() / '.config' / 'agent-tools' / 'gemini-accounts')))
+    accounts = []
     try:
-        return json.loads(result.stdout)
+        lines = file_path.read_text(encoding='utf-8').splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        line = line.split('#', 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) != 2 or not re.fullmatch(r'[A-Za-z0-9_-]+', parts[0]):
+            continue
+        accounts.append((parts[0], parts[1]))
+    return accounts or [('', 'agy')]
+
+
+def account_bin(command):
+    if command == 'agy':
+        return agy_bin()
+    return shutil.which(command) or command
+
+
+def agy_json(command, *args):
+    result = subprocess.run([account_bin(command), *args], capture_output=True, text=True,
+                            stdin=subprocess.DEVNULL, timeout=12)
+    if 'sign in' in (result.stdout + result.stderr).lower() and '{' not in result.stdout:
+        raise SignedOut()
+    try:
+        return result.returncode, json.loads(result.stdout)
     except ValueError:
         # A notice line (update banner) may precede the JSON line.
-        return json.loads([row for row in result.stdout.splitlines() if row.strip()][-1])
+        return result.returncode, json.loads(
+            [row for row in result.stdout.splitlines() if row.strip()][-1])
 
 
-def read_gemini():
-    out = gemini_windows(agy_json('usage', '--json'))
+class SignedOut(Exception):
+    pass
+
+
+def read_gemini_account(name, command):
+    out = {'name': name}
+    try:
+        code, data = agy_json(command, 'usage', '--json')
+        if code:
+            raise ValueError('usage failed')
+        out.update(gemini_windows(data))
+    except SignedOut:
+        return {**out, 'error': 'signed out'}
+    except Exception:
+        return {**out, **UNREAD}
     try:
         # /credits exits non-zero for "no credits"; the JSON still says why.
-        out['credits'] = gemini_credits(agy_json('-p', '/credits', '--output-format', 'json',
-                                                 check=False))
+        out['credits'] = gemini_credits(
+            agy_json(command, '-p', '/credits', '--output-format', 'json')[1], account=name)
     except Exception:
         # Credits are overflow: an unread balance must not hide the weekly quota.
         out['credits'] = UNREAD.copy()
     return out
+
+
+def read_gemini():
+    """Every account in gemini-accounts, each read on its own; one failing keeps the rest."""
+    accounts = gemini_accounts()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(accounts)) as pool:
+        rows = list(pool.map(lambda pair: read_gemini_account(*pair), accounts))
+    return {'accounts': rows}
 
 
 def bounded_read(engine, timeout=TIMEOUT):

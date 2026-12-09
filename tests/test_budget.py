@@ -74,7 +74,9 @@ for line in sys.stdin:
                        '[ -n "$GEMINI_FAIL" ] && { echo "private body" >&2; exit 1; }\n'
                        'cat "${GEMINI_FIXTURE:-$BUDGET_FIXTURES/gemini.json}"\n')
         agy.chmod(0o755)
-        self.env.update(AGY_BIN=str(agy), GEMINI_CALLS=str(self.path / 'gemini-calls'))
+        self.env.update(AGY_BIN=str(agy), GEMINI_CALLS=str(self.path / 'gemini-calls'),
+                        # Skip ~/.config/agent-tools/gemini-accounts: one unnamed agy account.
+                        GEMINI_ACCOUNTS_FILE=str(self.path / 'no-gemini-accounts'))
         # Prefer the fixture key path over any real shell DEEPSEEK_API_KEY.
         self.env.pop('DEEPSEEK_API_KEY', None)
 
@@ -274,9 +276,9 @@ for line in sys.stdin:
             'available': True, 'currency': 'USD', 'total': 9.78,
             'granted': 0.0, 'topped_up': 9.78, 'used_pct': 2.2, 'high': 10.0,
             'budget': 10.0})
-        self.assertEqual(value['gemini'], {'buckets': [{
+        self.assertEqual(value['gemini'], {'accounts': [{'name': '', 'buckets': [{
             'group': 'Gemini Models', 'window': 'weekly', 'used_pct': 5.7, 'reset': 1797340337}],
-            'credits': None})
+            'credits': None}]})
         self.assertEqual((self.path / 'gemini-calls').read_text().splitlines(),
                          ['usage --json', '-p /credits --output-format json'])
         self.assertEqual(self.count.read_text().splitlines(), ['read'])
@@ -300,18 +302,34 @@ for line in sys.stdin:
                 self.env[flag] = '1'
                 value = self.usage()
                 del self.env[flag]
+                if engine == 'gemini':
+                    # Accounts fail one by one; the engine itself still answers.
+                    self.assertEqual(value[engine], {'accounts': [{'name': '', 'error': error}]})
+                    continue
                 self.assertEqual(value[engine], {'error': error})
                 for other in set(value) - {engine}:
                     self.assertNotIn('error', value[other])
 
     def test_gemini_credits_are_overflow(self):
         self.env['GEMINI_CREDITS_FIXTURE'] = str(ROOT / 'tests/fixtures/budget/gemini-credits.json')
-        self.assertEqual(self.usage()['gemini']['credits'], {'total': 1250, 'high': 1250})
+        self.assertEqual(self.usage()['gemini']['accounts'][0]['credits'], {'total': 1250, 'high': 1250})
         # An unread balance keeps the weekly quota.
         self.env['GEMINI_CREDITS_FAIL'] = '1'
-        value = self.usage()['gemini']
+        value = self.usage()['gemini']['accounts'][0]
         self.assertEqual(value['credits'], {'error': 'unread'})
         self.assertEqual(value['buckets'][0]['used_pct'], 5.7)
+
+    def test_gemini_accounts_read_one_by_one(self):
+        signed_out = self.path / 'am-agy'
+        signed_out.write_text('#!/bin/bash\necho "Error: Please sign in to view account usage."\nexit 1\n')
+        signed_out.chmod(0o755)
+        accounts = self.path / 'gemini-accounts'
+        accounts.write_text(f'# comment\npersonal agy\nwork {signed_out}\nbad name here\n')
+        self.env['GEMINI_ACCOUNTS_FILE'] = str(accounts)
+        rows = self.usage()['gemini']['accounts']
+        self.assertEqual([row['name'] for row in rows], ['personal', 'work'])
+        self.assertEqual(rows[0]['buckets'][0]['used_pct'], 5.7)
+        self.assertEqual(rows[1], {'name': 'work', 'error': 'signed out'})
 
     def usage_module(self):
         spec = importlib.util.spec_from_file_location('budget_usage', ROOT / 'modules/waker/budget-usage.py')
@@ -354,6 +372,7 @@ for line in sys.stdin:
             module.gemini_windows(gemini)
         none = json.loads((ROOT / 'tests/fixtures/budget/gemini-no-credits.json').read_text())
         self.assertIsNone(module.gemini_credits(none, directory=self.path / 'gc'))
+        self.assertEqual(module.gemini_accounts(self.path / 'missing'), [('', 'agy')])
         with self.assertRaises(ValueError):
             module.gemini_credits({**none, 'error': 'signed out'}, directory=self.path / 'gc')
         with self.assertRaises(ValueError):

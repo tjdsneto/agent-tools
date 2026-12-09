@@ -96,12 +96,15 @@ limit per reader. It prints one JSON object keyed by `claude`, `cursor`,
 Codex uses the app-server account API without a generation. Claude uses the
 existing `/usage` reader. DeepSeek reads prepaid credit from
 `GET /user/balance` (same 1Password item as `claude-deepseek`, or
-`DEEPSEEK_API_KEY`). Gemini runs Antigravity's `agy usage --json` (its own
-login; `AGY_BIN` overrides the binary) and lists each quota bucket with its
-group, window, `used_pct`, and reset epoch. It also runs `agy -p /credits`
-for Google One AI credits, the overflow agy spends after the weekly quota:
+`DEEPSEEK_API_KEY`). Gemini reads each Antigravity account in
+`~/.config/agent-tools/gemini-accounts` (`name command` per line, e.g.
+`personal agy` and `work am-agy`; missing file: plain agy, unnamed) into
+`gemini.accounts`. Per account, `agy usage --json` gives each quota bucket
+with its group, window, `used_pct`, and reset epoch, and `agy -p /credits`
+gives Google One AI credits, the overflow agy spends after the weekly quota:
 `credits` is `null` when the account has none, else `total` and a remembered
-`high`. Neither agy call starts a turn or fires agy's Stop hook. `snapshot` remains Claude-only and keeps its key=value
+`high`. A failed account has only `name` and `error` (`signed out` or
+`unread`). Neither agy call starts a turn or fires agy's Stop hook. `snapshot` remains Claude-only and keeps its key=value
 output.
 
 ### Model budget availability
