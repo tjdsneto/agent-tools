@@ -98,7 +98,10 @@ existing `/usage` reader. DeepSeek reads prepaid credit from
 `GET /user/balance` (same 1Password item as `claude-deepseek`, or
 `DEEPSEEK_API_KEY`). Gemini runs Antigravity's `agy usage --json` (its own
 login; `AGY_BIN` overrides the binary) and lists each quota bucket with its
-group, window, `used_pct`, and reset epoch. `snapshot` remains Claude-only and keeps its key=value
+group, window, `used_pct`, and reset epoch. It also runs `agy -p /credits`
+for Google One AI credits, the overflow agy spends after the weekly quota:
+`credits` is `null` when the account has none, else `total` and a remembered
+`high`. Neither agy call starts a turn or fires agy's Stop hook. `snapshot` remains Claude-only and keeps its key=value
 output.
 
 ### Model budget availability

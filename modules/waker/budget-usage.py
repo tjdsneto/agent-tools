@@ -77,6 +77,42 @@ def gemini_windows(data):
     return {'buckets': buckets}
 
 
+NO_GEMINI_CREDITS = 'no credits info found'
+
+
+def gemini_credits(data, directory=None):
+    """`agy -p /credits --output-format json`: Google One AI credits, overflow past the weekly quota.
+
+    None when the account has no credits (agy says so as an error). The balance is a whole
+    number; the API gives no original grant, so "full" is a remembered high-water mark.
+    The success shape is unverified (this account has none): read the tab-separated record
+    agy prints for print-mode slash commands, taking the last whole number on a credits line.
+    """
+    if data.get('status') != 'SUCCESS':
+        if NO_GEMINI_CREDITS in str(data.get('error', '')):
+            return None
+        raise ValueError('credits failed')
+    total = None
+    for line in str(data.get('response', '')).splitlines():
+        if 'credit' not in line.lower():
+            continue
+        numbers = re.findall(r'(?<![\d.])\d[\d,]*(?![\d.%])', line)
+        if numbers:
+            total = int(numbers[-1].replace(',', ''))
+    if total is None:
+        raise ValueError('missing balance')
+    directory = Path(directory) if directory is not None else budget_cache_dir()
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = directory / 'gemini-credit-high.json'
+    high = total
+    try:
+        high = max(total, int(json.loads(path.read_text())['high']))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    path.write_text(json.dumps({'high': high}))
+    return {'total': total, 'high': high}
+
+
 def budget_cache_dir():
     return Path(os.environ.get('BUDGET_CACHE_DIR',
                                str(Path.home() / '.cache' / 'agent-tools' / 'budget')))
@@ -296,15 +332,26 @@ def agy_bin():
             or str(Path.home() / '.local' / 'bin' / 'agy'))
 
 
-def read_gemini():
-    result = subprocess.run([agy_bin(), 'usage', '--json'], capture_output=True, text=True,
-                            check=True, stdin=subprocess.DEVNULL)
+def agy_json(*args, check=True):
+    result = subprocess.run([agy_bin(), *args], capture_output=True, text=True,
+                            check=check, stdin=subprocess.DEVNULL)
     try:
-        data = json.loads(result.stdout)
+        return json.loads(result.stdout)
     except ValueError:
         # A notice line (update banner) may precede the JSON line.
-        data = json.loads([row for row in result.stdout.splitlines() if row.strip()][-1])
-    return gemini_windows(data)
+        return json.loads([row for row in result.stdout.splitlines() if row.strip()][-1])
+
+
+def read_gemini():
+    out = gemini_windows(agy_json('usage', '--json'))
+    try:
+        # /credits exits non-zero for "no credits"; the JSON still says why.
+        out['credits'] = gemini_credits(agy_json('-p', '/credits', '--output-format', 'json',
+                                                 check=False))
+    except Exception:
+        # Credits are overflow: an unread balance must not hide the weekly quota.
+        out['credits'] = UNREAD.copy()
+    return out
 
 
 def bounded_read(engine, timeout=TIMEOUT):

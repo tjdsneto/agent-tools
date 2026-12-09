@@ -66,7 +66,11 @@ for line in sys.stdin:
                         CURSOR_CALLS=str(self.path / 'cursor-calls'),
                         DEEPSEEK_CALLS=str(self.path / 'deepseek-calls'))
         agy = self.path / 'agy'
-        agy.write_text('#!/bin/bash\n[ "$*" = "usage --json" ] || exit 9\necho read > "$GEMINI_CALLS"\n'
+        agy.write_text('#!/bin/bash\necho "$*" >> "$GEMINI_CALLS"\n'
+                       'if [ "$*" = "-p /credits --output-format json" ]; then\n'
+                       '  [ -n "$GEMINI_CREDITS_FAIL" ] && { echo "private body"; exit 1; }\n'
+                       '  cat "${GEMINI_CREDITS_FIXTURE:-$BUDGET_FIXTURES/gemini-no-credits.json}"; exit 1\nfi\n'
+                       '[ "$*" = "usage --json" ] || exit 9\n'
                        '[ -n "$GEMINI_FAIL" ] && { echo "private body" >&2; exit 1; }\n'
                        'cat "${GEMINI_FIXTURE:-$BUDGET_FIXTURES/gemini.json}"\n')
         agy.chmod(0o755)
@@ -271,8 +275,10 @@ for line in sys.stdin:
             'granted': 0.0, 'topped_up': 9.78, 'used_pct': 2.2, 'high': 10.0,
             'budget': 10.0})
         self.assertEqual(value['gemini'], {'buckets': [{
-            'group': 'Gemini Models', 'window': 'weekly', 'used_pct': 5.7, 'reset': 1797340337}]})
-        self.assertEqual((self.path / 'gemini-calls').read_text().strip(), 'read')
+            'group': 'Gemini Models', 'window': 'weekly', 'used_pct': 5.7, 'reset': 1797340337}],
+            'credits': None})
+        self.assertEqual((self.path / 'gemini-calls').read_text().splitlines(),
+                         ['usage --json', '-p /credits --output-format json'])
         self.assertEqual(self.count.read_text().splitlines(), ['read'])
         self.assertEqual((self.path / 'codex-calls').read_text().splitlines(),
                          ['initialize', 'initialized', 'account/rateLimits/read'])
@@ -297,6 +303,15 @@ for line in sys.stdin:
                 self.assertEqual(value[engine], {'error': error})
                 for other in set(value) - {engine}:
                     self.assertNotIn('error', value[other])
+
+    def test_gemini_credits_are_overflow(self):
+        self.env['GEMINI_CREDITS_FIXTURE'] = str(ROOT / 'tests/fixtures/budget/gemini-credits.json')
+        self.assertEqual(self.usage()['gemini']['credits'], {'total': 1250, 'high': 1250})
+        # An unread balance keeps the weekly quota.
+        self.env['GEMINI_CREDITS_FAIL'] = '1'
+        value = self.usage()['gemini']
+        self.assertEqual(value['credits'], {'error': 'unread'})
+        self.assertEqual(value['buckets'][0]['used_pct'], 5.7)
 
     def usage_module(self):
         spec = importlib.util.spec_from_file_location('budget_usage', ROOT / 'modules/waker/budget-usage.py')
@@ -337,6 +352,19 @@ for line in sys.stdin:
         gemini['command']['data']['groups'] = []
         with self.assertRaises(ValueError):
             module.gemini_windows(gemini)
+        none = json.loads((ROOT / 'tests/fixtures/budget/gemini-no-credits.json').read_text())
+        self.assertIsNone(module.gemini_credits(none, directory=self.path / 'gc'))
+        with self.assertRaises(ValueError):
+            module.gemini_credits({**none, 'error': 'signed out'}, directory=self.path / 'gc')
+        with self.assertRaises(ValueError):
+            module.gemini_credits({'status': 'SUCCESS', 'response': 'Weekly\t94%\n'},
+                                  directory=self.path / 'gc')
+        first = module.gemini_credits({'status': 'SUCCESS', 'response': 'AI Credits: 800\n'},
+                                      directory=self.path / 'gc')
+        self.assertEqual(first, {'total': 800, 'high': 800})
+        later = module.gemini_credits({'status': 'SUCCESS', 'response': 'AI Credits: 200\n'},
+                                      directory=self.path / 'gc')
+        self.assertEqual(later, {'total': 200, 'high': 800})
         deepseek = json.loads((ROOT / 'tests/fixtures/budget/deepseek.json').read_text())
         self.assertEqual(module.deepseek_balance(deepseek)['currency'], 'USD')
         with self.assertRaises(ValueError):

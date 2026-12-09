@@ -7,4 +7,7 @@ Cycle timestamps and Codex numbers are synthetic. DeepSeek follows
 https://api-docs.deepseek.com/api/get-user-balance (prepaid credit, not rate
 windows). No credential is included. The Gemini
 fixture is the shape of Antigravity's `agy usage --json` (redacted
-descriptions); no credential is involved, because agy reads its own login.
+descriptions); no credential is involved, because agy reads its own login. `gemini-no-credits.json` is the
+live `agy -p /credits --output-format json` reply for an account without AI
+credits. `gemini-credits.json` is synthetic: no account here has credits, so
+it follows agy's documented tab-separated record for print-mode slash commands.
