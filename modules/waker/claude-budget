@@ -10,8 +10,10 @@
 #                                     Claude: session window for every model, plus the weekly window for
 #                                     its family (Fable). Codex: 5-hour and weekly windows. Cursor: billing
 #                                     cycle (auto_pct for `auto`, api_pct otherwise; a spent plan or limit
-#                                     message blocks all). DeepSeek: prepaid balance. Claude usage is cached
-#                                     for 60s; BUDGET_CACHE_DIR overrides its directory.
+#                                     message blocks all). DeepSeek: prepaid balance. Antigravity
+#                                     (agy/antigravity): 5-hour and weekly buckets for the model's
+#                                     group on the plain agy account. Claude usage is cached for 60s;
+#                                     BUDGET_CACHE_DIR overrides its directory.
 #   claude-budget check               print current session usage %, or empty if unknown
 #   claude-budget reset-at            print "<epoch> <human>" of the window reset, or empty
 #   claude-budget wait [--pct N]      BLOCK (sleep — token-free) until usage < N% (default 88), sleeping
@@ -94,7 +96,7 @@ else:
   print("unknown")'
       exit 0
     fi
-    if [ "$engine" = codex ] || [ "$engine" = cursor ]; then
+    if [ "$engine" = codex ] || [ "$engine" = cursor ] || [ "$engine" = agy ] || [ "$engine" = antigravity ]; then
       exec python3 "$(dirname "$SELF")/budget-available.py" "$engine" "$model"
     fi
     [ "$engine" = claude ] || { echo unknown; exit 0; }

@@ -1,5 +1,6 @@
 """Offline CLI contract tests; the usage reader is a counting executable stub."""
 import concurrent.futures
+from datetime import datetime
 import json
 import importlib.util
 import os
@@ -37,6 +38,7 @@ class BudgetTests(unittest.TestCase):
         self.env['BUDGET_FIXTURES'] = str(ROOT / 'tests/fixtures/budget')
         codex = self.path / 'codex'
         codex.write_text("""#!/usr/bin/env python3
+from datetime import datetime
 import json, os, pathlib, sys, time
 assert sys.argv[1:] == ['app-server', '--listen', 'stdio://']
 pathlib.Path(os.environ['CODEX_PID']).write_text(str(os.getpid()))
@@ -112,6 +114,26 @@ for line in sys.stdin:
         value['displayMessage'] = message
         self.env['CURSOR_FIXTURE'] = self.snapshot('cursor.json', value)
 
+    def gemini(self, *, gemini_weekly=0.0, gemini_5h=0.0, claude_weekly=0.0, claude_5h=0.0,
+               gemini_weekly_reset='2026-12-16T13:17:18Z', gemini_5h_reset='2026-12-09T18:17:18Z',
+               claude_weekly_reset='', claude_5h_reset=''):
+        value = json.loads((ROOT / 'tests/fixtures/budget/gemini-pro.json').read_text())
+        groups = {g['name']: g['buckets'] for g in value['command']['data']['groups']}
+        updates = {
+            ('Gemini Models', 'weekly'): (gemini_weekly, gemini_weekly_reset),
+            ('Gemini Models', '5h'): (gemini_5h, gemini_5h_reset),
+            ('Claude and GPT models', 'weekly'): (claude_weekly, claude_weekly_reset),
+            ('Claude and GPT models', '5h'): (claude_5h, claude_5h_reset),
+        }
+        for group_name, buckets in groups.items():
+            for bucket in buckets:
+                used_pct, reset_time = updates[(group_name, bucket['window'])]
+                bucket['remaining_fraction'] = round(1.0 - used_pct / 100.0, 4)
+                bucket['reset_time'] = reset_time
+        self.env['GEMINI_FIXTURE'] = self.snapshot('gemini-pro-case.json', value)
+        return {k: (int(datetime.fromisoformat(r.replace('Z', '+00:00')).timestamp()) if r else None)
+                for k, (_, r) in updates.items()}
+
     def test_matching_family_and_versioned_model(self):
         self.assertEqual(self.available(), 'available')
         self.assertEqual(self.available('claude-fable-4-5'), 'available')
@@ -173,6 +195,89 @@ for line in sys.stdin:
     def test_unsupported_engine_is_unknown(self):
         self.assertEqual(self.answer('gemini-3', 'gemini'), ['unknown'])
         self.assertFalse(self.count.exists())
+
+    def test_agy_reads_gemini_and_claude_gpt_groups(self):
+        # Single-group fixture (weekly only, 5.7% used) reads available for Gemini models.
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'agy'), ['available'])
+        self.assertEqual(self.cli('available', '--engine', 'agy').stdout.strip().splitlines(), ['available'])
+        self.assertFalse(self.count.exists())
+        # Single-group fixture lacks Claude and GPT models → unknown for Claude/GPT models.
+        self.assertEqual(self.answer('claude-opus-5-5-high', 'agy'), ['unknown'])
+
+        # Pro fixture: Gemini Models and Claude and GPT models are gated independently.
+        resets = self.gemini(gemini_weekly=87.9, gemini_5h=87.9, claude_weekly=0.0, claude_5h=0.0)
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'agy'), ['available'])
+        self.assertEqual(self.answer('claude-opus-5-5-high', 'agy'), ['available'])
+        self.assertEqual(self.answer('gpt-5', 'agy'), ['available'])
+
+        # Spent 5h Gemini bucket → unavailable + 5h reset; Claude/GPT stays available.
+        resets = self.gemini(gemini_weekly=10.0, gemini_5h=88.0)
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'agy'),
+                         ['unavailable', f"reset={resets[('Gemini Models', '5h')]}"])
+        self.assertEqual(self.answer('claude-opus-5-5-high', 'agy'), ['available'])
+
+        # Spent weekly Gemini bucket → unavailable + weekly reset.
+        resets = self.gemini(gemini_weekly=95.0, gemini_5h=10.0)
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'agy'),
+                         ['unavailable', f"reset={resets[('Gemini Models', 'weekly')]}"])
+
+        # Both spent → later reset.
+        resets = self.gemini(gemini_weekly=95.0, gemini_5h=90.0)
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'agy'),
+                         ['unavailable', f"reset={resets[('Gemini Models', 'weekly')]}"])
+
+        # Spent Claude/GPT bucket → unavailable for Claude & GPT, while Gemini stays available.
+        resets = self.gemini(gemini_weekly=5.0, gemini_5h=5.0, claude_5h=88.0,
+                             claude_5h_reset='2026-12-09T19:00:00Z')
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'agy'), ['available'])
+        self.assertEqual(self.answer('claude-opus-5-5-high', 'agy'),
+                         ['unavailable', f"reset={resets[('Claude and GPT models', '5h')]}"])
+        self.assertEqual(self.answer('gpt-4o', 'agy'),
+                         ['unavailable', f"reset={resets[('Claude and GPT models', '5h')]}"])
+        # Unrecognized model → unknown.
+        self.assertEqual(self.answer('llama-3', 'agy'), ['unknown'])
+
+    def test_antigravity_alias_matches_agy(self):
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'antigravity'),
+                         self.answer('gemini-4-hydrogen-high', 'agy'))
+        resets = self.gemini(gemini_weekly=92.0, gemini_5h=10.0)
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'antigravity'),
+                         ['unavailable', f"reset={resets[('Gemini Models', 'weekly')]}"])
+        self.assertEqual(self.answer('claude-opus-5-5-high', 'antigravity'), ['available'])
+
+    def test_agy_accounts_and_unreadable_snapshot_handling(self):
+        self.env['GEMINI_FAIL'] = '1'
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'agy'), ['unknown'])
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'antigravity'), ['unknown'])
+        del self.env['GEMINI_FAIL']
+
+        # Plain `agy` account is selected even when listed second, ignoring signed-out AM account.
+        am_signed_out = self.path / 'am-agy'
+        am_signed_out.write_text('#!/bin/bash\necho "Error: Please sign in to view account usage."\nexit 1\n')
+        am_signed_out.chmod(0o755)
+        accounts = self.path / 'gemini-accounts'
+        accounts.write_text(f'AM {am_signed_out}\npersonal agy\n')
+        self.env['GEMINI_ACCOUNTS_FILE'] = str(accounts)
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'agy'), ['available'])
+
+        # Missing `agy` account in gemini-accounts → unknown (never borrows another account).
+        am_ok = self.path / 'am-agy-ok'
+        am_ok.write_text(Path(self.env['AGY_BIN']).read_text())
+        am_ok.chmod(0o755)
+        accounts.write_text(f'AM {am_ok}\n')
+        self.assertEqual(self.answer('gemini-4-hydrogen-high', 'agy'), ['unknown'])
+
+        # Direct agy_answer edge cases: missing account row, missing percent, invalid snapshot.
+        spec = importlib.util.spec_from_file_location('budget_available', ROOT / 'modules/waker/budget-available.py')
+        available_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(available_mod)
+        self.assertEqual(available_mod.answer('agy', 'gemini-4-hydrogen-high', {'accounts': []}), ('unknown', None))
+        self.assertEqual(available_mod.answer('agy', 'gemini-4-hydrogen-high', {
+            'accounts': [{'name': 'AM', 'buckets': [{'group': 'Gemini Models', 'window': 'weekly', 'used_pct': 0.0}]}]
+        }, account='personal'), ('unknown', None))
+        self.assertEqual(available_mod.answer('agy', 'gemini-4-hydrogen-high', {
+            'accounts': [{'name': '', 'buckets': [{'group': 'Gemini Models', 'window': 'weekly', 'used_pct': None}]}]
+        }), ('unknown', None))
 
     def test_deepseek_available_from_balance(self):
         self.assertEqual(self.available('deepseek-flash', 'deepseek'), 'available')
