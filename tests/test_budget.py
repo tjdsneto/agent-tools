@@ -370,6 +370,19 @@ for line in sys.stdin:
         gemini['command']['data']['groups'] = []
         with self.assertRaises(ValueError):
             module.gemini_windows(gemini)
+        pro = json.loads((ROOT / 'tests/fixtures/budget/gemini-pro.json').read_text())
+        rows = module.gemini_windows(pro)['buckets']
+        self.assertEqual([(b['group'], b['window']) for b in rows], [
+            ('Gemini Models', 'weekly'), ('Gemini Models', '5h'),
+            ('Claude and GPT models', 'weekly'), ('Claude and GPT models', '5h')])
+        # A bucket never used yet comes with an empty reset time.
+        self.assertIsInstance(rows[0]['reset'], int)
+        self.assertIsNone(rows[2]['reset'])
+        credits = json.loads((ROOT / 'tests/fixtures/budget/gemini-credits.json').read_text())
+        credits['command']['data']['remaining_credits'] = 0
+        credits['response'] = 'Remaining credits\t0\n'
+        self.assertEqual(module.gemini_credits(credits, directory=self.path / 'zero'),
+                         {'total': 0, 'high': 0})
         none = json.loads((ROOT / 'tests/fixtures/budget/gemini-no-credits.json').read_text())
         self.assertIsNone(module.gemini_credits(none, directory=self.path / 'gc'))
         self.assertEqual(module.gemini_accounts(self.path / 'missing'), [('', 'agy')])

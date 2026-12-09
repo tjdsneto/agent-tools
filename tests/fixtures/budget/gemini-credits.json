@@ -1,1 +1,1 @@
-{"conversation_id": "", "status": "SUCCESS", "response": "Remaining AI Credits\t1,250\n", "duration_seconds": 0, "num_turns": 0}
+{"conversation_id":"","status":"SUCCESS","response":"Remaining credits\t1250\nUpgrade\thttps://antigravity.google/g1-upgrade\n","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"command":{"name":"credits","data":{"remaining_credits":1250,"upgrade_uri":"https://antigravity.google/g1-upgrade"}}}

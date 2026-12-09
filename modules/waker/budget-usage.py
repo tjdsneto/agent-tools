@@ -65,12 +65,15 @@ def gemini_windows(data):
             if not isinstance(window, str):
                 raise ValueError('invalid window')
             remaining = number(bucket['remaining_fraction'])
-            reset = datetime.fromisoformat(bucket['reset_time'].replace('Z', '+00:00'))
+            # An untouched bucket has no reset time yet (agy sends ""): its window has not started.
+            reset = bucket.get('reset_time') or None
+            if reset is not None:
+                reset = int(datetime.fromisoformat(reset.replace('Z', '+00:00')).timestamp())
             buckets.append({
                 'group': name,
                 'window': window,
                 'used_pct': round(min(100.0, max(0.0, 100.0 * (1.0 - remaining))), 1),
-                'reset': int(reset.timestamp()),
+                'reset': reset,
             })
     if not buckets:
         raise ValueError('missing buckets')
@@ -85,15 +88,18 @@ def gemini_credits(data, directory=None, account=''):
 
     None when the account has no credits (agy says so as an error). The balance is a whole
     number; the API gives no original grant, so "full" is a remembered high-water mark.
-    The success shape is unverified (this account has none): read the tab-separated record
-    agy prints for print-mode slash commands, taking the last whole number on a credits line.
+    agy gives the balance as command.data.remaining_credits; the tab-separated text reply
+    (last whole number on a credits line) is the fallback when that field is missing.
     """
     if data.get('status') != 'SUCCESS':
         if NO_GEMINI_CREDITS in str(data.get('error', '')):
             return None
         raise ValueError('credits failed')
     total = None
-    for line in str(data.get('response', '')).splitlines():
+    field = ((data.get('command') or {}).get('data') or {}).get('remaining_credits')
+    if isinstance(field, int) and not isinstance(field, bool) and field >= 0:
+        total = field
+    for line in [] if total is not None else str(data.get('response', '')).splitlines():
         if 'credit' not in line.lower():
             continue
         numbers = re.findall(r'(?<![\d.])\d[\d,]*(?![\d.%])', line)

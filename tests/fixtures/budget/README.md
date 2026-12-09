@@ -9,5 +9,7 @@ windows). No credential is included. The Gemini
 fixture is the shape of Antigravity's `agy usage --json` (redacted
 descriptions); no credential is involved, because agy reads its own login. `gemini-no-credits.json` is the
 live `agy -p /credits --output-format json` reply for an account without AI
-credits. `gemini-credits.json` is synthetic: no account here has credits, so
-it follows agy's documented tab-separated record for print-mode slash commands.
+credits. `gemini-pro.json` is the live `agy usage --json` reply for a Google AI
+Pro account (a 5h and a weekly bucket per model group; an unused bucket has an
+empty reset time). `gemini-credits.json` has the live `/credits` shape of that
+account with a synthetic balance (the real one was 0).
