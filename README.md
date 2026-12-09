@@ -24,7 +24,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | registry | Presence for every session: where it runs, its intent and topics, forks, and waking a session by id. Engine hooks keep it current. | `agt registry` | `session-awareness`, `add-harness` | C Cu Cx Ag Dsh |
 | models | Lists the models each enabled harness accepts, and probes one generation. | `agt models` | — | C Cu Cx Ag Dsh |
 | harnesses | The enabled harness registry: roots, engines, providers, and ana project-agent targets. | `agt harnesses` | — | C Cu Cx Ag Dsh |
-| sessions | List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit. | `agt sessions` | `session-awareness`, `claude-session-mngr`, `session-locate` | C |
+| sessions | List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit; search transcripts by keyword, tool, or host. | `agt sessions` | `session-awareness`, `claude-session-mngr`, `session-locate`, `session-search` | C |
 
 ### Talk — between the person and their sessions
 

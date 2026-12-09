@@ -24,6 +24,8 @@ Two layers, kept apart on purpose:
 - **Scan** (`glue_miner.py`) — deterministic counting. Groups snippets by what they did and ranks by recurrence. No judgment.
 - **Review** (this skill) — Claude reads the top groups, checks what already exists, and decides what each one is.
 
+**Out of scope:** ad-hoc cross-session transcript search by keyword, tool, or host is handled by **`agt sessions search`** (`session-search` skill), not `glue-miner`. `glue-miner` only aggregates recurring patterns to surface tool gaps.
+
 ## Modes
 
 ### scan
