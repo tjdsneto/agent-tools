@@ -65,6 +65,12 @@ for line in sys.stdin:
                         CODEX_CALLS=str(self.path / 'codex-calls'),
                         CURSOR_CALLS=str(self.path / 'cursor-calls'),
                         DEEPSEEK_CALLS=str(self.path / 'deepseek-calls'))
+        agy = self.path / 'agy'
+        agy.write_text('#!/bin/bash\n[ "$*" = "usage --json" ] || exit 9\necho read > "$GEMINI_CALLS"\n'
+                       '[ -n "$GEMINI_FAIL" ] && { echo "private body" >&2; exit 1; }\n'
+                       'cat "${GEMINI_FIXTURE:-$BUDGET_FIXTURES/gemini.json}"\n')
+        agy.chmod(0o755)
+        self.env.update(AGY_BIN=str(agy), GEMINI_CALLS=str(self.path / 'gemini-calls'))
         # Prefer the fixture key path over any real shell DEEPSEEK_API_KEY.
         self.env.pop('DEEPSEEK_API_KEY', None)
 
@@ -247,7 +253,7 @@ for line in sys.stdin:
 
     def test_usage_contract_and_server_cleanup(self):
         value = self.usage()
-        self.assertEqual(set(value), {'claude', 'cursor', 'codex', 'deepseek'})
+        self.assertEqual(set(value), {'claude', 'cursor', 'codex', 'deepseek', 'gemini'})
         self.assertEqual(value['claude']['session_pct'], 12)
         self.assertEqual(value['claude']['week_pct'], 24)
         self.assertEqual(value['claude']['week_family'], 'Fable')
@@ -264,6 +270,9 @@ for line in sys.stdin:
             'available': True, 'currency': 'USD', 'total': 9.78,
             'granted': 0.0, 'topped_up': 9.78, 'used_pct': 2.2, 'high': 10.0,
             'budget': 10.0})
+        self.assertEqual(value['gemini'], {'buckets': [{
+            'group': 'Gemini Models', 'window': 'weekly', 'used_pct': 5.7, 'reset': 1797340337}]})
+        self.assertEqual((self.path / 'gemini-calls').read_text().strip(), 'read')
         self.assertEqual(self.count.read_text().splitlines(), ['read'])
         self.assertEqual((self.path / 'codex-calls').read_text().splitlines(),
                          ['initialize', 'initialized', 'account/rateLimits/read'])
@@ -279,7 +288,8 @@ for line in sys.stdin:
                                     ('CODEX_FAIL', 'codex', 'unread'),
                                     ('DEEPSEEK_NO_KEY', 'deepseek', 'no key'),
                                     ('DEEPSEEK_HTTP_ERROR', 'deepseek', 'http 401'),
-                                    ('DEEPSEEK_FAIL', 'deepseek', 'unread')]:
+                                    ('DEEPSEEK_FAIL', 'deepseek', 'unread'),
+                                    ('GEMINI_FAIL', 'gemini', 'unread')]:
             with self.subTest(flag=flag):
                 self.env[flag] = '1'
                 value = self.usage()
@@ -315,6 +325,18 @@ for line in sys.stdin:
             module.cursor_windows(data)
         with self.assertRaises((KeyError, TypeError)):
             module.codex_windows({'rateLimits': {'primary': None}})
+        gemini = json.loads((ROOT / 'tests/fixtures/budget/gemini.json').read_text())
+        bucket = gemini['command']['data']['groups'][0]['buckets'][0]
+        bucket['remaining_fraction'] = 0.0
+        self.assertEqual(module.gemini_windows(gemini)['buckets'][0]['used_pct'], 100.0)
+        bucket['remaining_fraction'] = None
+        with self.assertRaises(ValueError):
+            module.gemini_windows(gemini)
+        with self.assertRaises(ValueError):
+            module.gemini_windows({**gemini, 'status': 'ERROR'})
+        gemini['command']['data']['groups'] = []
+        with self.assertRaises(ValueError):
+            module.gemini_windows(gemini)
         deepseek = json.loads((ROOT / 'tests/fixtures/budget/deepseek.json').read_text())
         self.assertEqual(module.deepseek_balance(deepseek)['currency'], 'USD')
         with self.assertRaises(ValueError):

@@ -89,14 +89,16 @@ Architecture: [`docs/superpowers/specs/2026-11-19-agent-tools-design.md`](docs/s
 - Assistant personas live in a separate repo.
 - Orchestration rules come from the upstream [maestro](https://github.com/jtsternberg/claude-plugins/tree/main/plugins/maestro) plugin. `conversation` overrides only its parts about talking to the person.
 
-`agt budget usage` reads the four providers concurrently, with a 30-second
+`agt budget usage` reads the five providers concurrently, with a 30-second
 limit per reader. It prints one JSON object keyed by `claude`, `cursor`,
-`codex`, and `deepseek`; a failed provider has only an `error` (`unread`,
+`codex`, `deepseek`, and `gemini`; a failed provider has only an `error` (`unread`,
 `no login`, `no key`, or `http <code>`). Cursor uses its CLI keychain login;
 Codex uses the app-server account API without a generation. Claude uses the
 existing `/usage` reader. DeepSeek reads prepaid credit from
 `GET /user/balance` (same 1Password item as `claude-deepseek`, or
-`DEEPSEEK_API_KEY`). `snapshot` remains Claude-only and keeps its key=value
+`DEEPSEEK_API_KEY`). Gemini runs Antigravity's `agy usage --json` (its own
+login; `AGY_BIN` overrides the binary) and lists each quota bucket with its
+group, window, `used_pct`, and reset epoch. `snapshot` remains Claude-only and keeps its key=value
 output.
 
 ### Model budget availability

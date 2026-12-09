@@ -1,10 +1,12 @@
 """Combined account windows; each reader runs in a bounded, isolated process."""
 import concurrent.futures
+from datetime import datetime
 import json
 import math
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -47,6 +49,32 @@ def codex_windows(data):
         for field, key in [('usedPercent', 'pct'), ('windowDurationMins', 'window_mins'), ('resetsAt', 'reset')]:
             result[f'{target}_{key}'] = number(window[field])
     return result
+
+
+def gemini_windows(data):
+    """Antigravity `agy usage --json`: model groups, each with remaining-fraction buckets."""
+    if data.get('status') != 'SUCCESS':
+        raise ValueError('usage failed')
+    buckets = []
+    for group in data['command']['data']['groups']:
+        name = group['name']
+        if not isinstance(name, str):
+            raise ValueError('invalid group')
+        for bucket in group['buckets']:
+            window = bucket.get('window')
+            if not isinstance(window, str):
+                raise ValueError('invalid window')
+            remaining = number(bucket['remaining_fraction'])
+            reset = datetime.fromisoformat(bucket['reset_time'].replace('Z', '+00:00'))
+            buckets.append({
+                'group': name,
+                'window': window,
+                'used_pct': round(min(100.0, max(0.0, 100.0 * (1.0 - remaining))), 1),
+                'reset': int(reset.timestamp()),
+            })
+    if not buckets:
+        raise ValueError('missing buckets')
+    return {'buckets': buckets}
 
 
 def budget_cache_dir():
@@ -262,6 +290,23 @@ def read_deepseek():
         return {'error': f'http {error.code}'}
 
 
+def agy_bin():
+    """Antigravity CLI; herdr's exec PATH may lack ~/.local/bin."""
+    return (os.environ.get('AGY_BIN') or shutil.which('agy')
+            or str(Path.home() / '.local' / 'bin' / 'agy'))
+
+
+def read_gemini():
+    result = subprocess.run([agy_bin(), 'usage', '--json'], capture_output=True, text=True,
+                            check=True, stdin=subprocess.DEVNULL)
+    try:
+        data = json.loads(result.stdout)
+    except ValueError:
+        # A notice line (update banner) may precede the JSON line.
+        data = json.loads([row for row in result.stdout.splitlines() if row.strip()][-1])
+    return gemini_windows(data)
+
+
 def bounded_read(engine, timeout=TIMEOUT):
     process = subprocess.Popen([sys.executable, __file__, engine], stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, text=True, start_new_session=True)
@@ -279,7 +324,7 @@ def bounded_read(engine, timeout=TIMEOUT):
     except ValueError:
         return UNREAD.copy()
     finally:
-        # Also stop descendants (Claude snapshot or Codex server) after a timeout.
+        # Also stop descendants (Claude snapshot, Codex server, agy) after a timeout.
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
@@ -294,13 +339,13 @@ def main():
         signal.signal(signal.SIGTERM, timed_out)
         try:
             value = {'claude': read_claude, 'cursor': read_cursor, 'codex': read_codex,
-                     'deepseek': read_deepseek}[sys.argv[1]]()
+                     'deepseek': read_deepseek, 'gemini': read_gemini}[sys.argv[1]]()
         except Exception:
             # Never serialize exception text: upstream errors may carry credentials or bodies.
             value = UNREAD.copy()
     else:
-        engines = ['claude', 'cursor', 'codex', 'deepseek']
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        engines = ['claude', 'cursor', 'codex', 'deepseek', 'gemini']
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(engines)) as pool:
             value = dict(zip(engines, pool.map(bounded_read, engines)))
     print(json.dumps(value, allow_nan=False))
 
