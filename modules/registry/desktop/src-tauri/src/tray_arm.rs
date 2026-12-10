@@ -7,10 +7,12 @@ use std::sync::OnceLock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{define_class, msg_send, sel, AllocAnyThread, MainThreadMarker};
-use objc2_app_kit::{NSApplication, NSImage, NSView, NSWindow};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSImage, NSView, NSWindow,
+};
 use objc2_foundation::NSData;
 use tauri::tray::TrayIcon;
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{ActivationPolicy, AppHandle, WebviewWindow};
 
 struct TrayClickState {
     app: AppHandle,
@@ -66,6 +68,26 @@ pub fn set_dock_icon() {
     unsafe {
         NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image));
     }
+}
+
+/// Apply the activation policy synchronously when on the main thread.
+pub fn apply_activation_policy(policy: &ActivationPolicy) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let ns_policy = match policy {
+        ActivationPolicy::Regular => NSApplicationActivationPolicy::Regular,
+        ActivationPolicy::Accessory => NSApplicationActivationPolicy::Accessory,
+        ActivationPolicy::Prohibited => NSApplicationActivationPolicy::Prohibited,
+        _ => return,
+    };
+    NSApplication::sharedApplication(mtm).setActivationPolicy(ns_policy);
+}
+
+/// Read macOS's current activation policy for this process (main thread only).
+pub fn current_activation_policy() -> Option<NSApplicationActivationPolicy> {
+    let mtm = MainThreadMarker::new()?;
+    Some(NSApplication::sharedApplication(mtm).activationPolicy())
 }
 
 /// Bring an accessory-app window in front. `show` alone leaves it hidden.
