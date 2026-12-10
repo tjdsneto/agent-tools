@@ -9,11 +9,13 @@ DeepSeek Harness does **not** load Gemini/Claude-style `hooks.json`. Presence co
 | Cordis event | registry-hook |
 |---|---|
 | `session/created` | `dsh ensure` |
+| `agent/created` (when initial model is set) | `dsh ensure` |
 | `session/event` with `user/message` | `dsh ping` |
+| `session/event` with `session/title`, `model/selection`, `request/header`, or `request/context` (when title/model changes) | `dsh ensure` |
 | `session/event` with `turn/end` | `dsh heartbeat` |
 | `session/disposed` | `dsh end` |
 
-Stable session id: `session.id` (same string as `session.header.id` on `@deepseek-ai/dsh-session`). Stdin JSON includes `session_id`, `cwd` (from `session.header.cwd` when set), and `parent_session_id` when the header has `parentSession`. Provider defaults to `deepseek` via `AGENT_REGISTRY_PROVIDER` / registry-hook.
+Stable session id: `session.id` (same string as `session.header.id` on `@deepseek-ai/dsh-session`). Stdin JSON includes `session_id`, `cwd` (from `session.header.cwd` when set), `parent_session_id` when the header has `parentSession`, and `title` / `model` when known (omitted when absent). Provider defaults to `deepseek` via `AGENT_REGISTRY_PROVIDER` / registry-hook.
 
 ## Install
 
