@@ -11,7 +11,7 @@ description: >-
 
 # Add a harness, provider, or model
 
-Three different things. Do not collapse them into one name. Full matrix (checked 2026-12-01): `tmp/harness-surface-matrix.md` in agent-tools (regenerate from this skill when it drifts).
+Three different things. Do not collapse them into one name. This skill holds the canonical checklist.
 
 | Term | Means | Examples |
 |---|---|---|
@@ -29,7 +29,7 @@ Decide which column you are adding. Most work touches one; a new product (Antigr
 2. **Open the matching checklist** below; every **Required** row for that column.
 3. **Wire + install** — Code in agent-tools, then say what install/reload is waiting (`modules/registry/plugin/install`, Herdr reload, Ana allow-list). Do not run installs until Tiago says to.
 4. **Smoke** — One live session on the board: correct `agent_type`, `provider`, model string. `agt registry list` shows it; inbox hold uses provider.
-5. **Leave crumbs** — Update this skill’s “Known harnesses” if the hook shape was new; append a line to the surface matrix if a new surface appeared.
+5. **Leave crumbs** — Update this skill’s “Known harnesses” if the hook shape was new; add a row to the matching checklist above if a new surface appeared.
 
 ## Checklist — harness (new runtime)
 
@@ -54,7 +54,7 @@ Decide which column you are adding. Most work touches one; a new product (Antigr
 |---|---|---|---|
 | 1 | Reader | `modules/waker/budget-usage.py` (isolated; no secrets in output) | yes |
 | 2 | Native shape | Rate windows **or** prepaid — do not invent % | yes |
-| 3 | `agt budget available` | Gate runnable / not | yes |
+| 3 | `agt budget available` | `modules/waker/claude-budget` + `budget-available.py`: gate runnable / not | yes |
 | 4 | Fixtures + tests | `tests/fixtures/budget/` | yes |
 | 5 | Herdr usage strip | `cockpit-usage` column | yes |
 | 6 | Inbox hold | `agent_inbox.reach` maps **provider** → reader | yes |
@@ -109,6 +109,5 @@ Cordis lifecycle is shipped (`plugin/dsh`, events `session/created` → ensure, 
 ## Related
 
 - Spec: `modules/registry/docs/specs/harness-provider.md`
-- Matrix snapshot: `tmp/harness-surface-matrix.md`
-- Budget: `agt budget` / `modules/waker/budget-usage.py`
+- Budget: `agt budget` / `modules/waker/{budget-usage.py,budget-available.py,claude-budget}`
 - Hooks: `modules/registry/plugin/scripts/registry-hook`, `plugin/install`, `plugin/antigravity/{plugin.json,hooks.json,build.py}`, `plugin/dsh/README.md`
