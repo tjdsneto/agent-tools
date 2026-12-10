@@ -20,7 +20,7 @@ tools it came from. Caveats baked into the data, not the code:
     carry no clean error flag, so its shell extraction and retry detection are
     best-effort, and writing JS to run shell is its normal path, not a smell.
 
-The three reported sections:
+The four reported sections:
 
 1. Glue: inline interpreter snippets (python3 -c, python3 - <<EOF, node -e, ...),
    scratch scripts written and then run, and long jq/awk programs. Each recurring
@@ -30,6 +30,10 @@ The three reported sections:
    within the next few calls — a sign of a missing flag, a bad --help, or unclear
    usage.
 3. Blocks: tool calls the user denied and hook errors, grouped by tool/hook.
+4. Sequences: a run of 3 consecutive, distinct steps repeated across sessions — a
+   multi-step recipe like `git status → git worktree → git branch` that the
+   single-call sections miss. A step is a Bash command head (git expanded to its
+   subcommand) or a lowercased tool name.
 
 The scan is deterministic counting only. Deciding what a group means and what to
 build is the glue-miner skill's review step.
@@ -89,6 +93,7 @@ SCRIPT_RUN_RE = re.compile(r"(?:^|[\s|;&(])(?:python3?|node|ruby|perl|php|bash|s
 LONG_PROGRAM_RE = re.compile(r"(?:^|[\s|;&(])(jq|awk)\s+(?:-[A-Za-z]+\s+)*('([^']*)')")
 LONG_PROGRAM_MIN = 120
 RETRY_WINDOW = 3
+SEQ_LEN = 3  # a sequence is this many consecutive distinct steps
 # Shell builtins and plain readers: a failed retry of these says nothing about tooling.
 NOISE_HEADS = {"cd", "echo", "cat", "ls", "grep", "rg", "test", "[", "for", "while", "if", "export", "set", "sleep", "true", "false", "head", "tail", "wc", "printf", "{", "("}
 
@@ -296,6 +301,60 @@ def extract_blocks(calls: list[dict], results: dict, hook_errors: list) -> list[
 	return out
 
 
+def git_subcommand(cmd: str) -> str:
+	"""The git subcommand after leading global flags (-C <path>, -c k=v, --no-pager)."""
+	try:
+		parts = shlex.split(cmd, posix=True)
+	except ValueError:
+		parts = cmd.split()
+	if not parts or parts[0] != "git":
+		return ""
+	i = 1
+	while i < len(parts):
+		p = parts[i]
+		if p in ("-C", "-c"):
+			i += 2
+		elif p.startswith("-"):
+			i += 1
+		else:
+			return p
+	return ""
+
+
+def sequence_step(call: dict) -> str:
+	"""Normalize one tool call to a sequence step, or '' when it carries no signal."""
+	if call["name"] != "Bash":
+		return call["name"].lower()
+	cmd = call["input"].get("command", "") or ""
+	sub = git_subcommand(cmd)
+	if sub:
+		return f"git {sub}"
+	return command_head(cmd, words=2)
+
+
+def extract_sequences(calls: list[dict]) -> list[dict]:
+	"""Recurring-recipe candidates: every 3 consecutive, distinct steps in a session.
+
+	A step never follows itself: adjacent calls that reduce to the same step collapse
+	into one, so a run of identical edits (or the same command re-run) is one operation,
+	not a recipe. Windows shorter than SEQ_LEN (a lone pair) carry no recipe and are
+	dropped here; recurrence across sessions is decided later in aggregate().
+	"""
+	steps = []
+	for c in calls:
+		s = sequence_step(c)
+		if not s:
+			continue
+		if steps and steps[-1] == s:
+			continue
+		steps.append(s)
+	out = []
+	for i in range(len(steps) - SEQ_LEN + 1):
+		window = steps[i : i + SEQ_LEN]
+		out.append({"steps": window, "fingerprint": " → ".join(window)})
+	return out
+
+
 # ── aggregation ──────────────────────────────────────────────────────────────
 
 def load_ledger() -> dict:
@@ -313,6 +372,7 @@ def aggregate(per_session: dict, ledger: dict, min_sessions: int) -> dict:
 	glue = defaultdict(lambda: {"sessions": set(), "projects": set(), "sources": set(), "count": 0, "lines": 0, "descs": [], "examples": [], "kinds": set(), "inputs": set()})
 	retries = defaultdict(lambda: {"sessions": set(), "projects": set(), "sources": set(), "count": 0, "signatures": defaultdict(int), "help": 0, "errors": [], "examples": []})
 	blocks = defaultdict(lambda: {"sessions": set(), "projects": set(), "sources": set(), "count": 0, "kind": "", "details": []})
+	sequences = defaultdict(lambda: {"sessions": set(), "projects": set(), "sources": set(), "count": 0, "steps": []})
 
 	for sid, data in per_session.items():
 		proj = data["project"]
@@ -336,6 +396,10 @@ def aggregate(per_session: dict, ledger: dict, min_sessions: int) -> dict:
 			a["sessions"].add(sid); a["projects"].add(proj); a["sources"].add(src); a["count"] += 1; a["kind"] = b["kind"]
 			if b["detail"] not in a["details"]:
 				a["details"].append(b["detail"])
+		for seq in data["sequences"]:
+			a = sequences[seq["fingerprint"]]
+			a["sessions"].add(sid); a["projects"].add(proj); a["sources"].add(src); a["count"] += 1
+			a["steps"] = seq["steps"]
 
 	def finish(groups, kind):
 		rows, singles = [], 0
@@ -382,7 +446,34 @@ def aggregate(per_session: dict, ledger: dict, min_sessions: int) -> dict:
 	glue_rows, glue_singles = finish(glue, "glue")
 	retry_rows, retry_singles = finish(retries, "retry")
 	block_rows, _ = finish(blocks, "block")
-	return {"glue": glue_rows, "glue_singletons": glue_singles, "retries": retry_rows, "retry_singletons": retry_singles, "blocks": block_rows}
+
+	def finish_sequences(groups):
+		rows, singles = [], 0
+		for key, a in groups.items():
+			n_s, n_p = len(a["sessions"]), len(a["projects"])
+			if n_s < min_sessions:
+				singles += 1
+				continue
+			row = {
+				"key": key,
+				"score": score(n_s, n_p, 1),
+				"sessions": n_s,
+				"projects": sorted(a["projects"]),
+				"sources": sorted(a["sources"]),
+				"count": a["count"],
+				"session_ids": sorted(a["sessions"])[:6],
+				"steps": a["steps"],
+			}
+			reviewed = ledger.get(f"sequence:{key}")
+			if reviewed:
+				grew = n_s >= 2 * int(reviewed.get("sessions_at_review", 0) or 1)
+				row["reviewed"] = {**reviewed, "grew": grew}
+			rows.append(row)
+		rows.sort(key=lambda r: (-r["score"], -r["count"]))
+		return rows, singles
+
+	seq_rows, seq_singles = finish_sequences(sequences)
+	return {"glue": glue_rows, "glue_singletons": glue_singles, "retries": retry_rows, "retry_singletons": retry_singles, "blocks": block_rows, "sequences": seq_rows, "sequence_singletons": seq_singles}
 
 
 def scan(projects_dir: pathlib.Path, days: int, exclude_session: str | None = None) -> tuple[dict, int]:
@@ -400,10 +491,11 @@ def scan(projects_dir: pathlib.Path, days: int, exclude_session: str | None = No
 			continue
 		files += 1
 		calls, results, hook_errors, project = scan_file(path)
-		data = per_session.setdefault(sid, {"project": project, "source": "claude", "glue": [], "retries": [], "blocks": []})
+		data = per_session.setdefault(sid, {"project": project, "source": "claude", "glue": [], "retries": [], "blocks": [], "sequences": []})
 		data["glue"] += extract_glue(calls)
 		data["retries"] += extract_retries(calls, results)
 		data["blocks"] += extract_blocks(calls, results, hook_errors)
+		data["sequences"] += extract_sequences(calls)
 	return per_session, files
 
 
@@ -434,10 +526,11 @@ def scan_source(source: str, days: int) -> tuple[dict, int]:
 		sid = out[4] if len(out) > 4 else path.stem
 		files += 1
 		key = f"{source}:{sid}"
-		data = per_session.setdefault(key, {"project": project, "source": source, "glue": [], "retries": [], "blocks": []})
+		data = per_session.setdefault(key, {"project": project, "source": source, "glue": [], "retries": [], "blocks": [], "sequences": []})
 		data["glue"] += extract_glue(calls)
 		data["retries"] += extract_retries(calls, results)
 		data["blocks"] += extract_blocks(calls, results, hook_errors)
+		data["sequences"] += extract_sequences(calls)
 	return per_session, files
 
 
@@ -525,6 +618,24 @@ def render_markdown(agg: dict, meta: dict, top: int) -> str:
 		for i, r in enumerate(agg["blocks"][:top], 1):
 			d = (r["details"][0] if r["details"] else "").replace("|", "\\|").replace("`", "'").replace("\n", " ")
 			L.append(f"| B{i} | {src_tag(r.get('sources', []))} | {r['kind']} | `block:{r['key'].replace('|', '/')}` | {r['sessions']} | {r['count']} | {d[:110]} |")
+	else:
+		L.append("None recurring.")
+	L.append("")
+
+	L.append(f"## 4. Recurring sequences ({len(agg['sequences'])} recipes; {agg['sequence_singletons']} one-session recipes hidden)")
+	L.append("")
+	L.append("A recipe is 3 consecutive, distinct steps repeated in ≥2 sessions — a multi-step workflow the single-call sections miss.")
+	L.append("")
+	if agg["sequences"]:
+		L.append("| # | Source | Recipe | Sessions | Projects | Occurrences |")
+		L.append("|---|---|---|---|---|---|")
+		for i, r in enumerate(agg["sequences"][:top], 1):
+			flag = ""
+			if r.get("reviewed"):
+				rv = r["reviewed"]
+				flag = " — reviewed " + rv.get("date", "?") + ": " + rv.get("decision", "?") + (" (**grew since**)" if rv.get("grew") else "")
+			steps = " → ".join(r["steps"]).replace("|", "/").replace("`", "'")
+			L.append(f"| S{i} | {src_tag(r.get('sources', []))} | `sequence:{r['key'].replace('|', '/')}` — {steps}{flag} | {r['sessions']} | {len(r['projects'])} | {r['count']} |")
 	else:
 		L.append("None recurring.")
 	L.append("")

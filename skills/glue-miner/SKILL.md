@@ -41,13 +41,14 @@ agt glue scan --source cursor,codex --days 30 --stdout
 
 All three sources scan by default; `--source` takes a comma list (`claude`, `cursor`, `codex`). Pass `--exclude-session <this session id>` so the scan doesn't count itself (claude only). A weekly scan runs automatically (launchd `com.tjdsneto.glue-miner`, Mondays 07:30 + on login; installed by agent-tools `./install.sh`), so `reports/` usually already has this week's file.
 
-**Reading the report.** Three sections:
+**Reading the report.** Four sections:
 
 Every group carries a **source tag** — `[Claude]`, `[Cursor]`, `[Codex]`, or a combination like `[Claude+Cursor]`. A multi-tool tag is the strongest signal: the same missing tool is being papered over regardless of which agent is driving. The tag also tells you *which instruction file* a "fix instruction" lands in (see routing below).
 
 1. **Recurring glue** — groups keyed `kind · feeder · files:<family> · ops`. *feeder* is the command piped into the snippet (`gtr list`, `gh pr`, `-` = none). *files* is the artifact family it opened. Score = sessions × projects × √avg-lines, so recurrence across sessions outranks one giant script. Each group lists the agent's own Bash `description`s — the fastest way to see the job.
 2. **Failed, then retried** — a command head that errored and was re-run within 3 calls. Failure kinds: `unknown-flag`, `graphql`, `json-error`, `not-found`, `usage`, `auth`, `python-traceback`, `exit-nonzero`.
 3. **Denials and hook errors** — blocking hooks (`hook-block`), non-blocking hook failures (`hook-error`), user denials. Approved permission prompts aren't in transcripts, so this cannot see them.
+4. **Recurring sequences** — a 3-step recipe (`git status → git add → git commit`) repeated across sessions. A step is a Bash command head (git expanded to its subcommand) or a tool name; a step never follows itself.
 
 Reports live in `reports/` (gitignored — they quote raw commands; secrets are redacted best-effort, not guaranteed).
 

@@ -87,7 +87,7 @@ def test_project_of_folds_worktrees_and_scratchpads():
 
 
 def test_reviewed_group_resurfaces_only_after_doubling():
-	per = {f"s{i}": {"project": "p", "glue": [{"fingerprint": "k", "lines": 3, "kind": "inline-python", "inputs": [], "desc": "", "cmd": "c"}], "retries": [], "blocks": []} for i in range(4)}
+	per = {f"s{i}": {"project": "p", "glue": [{"fingerprint": "k", "lines": 3, "kind": "inline-python", "inputs": [], "desc": "", "cmd": "c"}], "retries": [], "blocks": [], "sequences": []} for i in range(4)}
 	ledger = {"glue:k": {"decision": "skip", "date": "2026-10-01", "sessions_at_review": 2}}
 	assert gm.aggregate(per, ledger, 2)["glue"][0]["reviewed"]["grew"] is True
 	ledger["glue:k"]["sessions_at_review"] = 3
@@ -137,8 +137,8 @@ def test_codex_adapter_lifts_shell_from_js_exec():
 def test_aggregate_tags_group_with_every_source_it_recurs_in():
 	g = lambda: [{"fingerprint": "k", "lines": 3, "kind": "inline-python", "inputs": [], "desc": "", "cmd": "c"}]
 	per = {
-		"claude:a": {"project": "p", "source": "claude", "glue": g(), "retries": [], "blocks": []},
-		"cursor:b": {"project": "q", "source": "cursor", "glue": g(), "retries": [], "blocks": []},
+		"claude:a": {"project": "p", "source": "claude", "glue": g(), "retries": [], "blocks": [], "sequences": []},
+		"cursor:b": {"project": "q", "source": "cursor", "glue": g(), "retries": [], "blocks": [], "sequences": []},
 	}
 	row = gm.aggregate(per, {}, 2)["glue"][0]
 	assert row["sources"] == ["claude", "cursor"] and gm.src_tag(row["sources"]) == "[Claude+Cursor]"
@@ -162,6 +162,61 @@ def test_end_to_end_scan_groups_across_sessions_and_hides_singletons():
 		assert [g["key"] for g in agg["glue"]] == ["inline-python · gh pr · json-read+stdin"]
 		assert agg["glue"][0]["sessions"] == 2 and agg["glue_singletons"] == 1
 		assert "Read PR title" in gm.render_markdown(agg, {"week": "W", "generated": "g", "days": 1, "files": 3, "sessions": 3, "min_sessions": 2}, 5)
+
+
+def test_sequence_step_uses_git_subcommand_and_tool_name():
+	assert gm.sequence_step(bash("1", "git -C ~/projects/agent-tools status --short")) == "git status"
+	assert gm.sequence_step(bash("1", "git commit -m 'fix: x'")) == "git commit"
+	assert gm.sequence_step(bash("1", "git -c commit.gpgsign=false push origin main")) == "git push"
+	assert gm.sequence_step(bash("1", "gh pr view 12 --json title")) == "gh pr"
+	assert gm.sequence_step({"id": "w", "name": "Write", "input": {"file_path": "x"}}) == "write"
+
+
+def test_sequence_collapses_adjacent_duplicates():
+	calls = [
+		bash("1", "git status"),
+		bash("2", "git status"),
+		bash("3", "git add -A"),
+		bash("4", "git commit -m x"),
+	]
+	seqs = gm.extract_sequences(calls)
+	assert [s["steps"] for s in seqs] == [["git status", "git add", "git commit"]]
+
+
+def test_sequence_ignores_windows_shorter_than_seq_len():
+	# two distinct steps, then a repeated one: nothing reaches 3 distinct steps
+	calls = [bash("1", "git add -A"), bash("2", "git commit -m x"), bash("3", "git commit -m y")]
+	assert gm.extract_sequences(calls) == []
+
+
+def test_aggregate_reports_recurring_sequence_and_hides_one_off():
+	recipe = lambda: [{"steps": ["git add", "git commit", "git push"], "fingerprint": "git add → git commit → git push"}]
+	per = {
+		"a": {"project": "p", "source": "claude", "glue": [], "retries": [], "blocks": [], "sequences": recipe()},
+		"b": {"project": "q", "source": "cursor", "glue": [], "retries": [], "blocks": [], "sequences": recipe()},
+		"c": {"project": "p", "source": "claude", "glue": [], "retries": [], "blocks": [],
+		      "sequences": [{"steps": ["git status", "git diff", "git log"], "fingerprint": "git status → git diff → git log"}]},
+	}
+	agg = gm.aggregate(per, {}, 2)
+	assert [r["key"] for r in agg["sequences"]] == ["git add → git commit → git push"]
+	assert agg["sequences"][0]["sessions"] == 2 and agg["sequences"][0]["sources"] == ["claude", "cursor"]
+	assert agg["sequence_singletons"] == 1
+
+
+def test_render_keeps_existing_sections_and_adds_sequences():
+	per = {
+		"a": {"project": "p", "source": "claude", "glue": [], "retries": [], "blocks": [],
+		      "sequences": [{"steps": ["git add", "git commit", "git push"], "fingerprint": "git add → git commit → git push"}]},
+		"b": {"project": "q", "source": "claude", "glue": [], "retries": [], "blocks": [],
+		      "sequences": [{"steps": ["git add", "git commit", "git push"], "fingerprint": "git add → git commit → git push"}]},
+	}
+	agg = gm.aggregate(per, {}, 2)
+	md = gm.render_markdown(agg, {"week": "W", "generated": "g", "days": 1, "files": 2, "sessions": 2, "min_sessions": 2}, 5)
+	assert "## 1. Recurring glue" in md
+	assert "## 2. Failed, then retried" in md
+	assert "## 3. Denials and hook errors" in md
+	assert "## 4. Recurring sequences" in md
+	assert "git add → git commit → git push" in md
 
 
 if __name__ == "__main__":
