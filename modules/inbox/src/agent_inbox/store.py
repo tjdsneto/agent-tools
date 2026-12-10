@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 import os
 import subprocess
 import sys
@@ -9,7 +12,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, topics
+from agent_inbox import artifacts, grouping, topics
 from agent_inbox.constants import ASK_LIVE_STATES, CLOSED_STATES, HTML_MAX_BYTES, VIAS
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.ids import new_id
@@ -17,14 +20,29 @@ from agent_inbox.validate import validate_answer, validate_control, validate_upd
 
 ID_ATTEMPTS = 10
 LIST_HIDDEN = ("html", "summary", "detail")
+NEEDS_BUCKET = (
+    "CASE WHEN kind = 'ask' AND state = 'open' THEN 0 "
+    "WHEN kind = 'post' AND state = 'unread' THEN 1 ELSE 2 END"
+)
 PRIORITY_ORDER = "CASE priority WHEN 'urgent' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END"
 # list_entries orders by name. The default (None) is urgent first, then oldest first.
 ORDERS = {
+    "needs": f"{NEEDS_BUCKET}, {PRIORITY_ORDER}, created_at, id",
     "newest": "created_at DESC, id DESC",
     "oldest": "created_at, id",
     "urgent": f"{PRIORITY_ORDER}, created_at DESC, id DESC",
     "updated": "updated_at DESC, id DESC",
 }
+INTENT_ID_EXPR = (
+    "(SELECT elem->>'id' "
+    "FROM jsonb_array_elements("
+    "CASE WHEN jsonb_typeof(topic_path) = 'array' THEN topic_path ELSE '[]'::jsonb END"
+    ") WITH ORDINALITY AS t(elem, ord) "
+    "WHERE jsonb_typeof(elem) = 'object' AND coalesce(elem->>'id', '') <> '' "
+    "ORDER BY (elem->>'kind' = 'intent') DESC, "
+    "CASE WHEN elem->>'kind' = 'intent' THEN -ord ELSE ord END ASC "
+    "LIMIT 1)"
+)
 
 
 def _now_iso() -> str:
@@ -310,43 +328,242 @@ def list_reviews(
     return out
 
 
-def list_entries(
-    conn: psycopg.Connection,
+def _priority_rank(priority: str | None) -> int:
+    return 0 if priority == "urgent" else (1 if priority == "normal" else 2)
+
+
+def _needs_bucket(row: dict) -> int:
+    if row.get("kind") == "ask" and row.get("state") == "open":
+        return 0
+    if row.get("kind") == "post" and row.get("state") == "unread":
+        return 1
+    return 2
+
+
+def _sort_key(row: dict, order: str | None) -> list[Any]:
+    if order == "needs":
+        return [_needs_bucket(row), _priority_rank(row.get("priority")), _iso(row["created_at"]), row["id"]]
+    if order in ("oldest", "newest"):
+        return [_iso(row["created_at"]), row["id"]]
+    if order == "updated":
+        return [_iso(row["updated_at"]), row["id"]]
+    return [_priority_rank(row.get("priority")), _iso(row["created_at"]), row["id"]]
+
+
+def encode_cursor(row: dict, order: str | None) -> str:
+    """Encode the row's sort key for keyset pagination under `order`."""
+    payload = json.dumps({"o": order or "", "k": _sort_key(row, order)}, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+def _parse_cursor_key(raw: list[Any], order: str | None) -> list[Any] | None:
+    def is_rank(val: Any) -> bool:
+        return isinstance(val, int) and not isinstance(val, bool) and val in (0, 1, 2)
+
+    def parse_ts(val: Any) -> datetime | None:
+        if isinstance(val, datetime):
+            return val
+        if not isinstance(val, str):
+            return None
+        try:
+            return datetime.fromisoformat(val)
+        except ValueError:
+            return None
+
+    def is_id(val: Any) -> bool:
+        return isinstance(val, str) and bool(val)
+
+    if order == "needs":
+        if len(raw) != 4 or not is_rank(raw[0]) or not is_rank(raw[1]) or not is_id(raw[3]):
+            return None
+        ts = parse_ts(raw[2])
+        return [raw[0], raw[1], ts, raw[3]] if ts is not None else None
+    if order in ("oldest", "newest", "updated"):
+        if len(raw) != 2 or not is_id(raw[1]):
+            return None
+        ts = parse_ts(raw[0])
+        return [ts, raw[1]] if ts is not None else None
+    if len(raw) != 3 or not is_rank(raw[0]) or not is_id(raw[2]):
+        return None
+    ts = parse_ts(raw[1])
+    return [raw[0], ts, raw[2]] if ts is not None else None
+
+
+def decode_cursor(token: str, order: str | None) -> list[Any] | None:
+    """Decode a cursor token if it matches `order`; returns None on invalid or mismatched tokens."""
+    if not token:
+        return None
+    try:
+        padded = token + "=" * (-len(token) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+    except (ValueError, binascii.Error, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or data.get("o") != (order or ""):
+        return None
+    raw = data.get("k")
+    if not isinstance(raw, list):
+        return None
+    return _parse_cursor_key(raw, order)
+
+
+def _after_clause(order: str | None, after: str | dict | None) -> tuple[str, list[Any]] | None:
+    if after is None:
+        return None
+    if isinstance(after, dict):
+        key = _parse_cursor_key(_sort_key(after, order), order)
+    elif isinstance(after, str):
+        key = decode_cursor(after, order)
+    else:
+        return None
+    if key is None:
+        return None
+    if order == "needs":
+        return f"({NEEDS_BUCKET}, {PRIORITY_ORDER}, created_at, id) > (%s, %s, %s, %s)", key
+    if order == "oldest":
+        return "(created_at, id) > (%s, %s)", key
+    if order in ("newest",):
+        return "(created_at, id) < (%s, %s)", key
+    if order == "updated":
+        return "(updated_at, id) < (%s, %s)", key
+    if order == "urgent":
+        prio, ts, eid = key
+        return (
+            f"({PRIORITY_ORDER} > %s OR ({PRIORITY_ORDER} = %s AND (created_at, id) < (%s, %s)))",
+            [prio, prio, ts, eid],
+        )
+    return f"({PRIORITY_ORDER}, created_at, id) > (%s, %s, %s)", key
+
+
+def _entries_where(
     *,
     kind: str | None = None,
-    states: list[str] | None = None,
+    states: list[str] | tuple[str, ...] | None = None,
     project: str | None = None,
     engine: str | None = None,
     session_id: str | None = None,
-    limit: int = 50,
-    newest: bool = False,
-    order: str | None = None,
-) -> list[dict]:
-    """Urgent first, then oldest first; newest=True is plain newest first, for history.
-
-    order names one of ORDERS and wins over newest."""
-    if order is not None and order not in ORDERS:
-        raise ValidationError(f"order must be one of {', '.join(ORDERS)}")
+    intent: str | None = None,
+    exclude_dismissed: bool = False,
+) -> tuple[list[str], list[Any]] | None:
     where: list[str] = []
     params: list[Any] = []
     for col, val in (("kind", kind), ("project", project), ("engine", engine), ("session_id", session_id)):
         if val is not None:
             where.append(f"{col} = %s")
             params.append(val)
-    if states:
+    if states is not None:
+        if not states:
+            return None
         where.append("state = ANY(%s)")
         params.append(list(states))
+    if exclude_dismissed:
+        where.append("delivery->>'dismissed' IS DISTINCT FROM 'true'")
+    if intent is not None:
+        where.append(f"{INTENT_ID_EXPR} = %s")
+        params.append(intent)
+    return where, params
+
+
+def list_entries(
+    conn: psycopg.Connection,
+    *,
+    kind: str | None = None,
+    states: list[str] | tuple[str, ...] | None = None,
+    project: str | None = None,
+    engine: str | None = None,
+    session_id: str | None = None,
+    intent: str | None = None,
+    exclude_dismissed: bool = False,
+    limit: int | None = 50,
+    newest: bool = False,
+    order: str | None = None,
+    after: str | dict | None = None,
+) -> list[dict]:
+    """Urgent first, then oldest first; newest=True is plain newest first, for history.
+
+    order names one of ORDERS and wins over newest."""
+    if order is not None and order not in ORDERS:
+        raise ValidationError(f"order must be one of {', '.join(ORDERS)}")
+    order_name = order if order is not None else ("newest" if newest else None)
+    built = _entries_where(
+        kind=kind, states=states, project=project, engine=engine,
+        session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
+    )
+    if built is None:
+        return []
+    where, params = built
+    after_cond = _after_clause(order_name, after)
+    if after_cond is not None:
+        cond, after_params = after_cond
+        where.append(cond)
+        params.extend(after_params)
     sql = "SELECT * FROM entries"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    if order is None:
-        order = "newest" if newest else None
-    sql += f" ORDER BY {ORDERS[order] if order else f'{PRIORITY_ORDER}, created_at, id'} LIMIT %s"
-    params.append(limit)
+    order_sql = ORDERS[order_name] if order_name else f"{PRIORITY_ORDER}, created_at, id"
+    sql += f" ORDER BY {order_sql}"
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(limit)
     return [
         {k: v for k, v in _shape(r).items() if k not in LIST_HIDDEN}
         for r in conn.execute(sql, params).fetchall()
     ]
+
+
+def list_intents(
+    conn: psycopg.Connection,
+    *,
+    kind: str | None = None,
+    states: list[str] | tuple[str, ...] | None = None,
+    project: str | None = None,
+    engine: str | None = None,
+    session_id: str | None = None,
+    exclude_dismissed: bool = False,
+    newest: bool = False,
+    order: str | None = None,
+) -> list[tuple[str, str]]:
+    """(id, title) of every intent in the matching rows, in view order."""
+    if order is not None and order not in ORDERS:
+        raise ValidationError(f"order must be one of {', '.join(ORDERS)}")
+    order_name = order if order is not None else ("newest" if newest else None)
+    built = _entries_where(
+        kind=kind, states=states, project=project, engine=engine,
+        session_id=session_id, exclude_dismissed=exclude_dismissed,
+    )
+    if built is None:
+        return []
+    where, params = built
+    where.append("topic_path IS NOT NULL")
+    order_sql = ORDERS[order_name] if order_name else f"{PRIORITY_ORDER}, created_at, id"
+    sql = f"SELECT topic_path FROM entries WHERE {' AND '.join(where)} ORDER BY {order_sql}"
+    rows = conn.execute(sql, params).fetchall()
+    return grouping.intents_in([{"topic_path": r["topic_path"]} for r in rows])
+
+
+def entry_in_feed(
+    conn: psycopg.Connection,
+    entry_id: str,
+    *,
+    kind: str | None = None,
+    states: list[str] | tuple[str, ...] | None = None,
+    project: str | None = None,
+    engine: str | None = None,
+    session_id: str | None = None,
+    intent: str | None = None,
+    exclude_dismissed: bool = False,
+) -> bool:
+    """Whether `entry_id` matches the given feed filters."""
+    built = _entries_where(
+        kind=kind, states=states, project=project, engine=engine,
+        session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
+    )
+    if built is None:
+        return False
+    where, params = built
+    where.append("id = %s")
+    params.append(entry_id)
+    row = conn.execute(f"SELECT 1 FROM entries WHERE {' AND '.join(where)}", params).fetchone()
+    return row is not None
 
 
 def list_projects(conn: psycopg.Connection) -> list[str]:

@@ -1,6 +1,9 @@
+import html
 import os
+import re
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 
 import pytest
@@ -1041,3 +1044,111 @@ def test_text_artifact_mentions_open_in_entry_viewer_and_keep_access_checks(conn
     monkeypatch.setattr(artifacts, "TEXT_VIEW_MAX_BYTES", 7)
     st, hdrs, body = _get_raw(http, f"/e/{e['id']}/a/notes.md")
     assert st == 200 and body == b"# Notes" and hdrs["X-Artifact-Truncated"] == "1"
+
+
+def _seed_entries(conn, count: int, *, kind: str, state: str, prefix: str, start_hours_ago: int = 500, topic_path=None):
+    base = datetime.now(timezone.utc) - timedelta(hours=start_hours_ago)
+    rows = []
+    for i in range(count):
+        ts = base + timedelta(minutes=i)
+        eid = f"ib-{prefix}{i:04d}"
+        control = Jsonb(CHOICE) if kind == "ask" else None
+        rows.append((
+            eid, kind, ts, ts, "claude", f"s-{prefix}-{i}", "normal",
+            "resume" if kind == "ask" else None, f"{prefix} {i}", control, state,
+            Jsonb(topic_path) if topic_path is not None else None,
+        ))
+    with conn.cursor() as cur:
+        cur.executemany(
+            """
+            INSERT INTO entries (id, kind, created_at, updated_at, engine, session_id, priority, mode, title, control, state, topic_path)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            rows,
+        )
+    return [r[0] for r in rows]
+
+
+def test_active_feed_lists_newer_open_question_and_unread_post_past_200_done_rows(conn, http):
+    done_ids = _seed_entries(conn, 205, kind="ask", state="delivered", prefix="d", start_hours_ago=500)
+    post = store.create_entry(conn, "post", validate_request({"title": "Fresh report"}, "post"), script="cron")
+    ask = store.create_entry(conn, "ask", validate_request({"title": "Fresh question", "control": CHOICE}, "ask"), engine="claude", session_id="s-q")
+    status, body = _get(http, "/")
+    assert status == 200
+    assert ask["id"] in body and post["id"] in body
+    assert body.index(f'href="/e/{ask["id"]}"') < body.index(f'href="/e/{post["id"]}"')
+    assert done_ids[0] not in body and done_ids[-1] not in body
+
+
+def test_info_feed_lists_unread_post_past_200_read_posts(conn, http):
+    read_ids = _seed_entries(conn, 205, kind="post", state="read", prefix="r", start_hours_ago=500)
+    fresh = store.create_entry(conn, "post", validate_request({"title": "Unread December report"}, "post"), script="cron")
+    status, body = _get(http, "/?kind=post")
+    assert status == 200
+    assert fresh["id"] in body
+    assert read_ids[0] not in body and read_ids[-1] not in body
+
+
+def test_next_from_entry_page_walks_past_first_200_rows(conn, http):
+    ids = _seed_entries(conn, 205, kind="post", state="unread", prefix="n", start_hours_ago=500)
+    # Last row of page 1 (index 99) must step across the page boundary to index 100.
+    _, page_100 = _get(http, f"/e/{ids[99]}?kind=post")
+    assert f'<a class="step" href="/e/{ids[100]}?kind=post" rel="next"' in page_100
+    # Row 200 (index 199) must step to row 201 (index 200), not Finish or wrap to row 1.
+    _, page_200 = _get(http, f"/e/{ids[199]}?kind=post")
+    assert f'<a class="step" href="/e/{ids[200]}?kind=post" rel="next"' in page_200
+    # Row 201 (index 200) must step to row 202 (index 201) and appear current in the pane.
+    _, page_201 = _get(http, f"/e/{ids[200]}?kind=post")
+    assert f'<a class="step" href="/e/{ids[201]}?kind=post" rel="next"' in page_201
+    assert f'href="/e/{ids[200]}?kind=post" aria-current="page"' in page_201
+    # Last row (index 204) finishes back to the filtered feed.
+    _, page_last = _get(http, f"/e/{ids[204]}?kind=post")
+    assert '<a class="step" href="/?kind=post" title="Finish (J)">Finish' in page_last
+
+
+def test_show_more_appears_past_page_size_and_loads_next_page(conn, http, monkeypatch):
+    from agent_inbox import web
+
+    monkeypatch.setattr(web, "FEED_PAGE_SIZE", 5)
+    ids = _seed_entries(conn, 12, kind="post", state="unread", prefix="m", start_hours_ago=100)
+
+    def page_rows(body: str) -> list[str]:
+        return re.findall(r'<a class="row[^"]*" href="/e/(ib-[^"?]+)', body)
+
+    def more_link(body: str) -> str | None:
+        match = re.search(r'<p class="more"><a class="btn" href="([^"]+)">Show more</a></p>', body)
+        return html.unescape(match.group(1)) if match else None
+
+    _, p1 = _get(http, "/?kind=post")
+    assert page_rows(p1) == ids[:5]
+    href1 = more_link(p1)
+    assert href1 is not None and "kind=post" in href1 and "after=" in href1
+
+    _, p2 = _get(http, href1)
+    assert page_rows(p2) == ids[5:10]
+    href2 = more_link(p2)
+    assert href2 is not None
+
+    _, p3 = _get(http, href2)
+    assert page_rows(p3) == ids[10:12]
+    assert more_link(p3) is None
+
+    # Sort by newest (cookie) pages in reverse order without skips or duplicates.
+    _, newest_p1 = _get(http, "/?kind=post", headers={"Cookie": "ib_sort=newest"})
+    assert page_rows(newest_p1) == list(reversed(ids))[:5]
+    _, newest_p2 = _get(http, more_link(newest_p1), headers={"Cookie": "ib_sort=newest"})
+    assert page_rows(newest_p2) == list(reversed(ids))[5:10]
+
+    # A view that fits in one page does not show the link.
+    _, small = _get(http, "/?kind=ask")
+    assert more_link(small) is None
+
+
+def test_intent_filter_reaches_entries_past_200_rows(conn, http):
+    _seed_entries(conn, 205, kind="post", state="unread", prefix="i", start_hours_ago=500, topic_path=[ROOT])
+    late = _seed_entries(conn, 1, kind="post", state="unread", prefix="z", start_hours_ago=10, topic_path=[OTHER])[0]
+    _, feed = _get(http, "/")
+    assert f'<option value="{ROOT["id"]}">' in feed
+    assert f'<option value="{OTHER["id"]}">' in feed
+    _, narrowed = _get(http, f"/?intent={OTHER['id']}")
+    assert late in narrowed
