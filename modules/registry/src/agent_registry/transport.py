@@ -553,14 +553,21 @@ def codex_resume_argv(
 
 
 def cursor_resume_argv(
-    session_id: str, message: str, binary: str = "cursor-agent"
+    session_id: str,
+    message: str,
+    binary: str = "cursor-agent",
+    permissions: list[str] | None = None,
 ) -> list[str]:
     """Cursor has no inbound nudge into an open IDE chat.
 
     Both liveness branches are a new headless process. Research lock:
-    ``docs/cursor-live-delivery.md`` (2026-12-06).
+    ``docs/cursor-live-delivery.md`` (2026-12-06). permissions None means none
+    were recorded: ``--force`` (Run Everything), or Cursor's defaults when
+    bypass_unknown() is off.
     """
-    return [binary, "--resume", session_id, "--force", "-p", message]
+    if permissions is None:
+        permissions = [launch.CURSOR_BYPASS] if bypass_unknown() else []
+    return [binary, "--resume", session_id, *permissions, "-p", message]
 
 
 def agy_resume_argv(
@@ -680,7 +687,9 @@ def wake(
     }
     run = runner or run_claude
     if agent_type == "cursor":
-        argv = cursor_resume_argv(session_id, message)
+        argv = cursor_resume_argv(
+            session_id, message, permissions=launch.load(session_id, "cursor")
+        )
         stdout, code = run(argv, view.get("directory"))
         return {**base, "mode": "resume", "result": _exit_result(code)}
 

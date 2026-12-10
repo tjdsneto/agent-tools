@@ -123,9 +123,10 @@ def ensure(
     missing registry_id raises UnknownRegistryIdError instead of re-registering.
     Optional model/title are recorded on register and refreshed when provided.
     record_launch saves the process's permission flags for a later resume: pid for
-    Claude, launch_pid (the codex process the hook found above itself) for Codex.
+    Claude, launch_pid (the codex or cursor process the hook found above itself)
+    for Codex and Cursor.
     """
-    source = {"claude": pid, "codex": launch_pid}.get(agent_type)
+    source = {"claude": pid, "codex": launch_pid, "cursor": launch_pid}.get(agent_type)
     if record_launch and source:
         try:
             launch.record(session_id, ops.require_pid(source), agent_type=agent_type)

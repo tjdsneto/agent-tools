@@ -246,14 +246,16 @@ def _parent_from_process(agent_type: str, session_id: str, own_pid: int | None) 
     return process_parent.match_parent(pids, rows, session_id, own_pid)
 
 
-def _codex_launch_pid(agent_type: str) -> int | None:
-    """The codex process this ensure runs under. The daemon is outside that tree, so it is found here."""
-    if agent_type != "codex":
-        return None
+def _launch_pid(agent_type: str) -> int | None:
+    """The codex or cursor process this ensure runs under. The daemon is outside that tree, so it is found here."""
     try:
-        return launch.find_codex_pid(os.getpid())
+        if agent_type == "codex":
+            return launch.find_codex_pid(os.getpid())
+        if agent_type == "cursor":
+            return launch.find_cursor_pid(os.getpid())
     except Exception:
         return None
+    return None
 
 
 def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
@@ -324,7 +326,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "provider": args.provider,
             "no_replace": args.no_replace,
             "record_launch": record_launch,
-            "launch_pid": _codex_launch_pid(args.agent_type) if record_launch else None,
+            "launch_pid": _launch_pid(args.agent_type) if record_launch else None,
             **_address(args),
         }
     if cmd == "heartbeat":

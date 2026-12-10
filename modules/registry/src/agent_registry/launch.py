@@ -180,6 +180,102 @@ def find_codex_pid(start: int, *, ancestors_of=None, argv_of=None) -> int | None
     return None
 
 
+# `cursor-agent` permission flags, kept for a later `--resume`. `--force` /
+# `--yolo` are "Run Everything": force-allow unless explicitly denied, so they
+# are the full-permission fallback an unrecorded resume gets (as `--yolo` maps
+# to `--force`, the longer-lived spelling).
+CURSOR_BYPASS = "--force"
+CURSOR_SWITCHES = {
+    "--force": CURSOR_BYPASS, "-f": CURSOR_BYPASS, "--yolo": CURSOR_BYPASS,
+    "--plan": "--plan",
+    "--auto-review": "--auto-review",
+    "--approve-mcps": "--approve-mcps",
+    "--trust": "--trust",
+}
+# Permission options that take one value.
+CURSOR_SINGLE = frozenset({"--mode", "--sandbox"})
+# Every other Cursor option that takes a value, so its value is not read as the
+# first positional prompt (or, worse, as a not-a-session subcommand).
+# `--resume` takes an optional chat id.
+CURSOR_VALUED = frozenset({
+    "-m", "--model", "-e", "--endpoint", "-H", "--header", "--api-key",
+    "--output-format", "--workspace", "--add-dir", "--plugin-dir",
+    "-w", "--worktree", "--worktree-base", "--resume",
+    *CURSOR_SINGLE,
+})
+# Subcommands that are not a session of their own. A hook under one of these (a
+# background worker, the ACP server, or a management command) has no launch
+# flags to read. The IDE (`Cursor`) never reaches here: its permission mode
+# lives in config, not argv, so `find_cursor_pid` does not match it.
+CURSOR_NOT_A_SESSION = frozenset({
+    "worker", "acp", "login", "logout", "mcp", "plugin", "status", "whoami",
+    "models", "team", "bedrock", "about", "update", "create-chat",
+    "generate-rule", "rule", "ls", "help",
+    "install-shell-integration", "uninstall-shell-integration",
+})
+
+
+def cursor_args(argv: list[str]) -> list[str] | None:
+    """The permission flags in a `cursor-agent` argv, as flags `cursor-agent --resume` accepts.
+
+    None when the process is not a session launch (a worker, acp, create-chat, or
+    a management subcommand). The bash wrapper renames the node process to
+    ``cursor-agent`` and prepends its node flags and the ``index.js`` entrypoint
+    before the real arguments; those are skipped, not read as the subcommand.
+    """
+    out: list[str] = []
+    first_positional = True
+    passed_entrypoint = False
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--":
+            break
+        if not arg.startswith("-") or arg == "-":
+            # `…/index.js` is the node entrypoint the wrapper injects, not a
+            # subcommand or prompt. Only the positional after it can be one.
+            if not passed_entrypoint and Path(arg).name == "index.js":
+                passed_entrypoint = True
+                i += 1
+                continue
+            if first_positional and arg in CURSOR_NOT_A_SESSION:
+                return None
+            first_positional = False
+            i += 1
+            continue
+        name, eq, inline = arg.partition("=")
+        if name in CURSOR_SWITCHES:
+            out.append(CURSOR_SWITCHES[name])
+        elif name in CURSOR_SINGLE:
+            if eq:
+                out += [name, inline]
+            elif i + 1 < len(argv) and not argv[i + 1].startswith("-"):
+                out += [name, argv[i + 1]]
+                i += 1
+        elif name in CURSOR_VALUED:
+            if not eq and i + 1 < len(argv) and not argv[i + 1].startswith("-"):
+                i += 1
+        i += 1
+    return out
+
+
+CURSOR_BINARIES = frozenset({"cursor-agent", "agent"})
+
+
+def find_cursor_pid(start: int, *, ancestors_of=None, argv_of=None) -> int | None:
+    """The nearest headless `cursor-agent` process above start. The hook runs under it.
+
+    The IDE (`Cursor`) is deliberately not matched: its permission mode lives in
+    config, not argv, so there is nothing to record from it.
+    """
+    argv_of = argv_of or process_argv
+    for pid in (ancestors_of or ancestor_pids)(start):
+        argv = argv_of(pid)
+        if argv and Path(argv[0]).name in CURSOR_BINARIES:
+            return pid
+    return None
+
+
 def path(session_id: str, agent_type: str = "claude") -> Path:
     return data_dir() / "launch" / agent_type / f"{session_id.strip().replace('/', '_')}.json"
 
@@ -192,7 +288,12 @@ def record(session_id: str, pid: int, *, argv_of=None, agent_type: str = "claude
     argv = (argv_of or process_argv)(pid)
     if not argv:
         return None
-    args = codex_args(argv[1:]) if agent_type == "codex" else permission_args(argv[1:])
+    if agent_type == "codex":
+        args = codex_args(argv[1:])
+    elif agent_type == "cursor":
+        args = cursor_args(argv[1:])
+    else:
+        args = permission_args(argv[1:])
     if args is None:
         return None
     target = path(session_id, agent_type)
