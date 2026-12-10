@@ -7,13 +7,13 @@ import re
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlencode, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 from zoneinfo import ZoneInfo
 
 from markdown_it import MarkdownIt
 from psycopg.types.json import Jsonb
 
-from agent_inbox import db, grouping, store, topic_graph, topics
+from agent_inbox import artifacts, db, grouping, store, topic_graph, topics
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT, NOTIFY_CHANNEL
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.frame import bridged
@@ -300,6 +300,41 @@ dialog.review textarea {{ min-height: 96px; }}
 dialog.review menu {{ display: flex; gap: 8px; justify-content: flex-end; margin: 0; padding: 0; }}
 dialog.review menu .btn {{ min-height: 44px; }}
 dialog.review menu .btn.primary {{ width: auto; }}
+.art-chip {{ display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; padding: 6px 12px;
+  border-radius: 10px; background: var(--surf); color: var(--ink); text-decoration: none; font-weight: 550; }}
+.art-chip:hover {{ background: var(--line); }}
+.art-chip svg {{ flex: none; width: 16px; height: 16px; color: var(--link); }}
+.art-chip span {{ min-width: 0; overflow-wrap: anywhere; }}
+.art-chip small {{ flex: none; color: var(--mute); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }}
+.sum .art-chip {{ background: var(--bg); }}
+.art-missing {{ color: var(--mute); }}
+.attachments {{ margin: 0 0 20px; }}
+.attachments h2 {{ margin: 0 0 4px; font-size: 16px; }}
+.attachments ul {{ list-style: none; margin: 0; padding: 0; }}
+.attachments li {{ border-bottom: 1px solid var(--line); }}
+.attachments li:last-child {{ border-bottom: 0; }}
+.attachments a {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 0;
+  color: inherit; text-decoration: none; }}
+.attachments a:hover b {{ text-decoration: underline; }}
+.attachments b {{ min-width: 0; font-weight: 550; color: var(--link); overflow-wrap: anywhere; }}
+.attachments small {{ flex: none; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
+dialog.viewer {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
+  width: min(46rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: min(85dvh, 760px); margin: auto; }}
+dialog.viewer[open] {{ display: flex; flex-direction: column; }}
+dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
+.viewer-head {{ flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border-bottom: 1px solid var(--line); }}
+.viewer-meta {{ min-width: 0; flex: 1; }}
+.viewer-name {{ margin: 0; font: 600 15px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }}
+.viewer-info {{ display: block; margin-top: 2px; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
+.viewer-close {{ flex: none; min-height: 44px; }}
+.viewer-body {{ flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; -webkit-overflow-scrolling: touch; }}
+.viewer-body .viewer-note {{ margin: 0 0 12px; }}
+.viewer-text {{ margin: 0; font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap;
+  overflow-wrap: anywhere; tab-size: 4; }}
+@media (max-width: 599px) {{
+  dialog.viewer {{ width: calc(100vw - 16px); max-width: calc(100vw - 16px); max-height: calc(100dvh - 24px); }}
+}}
 .crumbs ol {{ display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0 0 6px; padding: 0; list-style: none;
   color: var(--mute); font-size: 14px; line-height: 1.4; }}
 .crumbs li + li::before {{ content: "›"; margin-right: 6px; }}
@@ -454,9 +489,9 @@ if (target && target.closest(".tree")) {
 // Filters apply as soon as one changes; the panel closes on Escape or a click outside it.
 document.querySelectorAll(".filt select").forEach((el) => el.addEventListener("change", () => el.form.requestSubmit()));
 const filt = document.querySelector(".filt");
-// J presses Next (or Finish), K goes back to the inbox and E dismisses, unless a field has the keys.
+// J presses Next (or Finish), K goes back to the inbox and E dismisses, unless a field or dialog has the keys.
 document.addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]") || e.target.closest("input, textarea, select, [contenteditable]")) return;
   const keys = { j: "a.step", k: "a.back", e: "[data-dismiss]" };
   const to = keys[e.key] ? document.querySelector(keys[e.key]) : null;
   if (to) { e.preventDefault(); to.click(); }
@@ -475,6 +510,56 @@ const openReview = document.querySelector("[data-open-review]");
 if (reviewDialog && openReview) {
   openReview.addEventListener("click", () => reviewDialog.showModal());
   reviewDialog.querySelector("[data-close-review]").addEventListener("click", () => reviewDialog.close());
+}
+const viewerDialog = document.querySelector("dialog.viewer");
+const viewerName = viewerDialog && viewerDialog.querySelector(".viewer-name");
+const viewerInfo = viewerDialog && viewerDialog.querySelector(".viewer-info");
+const viewerNote = viewerDialog && viewerDialog.querySelector(".viewer-note");
+const viewerText = viewerDialog && viewerDialog.querySelector(".viewer-text");
+const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? (n / 1024).toFixed(1) + " KB" : n + " bytes";
+let viewerReq = 0;
+async function openArtifact(name, href, sizeHint) {
+  if (!viewerDialog || !viewerName || !viewerText) return;
+  const reqId = ++viewerReq;
+  const url = href || (location.pathname.replace(/\\/$/, "") + "/a/" + encodeURIComponent(name));
+  viewerName.textContent = name;
+  viewerInfo.textContent = Number.isFinite(sizeHint) ? fmtSize(sizeHint) : "";
+  viewerNote.hidden = true;
+  viewerNote.textContent = "";
+  viewerText.textContent = "Loading…";
+  if (!viewerDialog.open) viewerDialog.showModal();
+  try {
+    const resp = await fetch(url, { credentials: "same-origin" });
+    if (reqId !== viewerReq) return;
+    if (!resp.ok) throw new Error("Could not load file (" + resp.status + ")");
+    const total = parseInt(resp.headers.get("X-Artifact-Size") || "", 10);
+    const trunc = resp.headers.get("X-Artifact-Truncated") === "1";
+    const body = await resp.text();
+    if (reqId !== viewerReq) return;
+    if (Number.isFinite(total)) viewerInfo.textContent = fmtSize(total);
+    if (trunc) {
+      viewerNote.textContent = "Showing the first " + fmtSize(body.length) + " of " + fmtSize(total) + ".";
+      viewerNote.hidden = false;
+    }
+    viewerText.textContent = body;
+  } catch (err) {
+    if (reqId !== viewerReq) return;
+    viewerText.textContent = "";
+    viewerNote.textContent = err && err.message ? err.message : "Could not load file.";
+    viewerNote.hidden = false;
+  }
+}
+if (viewerDialog) {
+  viewerDialog.querySelector("[data-close-viewer]").addEventListener("click", () => viewerDialog.close());
+  viewerDialog.addEventListener("click", (e) => { if (e.target === viewerDialog) viewerDialog.close(); });
+  document.addEventListener("click", (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const link = e.target.closest("a[data-artifact]");
+    if (!link) return;
+    e.preventDefault();
+    const size = parseInt(link.dataset.artifactSize || "", 10);
+    openArtifact(link.dataset.artifact, link.getAttribute("href"), Number.isFinite(size) ? size : NaN);
+  });
 }
 document.querySelectorAll("form").forEach((form) => {
   form.addEventListener("submit", (e) => {
@@ -587,7 +672,7 @@ document.querySelectorAll("[data-ticks]").forEach((el) => {
     });
   }
   document.addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]") || e.target.closest("input, textarea, select, [contenteditable]")) return;
     if (e.key === "Escape" && body.classList.contains("pane-open")) { e.preventDefault(); body.classList.remove("pane-open"); sync(); return; }
     if (e.key === "l" || e.key === "L") { e.preventDefault(); toggle(); }
   });
@@ -621,6 +706,10 @@ if (frame) {
       frame.style.height = Math.ceil(h) + "px";
       return;
     }
+    if (e.data.inbox === "artifact" && typeof e.data.value === "string") {
+      openArtifact(e.data.value);
+      return;
+    }
     // A click on a choice inside the picture pre-selects that option and never sends: only the form answers.
     // Only this entry's frame may ask, and only for one of the options it was given.
     if (e.data.inbox !== "choice" || !frame.dataset.choices) return;
@@ -636,7 +725,11 @@ if (frame) {
 es.onmessage = () => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || (filt && filt.open)) { document.getElementById("stale").hidden = false; catchUp(); return; }
+  if (dirty || (filt && filt.open) || document.querySelector("dialog[open]")) {
+    document.getElementById("stale").hidden = false;
+    catchUp();
+    return;
+  }
   location.reload();
 };
 </script>
@@ -678,6 +771,165 @@ _MD = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table"
 
 def _md(text: str) -> str:
     return _MD.render(text)
+
+
+_FILE_ICON = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M6 3h5.5L15 6.5V17H6z"/><path d="M11 3v4h4"/></svg>'
+)
+_CODE_BLOCK = re.compile(r"(<pre\b[\s\S]*?</pre>|<code\b[\s\S]*?</code>)", re.IGNORECASE)
+_TAG_OR_LINK = re.compile(r"(<a\b[\s\S]*?</a>|<[^>]+>)", re.IGNORECASE)
+_ART_ANCHOR = re.compile(r'<a href="artifact:([^"]+)">([\s\S]*?)</a>')
+_ART_PLACEHOLDER = re.compile(r"\{\{\s*artifact:([^}\s]+)\s*\}\}")
+_ART_BARE = re.compile(r"\bartifact:([A-Za-z0-9][A-Za-z0-9._-]{0,99})")
+_ART_MD_LINK = re.compile(r"\[([^\]]+)\]\(artifact:([^)\s]+)\)")
+
+
+def _fmt_size(n: int) -> str:
+    if n >= 1048576:
+        return f"{n / 1048576:.1f} MB"
+    if n >= 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n} bytes"
+
+
+def _artifact_anchor(entry_id: str, item: dict, inner_html: str, frame_origin: str, *, chip: bool = False) -> str:
+    name = item["name"]
+    if item.get("kind") == "text":
+        size = int(item.get("size") or 0)
+        href = f"/e/{quote(entry_id)}/a/{quote(name)}"
+        if chip:
+            return (
+                f'<a class="art-link art-chip" href="{_esc(href)}" data-artifact="{_esc(name)}" '
+                f'data-artifact-size="{size}">{_FILE_ICON}<span>{inner_html}</span>'
+                f'<small>{_esc(_fmt_size(size))}</small></a>'
+            )
+        return (
+            f'<a class="art-link" href="{_esc(href)}" data-artifact="{_esc(name)}" '
+            f'data-artifact-size="{size}">{inner_html}</a>'
+        )
+    if item.get("kind") == "embed":
+        target = (item.get("embed") or {}).get("link") or "#"
+    else:
+        target = f"{frame_origin.rstrip('/')}{artifacts.url_for(entry_id, item)}"
+    cls = ' class="art-link art-chip"' if chip else ""
+    return f'<a{cls} href="{_esc(target)}" target="_blank" rel="noopener">{inner_html}</a>'
+
+
+def _replace_bare_artifacts(
+    segment: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
+) -> str:
+    if "artifact:" not in segment or not by_name:
+        return segment
+    out: list[str] = []
+    for part in _TAG_OR_LINK.split(segment):
+        if not part or part.startswith("<"):
+            out.append(part)
+            continue
+
+        def bare(m: re.Match) -> str:
+            name = m.group(1)
+            item = by_name.get(name)
+            if item is None:
+                return m.group(0)
+            seen.add(name)
+            return _artifact_anchor(entry_id, item, _esc(name), frame_origin)
+
+        out.append(_ART_BARE.sub(bare, part))
+    return "".join(out)
+
+
+def _md_with_artifacts(
+    text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
+) -> str:
+    rendered = _md(text)
+    if "artifact:" not in rendered:
+        return rendered
+
+    def anchor(m: re.Match) -> str:
+        name = html.unescape(m.group(1))
+        inner = m.group(2)
+        item = by_name.get(name)
+        if item is None:
+            return f'<span class="art-missing">{inner} [missing artifact: {_esc(name)}]</span>'
+        seen.add(name)
+        return _artifact_anchor(entry_id, item, inner, frame_origin)
+
+    rendered = _ART_ANCHOR.sub(anchor, rendered)
+    chunks: list[str] = []
+    for i, chunk in enumerate(_CODE_BLOCK.split(rendered)):
+        if i % 2 == 1 or "artifact:" not in chunk:
+            chunks.append(chunk)
+            continue
+
+        def placeholder(m: re.Match) -> str:
+            name = html.unescape(m.group(1))
+            item = by_name.get(name)
+            if item is None:
+                return f'<span class="art-missing">[missing artifact: {_esc(name)}]</span>'
+            seen.add(name)
+            return _artifact_anchor(entry_id, item, _esc(name), frame_origin, chip=True)
+
+        with_placeholders = _ART_PLACEHOLDER.sub(placeholder, chunk)
+        chunks.append(_replace_bare_artifacts(with_placeholders, entry_id, by_name, frame_origin, seen))
+    return "".join(chunks)
+
+
+def _reply_with_artifacts(
+    text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
+) -> str:
+    escaped = _esc(text)
+    if "artifact:" not in escaped or not by_name:
+        return escaped
+
+    def md_link(m: re.Match) -> str:
+        name = html.unescape(m.group(2))
+        item = by_name.get(name)
+        if item is None:
+            return m.group(0)
+        seen.add(name)
+        return _artifact_anchor(entry_id, item, m.group(1), frame_origin)
+
+    def placeholder(m: re.Match) -> str:
+        name = html.unescape(m.group(1))
+        item = by_name.get(name)
+        if item is None:
+            return m.group(0)
+        seen.add(name)
+        return _artifact_anchor(entry_id, item, _esc(name), frame_origin, chip=True)
+
+    out = _ART_MD_LINK.sub(md_link, escaped)
+    out = _ART_PLACEHOLDER.sub(placeholder, out)
+    return _replace_bare_artifacts(out, entry_id, by_name, frame_origin, seen)
+
+
+def _viewer_dialog() -> str:
+    return (
+        '<dialog class="viewer" aria-labelledby="viewer-title">'
+        '<div class="viewer-head"><div class="viewer-meta">'
+        '<h2 id="viewer-title" class="viewer-name"></h2><span class="viewer-info"></span></div>'
+        '<button class="btn viewer-close" type="button" data-close-viewer>Close</button></div>'
+        '<div class="viewer-body"><p class="notice warn viewer-note" role="status" hidden></p>'
+        '<pre class="viewer-text"></pre></div></dialog>'
+    )
+
+
+def _attachments(entry: dict, seen: set[str]) -> str:
+    unmentioned = [
+        item for item in (entry.get("artifacts") or [])
+        if item.get("kind") == "text" and item["name"] not in seen
+    ]
+    if not unmentioned:
+        return ""
+    eid = quote(entry["id"])
+    rows = "".join(
+        f'<li><a class="art-link" href="/e/{eid}/a/{quote(item["name"])}" '
+        f'data-artifact="{_esc(item["name"])}" data-artifact-size="{int(item.get("size") or 0)}">'
+        f'<b>{_esc(item["name"])}</b><small>{_esc(_fmt_size(int(item.get("size") or 0)))}</small></a></li>'
+        for item in unmentioned
+    )
+    return f'<section class="attachments" aria-label="Attached files"><h2>Attached files</h2><ul>{rows}</ul></section>'
 
 
 def _env_origins(name: str) -> list[str]:
@@ -1354,18 +1606,23 @@ def _answered(entry: dict) -> str:
     )
 
 
-def _thread(entry: dict) -> str:
+def _thread(
+    entry: dict, frame_origin: str = "", by_name: dict[str, dict] | None = None, seen: set[str] | None = None,
+) -> str:
     events = entry.get("thread") or []
     if not events:
         return ""
     delivered = (entry.get("delivery") or {}).get("delivered_seq") or 0
     failed = set((entry.get("delivery") or {}).get("failed_seqs") or [])
+    items = by_name if by_name is not None else {}
+    mentioned = seen if seen is not None else set()
 
     def bubble(event: dict) -> str:
         when = f'<time>{_esc(_clock(event.get("at")))}</time>'
         if event.get("type") != "followup":
             page = "<small>New version of the picture above.</small>" if event.get("html") is not None else ""
-            return f'<div class="msg agent">{_esc(event.get("text") or "")}{page}<span class="when">{when}</span></div>'
+            body = _reply_with_artifacts(event.get("text") or "", entry["id"], items, frame_origin, mentioned)
+            return f'<div class="msg agent">{body}{page}<span class="when">{when}</span></div>'
         state = "delivered" if event["seq"] <= delivered and event["seq"] not in failed else "sent"
         return (
             f'<div class="msg me" data-ticks="{_esc(entry["id"])}:f{event["seq"]}" data-state="{state}">'
@@ -1510,11 +1767,19 @@ def _entry_page(
         f'<div class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{drop}</div>'
     )
     review_button, review_saved, review_dialog = _review_box(entry, then)
+    origin = (frame_origin or _frame_origin()).rstrip("/")
+    items = entry.get("artifacts") or []
+    by_name = {item["name"]: item for item in items}
+    seen_artifacts: set[str] = set()
+    page_html = store.current_html(entry)
+    if page_html:
+        seen_artifacts.update(_ART_BARE.findall(page_html))
     if entry.get("summary"):
-        parts.append(f'<div class="md sum">{_md(entry["summary"])}</div>')
-    if store.current_html(entry) or entry.get("artifacts"):
+        parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+    has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
+    if has_frame:
         # The version in the address makes a newer page a new src, which a touched page swaps in place.
-        src = f"{(frame_origin or _frame_origin()).rstrip('/')}/h/{eid}?v={entry.get('html_version') or 0}"
+        src = f"{origin}/h/{eid}?v={entry.get('html_version') or 0}"
         choices, note = "", "Reference only. Answer below."
         if bridged(entry):
             ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
@@ -1525,7 +1790,9 @@ def _entry_page(
             f"<p>{_esc(note)}</p></div>"
         )
     if entry.get("detail"):
-        parts.append(f'<div class="md detail">{_md(entry["detail"])}</div>')
+        parts.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+    thread_html = _thread(entry, origin, by_name, seen_artifacts)
+    parts.append(_attachments(entry, seen_artifacts))
     source = entry.get("source") or {}
     if source.get("url"):
         parts.append(f'<p class="source"><a href="{_esc(source["url"])}" target="_blank" rel="noopener">Open source</a></p>')
@@ -1571,7 +1838,7 @@ def _entry_page(
             review_saved = ""
     if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
         parts.append(_held_delivery_notice(entry["id"], followup=True))
-    parts.append(_thread(entry))
+    parts.append(thread_html)
     if (entry.get("asker") or {}).get("session_id"):
         parts.append(
             f'<form class="follow" method="post" action="/e/{eid}/followup{then}"><h2>Follow up</h2><div class="pair">'
@@ -1582,6 +1849,7 @@ def _entry_page(
     elif review_button:
         parts.append(f'<div class="pair clarify">{review_button}</div>{review_saved}')
     parts.append(review_dialog)
+    parts.append(_viewer_dialog())
     # After the follow-up form, so the thread and its reply box stay together.
     parts.append(_on_topic(related or [], vq))
     parts.append("</main>" + ("</div>" if sidebar is not None else "") + _SCRIPT)
@@ -1809,6 +2077,10 @@ class InboxHandler(BaseHTTPRequestHandler):
                     views = topic_graph.build(tree, store.entry_states(conn, topic_graph.asked_entries(tree)))
                 self._html(200, _topics_page(views, finished, waiting=open_count(conn)), cookie=cookie)
             return
+        art = re.fullmatch(r"/e/([^/]+)/a/([^/]+)", path)
+        if method == "GET" and art:
+            self._artifact_text(unquote(art.group(1)), unquote(art.group(2)))
+            return
         match = re.fullmatch(r"/e/([^/]+)", path)
         if method == "GET" and match:
             self._show(match.group(1), 200, None, _query_value(qs, "next"), qs)
@@ -1821,6 +2093,26 @@ class InboxHandler(BaseHTTPRequestHandler):
             self._batch(qs)
             return
         self._bytes(404, b"not found", "text/plain; charset=utf-8")
+
+    def _artifact_text(self, entry_id: str, name: str) -> None:
+        """Bounded UTF-8 text from the entry's stored artifacts only; never reads disk."""
+        with db.connect() as conn:
+            result = artifacts.read_text_preview(conn, entry_id, name)
+        if result is None:
+            self._bytes(404, b"not found", "text/plain; charset=utf-8")
+            return
+        text, total_size, truncated = result
+        payload = text.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "private, no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+        self.send_header("X-Artifact-Size", str(total_size))
+        self.send_header("X-Artifact-Truncated", "1" if truncated else "0")
+        self.end_headers()
+        self.wfile.write(payload)
 
     def _show(
         self, entry_id: str, status: int, error: str | None, after: str | None = None, qs: dict | None = None,

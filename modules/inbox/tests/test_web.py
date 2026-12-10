@@ -6,7 +6,7 @@ from http.client import HTTPConnection
 import pytest
 from psycopg.types.json import Jsonb
 
-from agent_inbox import store, topics
+from agent_inbox import artifacts, store, topics
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
 
@@ -960,3 +960,82 @@ def test_held_followup_shows_guidance_notice(conn, http):
     _, page = _get(http, f"/e/{e['id']}")
     assert "The session held the last follow-up" in page
     assert f"agt inbox get {e['id']}" in page
+
+
+def _get_raw(http, path, headers=None):
+    conn = HTTPConnection(http[0], http[1], timeout=5)
+    conn.request("GET", path, headers=headers or {})
+    resp = conn.getresponse()
+    return resp.status, dict(resp.getheaders()), resp.read()
+
+
+def test_text_artifact_mentions_open_in_entry_viewer_and_keep_access_checks(conn, http, tmp_path, monkeypatch):
+    notes = tmp_path / "notes.md"
+    notes.write_text("# Notes\n\n<script>alert(1)</script>\n")
+    diff = tmp_path / "patch.diff"
+    diff.write_text("+added\n-removed\n")
+    extra = tmp_path / "extra.txt"
+    extra.write_text("unmentioned attachment\n")
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+    files = artifacts.to_items([str(notes), str(diff), str(extra), str(shot)], None)
+
+    e = store.create_entry(
+        conn, "ask",
+        validate_request({
+            "title": "Review the notes",
+            "summary": "Read [the notes](artifact:notes.md) and `artifact:notes.md`.",
+            "detail": "Also {{artifact:patch.diff}} and [missing](artifact:nope.txt) and [disk](file:///etc/passwd).",
+            "control": CHOICE,
+        }, "ask"),
+        engine="claude", session_id="s-1", files=files,
+    )
+    store.add_reply(conn, e["id"], "Updated via {{artifact:notes.md}}")
+
+    status, page = _get(http, f"/e/{e['id']}")
+    assert status == 200
+    assert f'href="/e/{e["id"]}/a/notes.md" data-artifact="notes.md"' in page
+    assert f'href="/e/{e["id"]}/a/patch.diff" data-artifact="patch.diff"' in page
+    assert "<code>artifact:notes.md</code>" in page
+    assert "[missing artifact: nope.txt]" in page
+    assert 'href="artifact:' not in page
+    assert 'href="file:' not in page
+    assert '<section class="attachments"' in page
+    assert f'href="/e/{e["id"]}/a/extra.txt" data-artifact="extra.txt"' in page
+    assert '<dialog class="viewer"' in page and "data-close-viewer" in page
+
+    # Entry with only text artifacts renders no iframe.
+    text_only = store.create_entry(
+        conn, "post",
+        validate_request({"title": "Log", "summary": "See [log](artifact:extra.txt)."}, "post"),
+        script="cron", files=artifacts.to_items([str(extra)], None),
+    )
+    _, text_page = _get(http, f"/e/{text_only['id']}")
+    assert "<iframe" not in text_page
+    assert '<section class="attachments"' not in text_page
+
+    # Stored text is served as plain text with sandbox/nosniff headers, never from disk.
+    notes.unlink()
+    st, hdrs, body = _get_raw(http, f"/e/{e['id']}/a/notes.md")
+    assert st == 200
+    assert body.decode() == "# Notes\n\n<script>alert(1)</script>\n"
+    assert hdrs["Content-Type"] == "text/plain; charset=utf-8"
+    assert hdrs["X-Content-Type-Options"] == "nosniff"
+    assert hdrs["Content-Security-Policy"] == "sandbox; default-src 'none'"
+    assert hdrs["X-Artifact-Truncated"] == "0"
+
+    # Existing artifact access checks hold on the text endpoint.
+    for bad in ("..%2F..%2Fetc%2Fpasswd", "%2Fetc%2Fpasswd", "..", "notes.md%00", "shot.png", "other.txt"):
+        assert _get_raw(http, f"/e/{e['id']}/a/{bad}")[0] == 404
+    assert _get_raw(http, f"/e/{e['id']}/a/../../etc/passwd")[0] == 404
+    assert _get_raw(http, f"/e/ib-none/a/notes.md")[0] == 404
+
+    monkeypatch.setenv("INBOX_ALLOW_INSECURE", "0")
+    assert _get_raw(http, f"/e/{e['id']}/a/notes.md", {"Tailscale-User-Login": "mallory@example.com"})[0] == 403
+    assert _get_raw(http, f"/e/{e['id']}/a/notes.md", {"Host": "evil.example"})[0] == 403
+    monkeypatch.setenv("INBOX_ALLOW_INSECURE", "1")
+
+    # Truncation flag when a text file exceeds the viewer byte bound.
+    monkeypatch.setattr(artifacts, "TEXT_VIEW_MAX_BYTES", 7)
+    st, hdrs, body = _get_raw(http, f"/e/{e['id']}/a/notes.md")
+    assert st == 200 and body == b"# Notes" and hdrs["X-Artifact-Truncated"] == "1"
