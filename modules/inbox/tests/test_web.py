@@ -925,3 +925,38 @@ def test_sort_orders_the_feed_and_next_follows_it(conn, http):
     # An unknown value falls back to the feed's own order (new was read just now, so it left Active).
     _, body = _get(http, "/?sort=bogus")
     assert body.index(f'href="/e/{mid["id"]}') < body.index(f'href="/e/{old["id"]}') and new["id"] not in body
+
+
+def test_held_delivery_shows_why_and_what_to_do(conn, http):
+    e = store.create_entry(conn, "ask", validate_request({"title": "Which split?", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    store.answer(conn, e["id"], "b", via="web")
+    delivery = {
+        "reachability": "live",
+        "attempts": 1,
+        "results": [{"at": "2026-12-09T12:00:00+00:00", "result": "held", "mode": "nudge"}],
+    }
+    conn.execute("UPDATE entries SET state = 'undelivered', delivery = %s WHERE id = %s", (Jsonb(delivery), e["id"]))
+    _, feed = _get(http, "/")
+    assert "Answered, held" in feed
+    _, page = _get(http, f"/e/{e['id']}")
+    assert '<span class="chip amber"><i></i>Answered, held</span>' in page
+    assert '<span class="chip amber"><i></i>Not delivered: held by the session</span>' in page
+    assert "The session held this answer" in page
+    assert "permission mode differs" in page
+    assert f"agt inbox get {e['id']}" in page
+    assert "dismiss this entry" in page
+    assert f'action="/e/{e["id"]}/dismiss"' in page
+
+
+def test_held_followup_shows_guidance_notice(conn, http):
+    e = store.create_entry(conn, "ask", validate_request({"title": "Which split?", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    seq = store.add_followup(conn, e["id"], "check this?", via="web")["seq"]
+    delivery = {
+        "reachability": "live",
+        "failed_seqs": [seq],
+        "results": [{"at": "2026-12-09T12:00:00+00:00", "result": "held", "mode": "nudge"}],
+    }
+    conn.execute("UPDATE entries SET delivery = %s WHERE id = %s", (Jsonb(delivery), e["id"]))
+    _, page = _get(http, f"/e/{e['id']}")
+    assert "The session held the last follow-up" in page
+    assert f"agt inbox get {e['id']}" in page

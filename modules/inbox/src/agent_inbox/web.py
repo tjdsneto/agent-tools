@@ -97,6 +97,8 @@ main {{ max-width: 720px; margin: 0 auto; padding: 20px max(16px, env(safe-area-
 .notice.err {{ background: var(--red-t); color: var(--red-i); }}
 .notice.warn {{ background: var(--amber-t); color: var(--amber-i); }}
 .notice a {{ color: inherit; font-weight: 600; }}
+.notice code {{ font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / .08); }}
+@media (prefers-color-scheme: dark) {{ .notice code {{ background: rgb(255 255 255 / .1); }} }}
 .chip {{ display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 13px;
   font-size: 13px; font-weight: 600; line-height: 1; white-space: nowrap; background: var(--grey-t); color: var(--grey-i); }}
 .chip i {{ width: 7px; height: 7px; border-radius: 50%; background: currentColor; }}
@@ -942,12 +944,19 @@ def _reach(delivery: dict) -> str:
     return label
 
 
+def _delivery_held(row: dict) -> bool:
+    results = (row.get("delivery") or {}).get("results") or []
+    return bool(results and isinstance(results[-1], dict) and results[-1].get("result") == "held")
+
+
 def _chip(row: dict) -> str:
     state = row["state"]
     delivery = row.get("delivery") or {}
     if row["kind"] == "ask" and state == "open":
         word = delivery.get("reachability")
         label, tone = (_reach(delivery), REACH_CHIP[word][1]) if word in REACH_CHIP else ("Needs answer", "blue")
+    elif row["kind"] == "ask" and state == "undelivered" and _delivery_held(row):
+        label, tone = "Answered, held", "amber"
     else:
         label, tone = STATE_CHIP.get(state, (state.capitalize(), "grey"))
     if row["kind"] == "ask" and state in DONE_STATES:
@@ -1255,6 +1264,16 @@ def _closed_notice(delivery: dict) -> str:
     return ""
 
 
+def _held_delivery_notice(entry_id: str, *, followup: bool = False) -> str:
+    what = "the last follow-up" if followup else "this answer"
+    end = "" if followup else ", then dismiss this entry"
+    return (
+        f'<p class="notice warn">The session held {what} (often because its permission mode differs), '
+        "so no more nudges will be sent. Give it in that session's chat "
+        f"(or tell the session to run <code>agt inbox get {_esc(entry_id)}</code>){end}.</p>"
+    )
+
+
 def _dismissable(entry: dict) -> bool:
     """Anything still in the feed can be dismissed: not archived, withdrawn, superseded, or already dismissed."""
     return entry["state"] not in HIDDEN_STATES and not _dismissed(entry)
@@ -1312,7 +1331,10 @@ def _answered(entry: dict) -> str:
         return ""
     delivery = entry.get("delivery") or {}
     if entry["state"] == "undelivered":
-        mark, state = '<span class="chip red"><i></i>Not delivered: the session never picked it up</span>', "failed"
+        if _delivery_held(entry):
+            mark, state = '<span class="chip amber"><i></i>Not delivered: held by the session</span>', "failed"
+        else:
+            mark, state = '<span class="chip red"><i></i>Not delivered: the session never picked it up</span>', "failed"
     elif entry["state"] == "delivered":
         words = "Delivered" + (", the session resumed to read it" if delivery.get("headless") else " to the session")
         mark, state = f'<span class="sent delivered">{_ticks("delivered")}{_esc(words)}</span>', "delivered"
@@ -1508,9 +1530,12 @@ def _entry_page(
     if source.get("url"):
         parts.append(f'<p class="source"><a href="{_esc(source["url"])}" target="_blank" rel="noopener">Open source</a></p>')
     parts.append(_answered(entry))
-    if entry["kind"] == "ask" and entry["state"] == "undelivered" and not _dismissed(entry):
-        # The answer already failed to land; dismiss only hides it from the feed.
-        parts.append(_dismiss_form(entry["id"], then))
+    if entry["kind"] == "ask" and entry["state"] == "undelivered":
+        if _delivery_held(entry):
+            parts.append(_held_delivery_notice(entry["id"]))
+        if not _dismissed(entry):
+            # The answer already failed to land; dismiss only hides it from the feed.
+            parts.append(_dismiss_form(entry["id"], then))
     if entry["kind"] == "ask" and entry["state"] == "open":
         delivery = entry.get("delivery") or {}
         parts.append(_closed_notice(delivery))
@@ -1544,6 +1569,8 @@ def _entry_page(
             )
             review_button = ""
             review_saved = ""
+    if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
+        parts.append(_held_delivery_notice(entry["id"], followup=True))
     parts.append(_thread(entry))
     if (entry.get("asker") or {}).get("session_id"):
         parts.append(
