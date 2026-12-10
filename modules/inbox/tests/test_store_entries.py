@@ -66,3 +66,77 @@ def test_list_orders_urgent_first_then_oldest_and_filters(conn):
     assert [e["id"] for e in store.list_entries(conn, states=["unread"])] == [post["id"]]
     assert len(store.list_entries(conn, limit=2)) == 2
     assert "html" not in store.list_entries(conn)[0]
+
+
+def test_list_needs_order_intent_filter_and_dismissed_in_sql(conn):
+    from psycopg.types.json import Jsonb
+
+    root = {"id": "tp-root", "title": "Root", "kind": "intent"}
+    plan = {"id": "tp-plan", "title": "Plan", "kind": "topic"}
+    fork = {"id": "tp-fork", "title": "Fork", "kind": "intent"}
+    topic_only = {"id": "tp-only", "title": "Topic only", "kind": "topic"}
+
+    expired_q = make_ask(conn, priority="urgent")
+    conn.execute("UPDATE entries SET state = 'expired', created_at = now() - interval '5 hours' WHERE id = %s", (expired_q["id"],))
+    dismissed_q = make_ask(conn, priority="urgent")
+    conn.execute(
+        "UPDATE entries SET state = 'undelivered', delivery = '{\"dismissed\": true}'::jsonb WHERE id = %s",
+        (dismissed_q["id"],),
+    )
+    unread_urgent = store.create_entry(conn, "post", validate_request({"title": "Urgent info", "priority": "urgent"}, "post"), script="x")
+    unread_normal = store.create_entry(conn, "post", validate_request({"title": "Normal info"}, "post"), script="x")
+    open_normal = make_ask(conn)
+    open_urgent = make_ask(conn, priority="urgent")
+
+    conn.execute("UPDATE entries SET topic_path = %s WHERE id = %s", (Jsonb([root, plan]), open_normal["id"]))
+    conn.execute("UPDATE entries SET topic_path = %s WHERE id = %s", (Jsonb([root, plan, fork]), open_urgent["id"]))
+    conn.execute("UPDATE entries SET topic_path = %s WHERE id = %s", (Jsonb([topic_only, plan]), unread_normal["id"]))
+
+    ids = [e["id"] for e in store.list_entries(conn, order="needs", exclude_dismissed=True)]
+    assert ids == [open_urgent["id"], open_normal["id"], unread_urgent["id"], unread_normal["id"], expired_q["id"]]
+    assert dismissed_q["id"] not in ids
+
+    assert [e["id"] for e in store.list_entries(conn, intent="tp-root")] == [open_normal["id"]]
+    assert [e["id"] for e in store.list_entries(conn, intent="tp-fork")] == [open_urgent["id"]]
+    assert [e["id"] for e in store.list_entries(conn, intent="tp-only")] == [unread_normal["id"]]
+    assert store.list_entries(conn, states=[]) == []
+    assert store.list_intents(conn, exclude_dismissed=True, order="needs") == [
+        ("tp-fork", "Fork"),
+        ("tp-root", "Root"),
+        ("tp-only", "Topic only"),
+    ]
+
+
+@pytest.mark.parametrize("order", ["needs", "oldest", "newest", "urgent", "updated", None])
+def test_list_entries_cursor_pagination_walks_all_orders_without_gaps(conn, order):
+    entries = []
+    for i in range(6):
+        prio = ("urgent", "normal", "low")[i % 3]
+        if i % 2 == 0:
+            e = make_ask(conn, priority=prio)
+            if i == 4:
+                conn.execute("UPDATE entries SET state = 'expired' WHERE id = %s", (e["id"],))
+        else:
+            e = store.create_entry(conn, "post", validate_request({"title": f"P{i}", "priority": prio}, "post"), script="x")
+        conn.execute(
+            "UPDATE entries SET created_at = now() - make_interval(hours => %s), updated_at = now() - make_interval(hours => %s) WHERE id = %s",
+            (10 - i, (i * 3) % 7, e["id"]),
+        )
+        entries.append(e)
+
+    expected = [e["id"] for e in store.list_entries(conn, order=order, limit=None)]
+    assert len(expected) == 6
+
+    collected = []
+    cursor = None
+    for _ in range(3):
+        page = store.list_entries(conn, order=order, limit=2, after=cursor)
+        collected.extend(e["id"] for e in page)
+        cursor = store.encode_cursor(page[-1], order)
+    assert collected == expected
+    assert store.list_entries(conn, order=order, limit=2, after=cursor) == []
+    # Invalid or mismatched cursors fall back cleanly to the first page.
+    assert [e["id"] for e in store.list_entries(conn, order=order, limit=2, after="not-a-cursor")] == expected[:2]
+    other = "oldest" if order != "oldest" else "newest"
+    wrong_cursor = store.encode_cursor(store.list_entries(conn, order=other, limit=1)[0], other)
+    assert [e["id"] for e in store.list_entries(conn, order=order, limit=2, after=wrong_cursor)] == expected[:2]
