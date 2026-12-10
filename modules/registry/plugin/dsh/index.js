@@ -5,6 +5,9 @@
  * Events: session/created → ensure, user/message → ping, turn/end → heartbeat,
  * session/disposed → end; title/model updates (session/title, model/selection,
  * request/header, request/context, agent/created) → ensure when changed.
+ * Title and model are read from the session itself (its logged `session/title` events,
+ * requestHeader()/requestContext()), never from other Cordis services: the plugin injects
+ * only `sessions`, and Cordis throws on reads of services it does not inject.
  * Fail open: never throw from a listener (a throw on session/created would veto creation).
  *
  * @module agent-registry-dsh
@@ -32,41 +35,50 @@ function nonEmptyString(value) {
 }
 
 /**
- * Read the current session title from tracked event state, optional Cordis
- * title/projection services, or direct properties on the session.
+ * Fold the latest logged `session/title` from the session's own event log.
+ * This is what dsh's SessionTitleService.get does (`foldSessionTitle(session.snapshotEvents())`),
+ * done here because the plugin cannot read that service: it injects only `sessions`, and
+ * Cordis throws on any other `ctx.<service>` read. A resumed session's log is seeded before
+ * `session/created`, so its stored title is found here even though no `session/title`
+ * `session/event` fires for it.
  * @param {object} session
- * @param {{ title?: string }} [tracked]
- * @param {object} [ctx]
  * @returns {string | undefined}
  */
-function readTitle(session, tracked, ctx) {
-  const direct = nonEmptyString(tracked?.title)
-  if (direct) return direct
+function foldLoggedTitle(session) {
   try {
-    const fromService = nonEmptyString(ctx?.sessionTitle?.get?.(session)?.title)
-    if (fromService) return fromService
+    const events = session?.snapshotEvents?.()
+    if (!Array.isArray(events)) return undefined
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i]?.type === 'session/title') return nonEmptyString(events[i]?.data?.title)
+    }
   } catch {
-    // optional service may be absent or unready
+    // fail open
   }
-  try {
-    const snap = ctx?.sessionProjections?.snapshot?.(session, ['title'])
-    const fromProj = nonEmptyString(snap?.values?.title)
-    if (fromProj) return fromProj
-  } catch {
-    // optional service may be absent or unready
-  }
-  return nonEmptyString(session?.title) ?? nonEmptyString(session?.header?.title)
+  return undefined
 }
 
 /**
- * Read the active model id from tracked event state, Session's folded
- * requestHeader/requestContext, optional Cordis projections/agents, or direct fields.
+ * Read the current session title from tracked event state, the session's logged
+ * `session/title` events, or direct properties on the session.
  * @param {object} session
- * @param {{ model?: string }} [tracked]
- * @param {object} [ctx]
+ * @param {{ title?: string }} [tracked]
  * @returns {string | undefined}
  */
-function readModel(session, tracked, ctx) {
+function readTitle(session, tracked) {
+  return nonEmptyString(tracked?.title)
+    ?? foldLoggedTitle(session)
+    ?? nonEmptyString(session?.title)
+    ?? nonEmptyString(session?.header?.title)
+}
+
+/**
+ * Read the active model id from tracked event state, the Session's folded
+ * requestHeader()/requestContext(), or direct fields.
+ * @param {object} session
+ * @param {{ model?: string }} [tracked]
+ * @returns {string | undefined}
+ */
+function readModel(session, tracked) {
   const direct = nonEmptyString(tracked?.model)
   if (direct) return direct
   try {
@@ -78,20 +90,6 @@ function readModel(session, tracked, ctx) {
   try {
     const fromCtx = nonEmptyString(session?.requestContext?.()?.model)
     if (fromCtx) return fromCtx
-  } catch {
-    // ignore
-  }
-  try {
-    const sel = ctx?.sessionProjections?.snapshot?.(session, ['modelSelection'])?.values?.modelSelection
-    const fromProj = nonEmptyString(sel?.next?.model) ?? nonEmptyString(sel?.lastUsed?.model)
-    if (fromProj) return fromProj
-  } catch {
-    // ignore
-  }
-  try {
-    const id = session?.id ?? session?.header?.id
-    const fromAgent = id ? nonEmptyString(ctx?.agents?.get?.(id)?.model?.current?.()?.model) : undefined
-    if (fromAgent) return fromAgent
   } catch {
     // ignore
   }
@@ -194,8 +192,8 @@ export function apply(ctx, deps = {}) {
   function syncMeta(session, patch = {}) {
     const prev = (session && typeof session === 'object' ? sessionMeta.get(session) : undefined) || {}
     const next = {
-      title: patch.title ?? readTitle(session, prev, ctx),
-      model: patch.model ?? readModel(session, prev, ctx),
+      title: patch.title ?? readTitle(session, prev),
+      model: patch.model ?? readModel(session, prev),
     }
     if (session && typeof session === 'object') {
       sessionMeta.set(session, next)

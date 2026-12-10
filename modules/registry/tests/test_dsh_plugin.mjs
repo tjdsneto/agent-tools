@@ -188,21 +188,37 @@ assert.equal(routed[5][2].model, 'deepseek-v4-pro')
 assert.equal(routed[6][2].title, 'Show dsh title and model')
 assert.equal(routed[6][2].model, 'deepseek-v4-pro')
 
-// Resumed session picks up title/model from ctx.sessionTitle and session.requestHeader() on session/created.
-const resumedCalls = []
-const resumedHandlers = {}
+// Resumed session: Desktop reopening an old chat creates the Session with its stored log as
+// seed, so no session/title session/event fires. The title must come from folding the
+// session's own log on session/created, without any Cordis service. The ctx below throws on
+// every read but `on`, as real Cordis does for a service the plugin does not inject.
+function cordisLikeCtx(onFn) {
+  return new Proxy({}, {
+    get(_target, prop) {
+      if (prop === 'on') return onFn
+      throw new Error(`cannot get property "${String(prop)}" without inject`)
+    },
+  })
+}
+const resumedLog = [
+  { type: 'request/header', seq: 0, data: { header: { config: { provider: 'deepseek-official', model: 'deepseek-flash' } }, reason: 'initial' } },
+  { type: 'user/message', seq: 1, data: {} },
+  { type: 'session/title', seq: 2, data: { title: 'fallback title' } },
+  { type: 'session/title', seq: 3, data: { title: 'Old chat title' } },
+  { type: 'turn/end', seq: 4, data: {} },
+]
 const resumedSession = {
   id: 'sess-resumed-1',
   header: { id: 'sess-resumed-1', cwd: '/tmp/dsh-resumed' },
-  requestHeader: () => ({ config: { provider: 'deepseek-official', model: 'deepseek-flash' } }),
+  snapshotEvents: () => Object.freeze([...resumedLog]),
+  requestHeader: () => resumedLog[0].data.header,
 }
+const resumedCalls = []
+const resumedHandlers = {}
 apply(
-  {
-    sessionTitle: { get: (s) => (s === resumedSession ? { title: 'Resumed chat' } : undefined) },
-    on(event, fn) {
-      resumedHandlers[event] = fn
-    },
-  },
+  cordisLikeCtx((event, fn) => {
+    resumedHandlers[event] = fn
+  }),
   {
     run(event, sess, opts) {
       resumedCalls.push([event, payloadFor(sess, opts?.meta)])
@@ -210,16 +226,22 @@ apply(
   },
 )
 resumedHandlers['session/created'](resumedSession)
+// A first message on the resumed chat keeps the stored title.
+resumedHandlers['session/event'](resumedSession, { type: 'user/message' })
 assert.deepEqual(resumedCalls, [
-  [
-    'ensure',
-    {
-      session_id: 'sess-resumed-1',
-      cwd: '/tmp/dsh-resumed',
-      title: 'Resumed chat',
-      model: 'deepseek-flash',
-    },
-  ],
+  ['ensure', { session_id: 'sess-resumed-1', cwd: '/tmp/dsh-resumed', title: 'Old chat title', model: 'deepseek-flash' }],
+  ['ping', { session_id: 'sess-resumed-1', cwd: '/tmp/dsh-resumed', title: 'Old chat title', model: 'deepseek-flash' }],
 ])
+// payloadFor alone also folds the log.
+assert.equal(payloadFor(resumedSession).title, 'Old chat title')
+
+// A log with no session/title, a blank latest title, or a throwing snapshotEvents stays untitled.
+const untitledLog = { ...resumedSession, snapshotEvents: () => resumedLog.filter((e) => e.type !== 'session/title') }
+assert.equal('title' in payloadFor(untitledLog), false)
+const blankLatest = { ...resumedSession, snapshotEvents: () => [...resumedLog, { type: 'session/title', seq: 5, data: { title: '  ' } }] }
+assert.equal('title' in payloadFor(blankLatest), false)
+const throwingLog = { ...resumedSession, snapshotEvents: () => { throw new Error('boom') } }
+assert.equal('title' in payloadFor(throwingLog), false)
+assert.equal(payloadFor(throwingLog).model, 'deepseek-flash')
 
 console.log('ok — dsh Cordis plugin fixture')

@@ -15,7 +15,7 @@ DeepSeek Harness does **not** load Gemini/Claude-style `hooks.json`. Presence co
 | `session/event` with `turn/end` | `dsh heartbeat` |
 | `session/disposed` | `dsh end` |
 
-Stable session id: `session.id` (same string as `session.header.id` on `@deepseek-ai/dsh-session`). Stdin JSON includes `session_id`, `cwd` (from `session.header.cwd` when set), `parent_session_id` when the header has `parentSession`, and `title` / `model` when known (omitted when absent). Provider defaults to `deepseek` via `AGENT_REGISTRY_PROVIDER` / registry-hook.
+Stable session id: `session.id` (same string as `session.header.id` on `@deepseek-ai/dsh-session`). Stdin JSON includes `session_id`, `cwd` (from `session.header.cwd` when set), `parent_session_id` when the header has `parentSession`, and `title` / `model` when known (omitted when absent). The title is the latest `session/title` in the session's own log (`session.snapshotEvents()`, the same fold dsh's `SessionTitleService.get` does), so a resumed chat keeps its stored title. The model is the latest one seen in a `model/selection`, `request/header`, `request/context` or `agent/created` event, else `session.requestHeader().config.model`, else `session.requestContext().model`. The plugin reads no other Cordis service: it injects only `sessions`, and Cordis throws on a read of any service a plugin does not inject. Provider defaults to `deepseek` via `AGENT_REGISTRY_PROVIDER` / registry-hook.
 
 ## Install
 
