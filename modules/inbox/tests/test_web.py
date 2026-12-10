@@ -718,7 +718,8 @@ def test_on_this_topic_stops_at_ten(conn, fake_registry):
 def test_a_comment_with_no_option_answers_as_other(conn, http):
     e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     status, location, _ = _post(http, f"/e/{e['id']}/answer", "comment=because+this")
-    assert status == 303 and location == f"/e/{e['id']}"
+    # No next in the form: Finish, back to the inbox.
+    assert status == 303 and location == "/"
     got = store.get_entry(conn, e["id"])
     assert got["answer"]["value"] == "other" and got["answer"]["comment"] == "because this"
 
@@ -729,7 +730,8 @@ def test_posting_other_with_a_comment_answers_and_a_blank_comment_does_not(conn,
     assert status == 400 and "other needs a comment" in page
     assert store.get_entry(conn, e["id"])["state"] == "open"
     status, location, _ = _post(http, f"/e/{e['id']}/answer", "value=other&comment=because+this")
-    assert status == 303 and location == f"/e/{e['id']}"
+    # No next in the form: Finish, back to the inbox.
+    assert status == 303 and location == "/"
     got = store.get_entry(conn, e["id"])
     assert got["state"] == "answered"
     assert got["answer"]["value"] == "other" and got["answer"]["comment"] == "because this"
