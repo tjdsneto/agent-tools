@@ -23,6 +23,8 @@ HISTORY_STATES = ("answered", "delivered", "read", "expired", "withdrawn", "supe
 # default view leaves them to History.
 DONE_STATES = {"answered", "delivered", "read"}
 HIDDEN_STATES = {"archived", "withdrawn", "superseded"}
+ACTIVE_STATES = ("open", "unread", "undelivered", "expired")
+FEED_PAGE_SIZE = 100
 FRAME_ORIGIN = f"http://127.0.0.1:{FRAME_PORT}"
 GROUP_LABELS = (("none", "None"), ("intent", "Intent"), ("tree", "Topic tree"))
 GROUP_COOKIE = "ib_group"
@@ -1053,27 +1055,66 @@ def _finished_choice(qs: dict, cookie_header: str | None) -> tuple[bool, str | N
     return _cookie(cookie_header, FINISHED_COOKIE) == "1", None
 
 
-def load_feed(conn, qs: dict, sort: str = "needs") -> list[dict]:
-    """The rows of a view. sort "needs" is the feed's own order; any other names store.ORDERS."""
-    order = None if sort == "needs" else sort
+def _feed_spec(qs: dict, sort: str = "needs") -> dict:
+    """Translate query-string view filters and sort choice into store.list_entries arguments."""
+    if sort not in SORTS:
+        sort = "needs"
     kind = _query_value(qs, "kind")
     engine = _query_value(qs, "engine")
     state = _query_value(qs, "state")
     project = _query_value(qs, "project")
-    common = {"kind": kind, "engine": engine, "project": project, "limit": 200}
-    if _query_value(qs, "history") == "1":
+    intent = _query_value(qs, "intent")
+    history = _query_value(qs, "history") == "1"
+    if history:
         states = [state] if state else list(HISTORY_STATES)
-        return store.list_entries(conn, states=states, newest=True, order=order, **common)
-    rows = store.list_entries(conn, states=[state] if state else None, order=order, **common)
-    hidden = HIDDEN_STATES if state else HIDDEN_STATES | DONE_STATES
-    visible = [row for row in rows if row["state"] not in hidden and not _dismissed(row)]
-    if order:
-        return visible
-    opened = [row for row in visible if row["kind"] == "ask" and row["state"] == "open"]
-    unread = [row for row in visible if row["kind"] == "post" and row["state"] == "unread"]
-    seen = {row["id"] for row in opened + unread}
-    rest = [row for row in visible if row["id"] not in seen]
-    return opened + unread + rest
+        exclude_dismissed = False
+        order = "newest" if sort == "needs" else sort
+    else:
+        exclude_dismissed = True
+        if state:
+            states = [] if state in HIDDEN_STATES else [state]
+        else:
+            states = list(ACTIVE_STATES)
+        order = sort
+    base = {
+        "kind": kind,
+        "states": states,
+        "project": project,
+        "engine": engine,
+        "exclude_dismissed": exclude_dismissed,
+    }
+    return {
+        "base": base,
+        "where": {**base, "intent": intent},
+        "order": order,
+    }
+
+
+def load_feed(
+    conn, qs: dict, sort: str = "needs", *, limit: int | None = None, after: str | dict | None = None,
+) -> list[dict]:
+    """The rows of a view. sort "needs" is the feed's own order; any other names store.ORDERS."""
+    spec = _feed_spec(qs, sort)
+    return store.list_entries(conn, **spec["where"], order=spec["order"], limit=limit, after=after)
+
+
+def load_feed_page(
+    conn, qs: dict, sort: str = "needs", *, after: str | None = None, limit: int | None = None,
+) -> tuple[list[dict], str | None]:
+    """One page of the feed and, when more rows follow, the cursor for Show more."""
+    spec = _feed_spec(qs, sort)
+    page_limit = max(1, FEED_PAGE_SIZE if limit is None else limit)
+    rows = store.list_entries(conn, **spec["where"], order=spec["order"], limit=page_limit + 1, after=after)
+    if len(rows) > page_limit:
+        page = rows[:page_limit]
+        return page, store.encode_cursor(page[-1], spec["order"])
+    return rows, None
+
+
+def load_feed_intents(conn, qs: dict, sort: str = "needs") -> list[tuple[str, str]]:
+    """Every intent present in the view before narrowing by intent or paging."""
+    spec = _feed_spec(qs, sort)
+    return store.list_intents(conn, **spec["base"], order=spec["order"])
 
 
 def next_entry(listed: list[dict], entry_id: str, after: str | None = None) -> str | None:
@@ -1408,6 +1449,7 @@ def _waiting(rows: list[dict]) -> int:
 def _feed_page(
     rows: list[dict], qs: dict, error: str | None = None, banner: str = "", waiting: int | None = None,
     projects: list[str] = (), intents: list[tuple[str, str]] = (), group: str = "none", sort: str = "needs",
+    next_cursor: str | None = None,
 ) -> str:
     err = f'<p class="notice err" role="alert">{_esc(error)}</p>' if error else ""
     vq = _vq(qs)
@@ -1419,6 +1461,10 @@ def _feed_page(
             listing = _by_day(rows, vq)
         else:
             listing = '<ul class="list">' + "".join(_card(row, vq=vq) for row in rows) + "</ul>"
+        more = ""
+        if next_cursor:
+            params = {**_view(qs), "after": next_cursor}
+            more = f'<p class="more"><a class="btn" href="/?{_esc(urlencode(params))}">Show more</a></p>'
         body = (
             f'<form method="post" action="/batch{_esc(vq)}">'
             + listing
@@ -1426,6 +1472,7 @@ def _feed_page(
             '<button class="btn danger" type="submit" name="action" value="withdraw">Withdraw</button>'
             '<button class="btn" type="submit" name="action" value="dismiss">Dismiss</button>'
             "</div></form>"
+            + more
         )
     else:
         if any(key not in ("group", "sort") for key in qs):
@@ -2060,12 +2107,13 @@ class InboxHandler(BaseHTTPRequestHandler):
             sort, sort_cookie = _sort_choice(qs, self.headers.get("Cookie"))
             with db.connect() as conn:
                 from agent_inbox.notify import urgent_counts
-                rows = load_feed(conn, qs, sort)
+                rows, next_cursor = load_feed_page(conn, qs, sort, after=_query_value(qs, "after"))
                 # The intent filter offers the intents in the view before it narrows it.
-                intents = grouping.intents_in(rows)
+                intents = load_feed_intents(conn, qs, sort)
                 self._html(200, _feed_page(
-                    grouping.only_intent(rows, _query_value(qs, "intent")), qs, banner=urgent_counts(conn),
-                    waiting=open_count(conn), projects=store.list_projects(conn), intents=intents, group=group, sort=sort,
+                    rows, qs, banner=urgent_counts(conn), waiting=open_count(conn),
+                    projects=store.list_projects(conn), intents=intents, group=group, sort=sort,
+                    next_cursor=next_cursor,
                 ), cookie=[c for c in (group_cookie, sort_cookie) if c])
             return
         if method == "GET" and path == "/topics":
@@ -2121,21 +2169,43 @@ class InboxHandler(BaseHTTPRequestHandler):
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         sort, cookie = _sort_choice(qs or {}, self.headers.get("Cookie"))
         with db.connect() as conn:
-            # The feed is read before opening marks a report read, so the entry keeps its place in it.
-            feed = load_feed(conn, view, sort)
+            spec = _feed_spec(view, sort)
+            # Check the feed before opening marks a report read, so the entry keeps its place in it.
+            pre_entry = store.get_entry(conn, entry_id)
+            in_view = store.entry_in_feed(conn, entry_id, **spec["where"])
+            first_page = load_feed(conn, view, sort, limit=FEED_PAGE_SIZE)
             # The intent filter offers the intents in the view before it narrows it, as on the feed.
-            intents = grouping.intents_in(feed)
-            feed = grouping.only_intent(feed, _query_value(view, "intent"))
-            entry = store.get_entry(conn, entry_id)
+            intents = load_feed_intents(conn, view, sort)
+            entry = pre_entry
             if entry["kind"] == "post" and entry["state"] in ("unread", "read"):
                 store.mark_read(conn, entry_id)
                 entry = store.get_entry(conn, entry_id)
-            listed = [entry if row["id"] == entry_id else row for row in feed]
-            if not any(row["id"] == entry_id for row in listed):
-                listed = [entry, *listed]
+            pos = next((i for i, row in enumerate(first_page) if row["id"] == entry_id), None)
+            if pos is not None:
+                listed = [entry if row["id"] == entry_id else row for row in first_page]
+                if pos + 1 < len(first_page):
+                    default_next = first_page[pos + 1]["id"]
+                elif len(first_page) == FEED_PAGE_SIZE:
+                    tail = store.list_entries(conn, **spec["where"], order=spec["order"], after=pre_entry, limit=1)
+                    default_next = tail[0]["id"] if tail else None
+                else:
+                    default_next = None
+            elif in_view:
+                next_rows = store.list_entries(
+                    conn, **spec["where"], order=spec["order"], after=pre_entry, limit=FEED_PAGE_SIZE,
+                )
+                listed = [entry, *next_rows]
+                default_next = next_rows[0]["id"] if next_rows else None
+            else:
+                listed = [entry, *first_page]
+                default_next = first_page[0]["id"] if first_page else None
+            if after and after != entry_id and store.entry_in_feed(conn, after, **spec["where"]):
+                next_id = after
+            else:
+                next_id = default_next
             self._html(status, _entry_page(
                 entry, error, _frame_origin(self.headers.get("Host")), open_count(conn), sidebar=listed,
-                next_id=next_entry(listed, entry_id, after), related=store.same_topic(conn, entry), qs=view,
+                next_id=next_id, related=store.same_topic(conn, entry), qs=view,
                 projects=store.list_projects(conn), intents=intents, sort=sort,
             ), cookie=cookie)
 
@@ -2214,11 +2284,12 @@ class InboxHandler(BaseHTTPRequestHandler):
                 from agent_inbox.notify import urgent_counts
                 group, _ = _group_choice({}, self.headers.get("Cookie"))
                 sort, _ = _sort_choice({}, self.headers.get("Cookie"))
-                rows = load_feed(conn, view, sort)
+                rows, next_cursor = load_feed_page(conn, view, sort)
                 self._html(409, _feed_page(
-                    grouping.only_intent(rows, _query_value(view, "intent")), view, message, banner=urgent_counts(conn),
-                    waiting=open_count(conn), projects=store.list_projects(conn), intents=grouping.intents_in(rows),
-                    group=group, sort=sort,
+                    rows, view, message, banner=urgent_counts(conn),
+                    waiting=open_count(conn), projects=store.list_projects(conn),
+                    intents=load_feed_intents(conn, view, sort), group=group, sort=sort,
+                    next_cursor=next_cursor,
                 ))
                 return
         self._redirect("/" + _vq(view))
