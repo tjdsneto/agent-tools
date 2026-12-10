@@ -207,9 +207,9 @@ works_in = "C Cu Cx Ag Dsh"
 [[tool]]
 name = "sessions"
 group = "see"
-summary = "List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit."
+summary = "List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit; search transcripts by keyword, tool, or host."
 cli = ["agt sessions"]
-skills = ["session-awareness", "claude-session-mngr", "session-locate"]
+skills = ["session-awareness", "claude-session-mngr", "session-locate", "session-search"]
 works_in = "C"
 
 # --- Talk
@@ -373,6 +373,9 @@ engines = ["claude", "cursor", "agy", "dsh"]
 engines = ["claude"]
 
 [skill.session-locate]
+engines = ["claude", "cursor", "agy", "dsh"]
+
+[skill.session-search]
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.conversation]

@@ -51,10 +51,33 @@ import shlex
 import sys
 from collections import defaultdict
 
-PROJECTS_DIR = pathlib.Path.home() / ".claude" / "projects"
-CURSOR_PROJECTS_DIR = pathlib.Path.home() / ".cursor" / "projects"
-CODEX_SESSIONS_DIR = pathlib.Path.home() / ".codex" / "sessions"
-ALL_SOURCES = ("claude", "cursor", "codex")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+	sys.path.insert(0, str(ROOT))
+
+from lib import transcripts  # noqa: E402
+from lib.transcripts import (  # noqa: E402
+	ALL_SOURCES,
+	CODEX_SESSIONS_DIR,
+	CURSOR_PROJECTS_DIR,
+	CURSOR_TOOL_MAP,
+	HOME_PROJECTS,
+	SECRET_PATTERNS,
+	cursor_project,
+	extract_codex_cmds,
+	project_from_cwd,
+	project_from_marker,
+	project_of,
+	redact,
+	result_text,
+	scan_claude_file as scan_file,
+	scan_codex_file,
+	scan_cursor_file,
+	session_key,
+	strip_worktree,
+)
+
+PROJECTS_DIR = transcripts.CLAUDE_PROJECTS_DIR
 SKILL_DIR = pathlib.Path(__file__).resolve().parent
 REPORTS_DIR = SKILL_DIR / "reports"
 LEDGER = REPORTS_DIR / "reviewed.json"
@@ -69,15 +92,7 @@ RETRY_WINDOW = 3
 # Shell builtins and plain readers: a failed retry of these says nothing about tooling.
 NOISE_HEADS = {"cd", "echo", "cat", "ls", "grep", "rg", "test", "[", "for", "while", "if", "export", "set", "sleep", "true", "false", "head", "tail", "wc", "printf", "{", "("}
 
-# (pattern, keep group 1 as a visible prefix)
-SECRET_PATTERNS = [
-	(re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), False),
-	(re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"), False),
-	(re.compile(r"\bxox[abpr]-[A-Za-z0-9-]{10,}"), False),
-	(re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{16,}"), True),
-	(re.compile(r"(?i)((?:password|passwd|token|secret|api[_-]?key)\s*[=:]\s*)['\"]?[^\s'\"$]{8,}"), True),
-	(re.compile(r"\b[A-Fa-f0-9]{40,}\b"), False),
-]
+# Secret patterns and redaction live in lib/transcripts.py.
 
 OP_TAGS = [
 	("json-read", re.compile(r"json\.loads?\(|JSON\.parse|JSONDecoder")),
@@ -110,11 +125,6 @@ BLOCKING_HOOK_RE = re.compile(r"^(\w+:\w+|\w+) hook error: \[([^\]]+)\]:?\s*(.{0
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
-
-def redact(text: str) -> str:
-	for pat, keep_prefix in SECRET_PATTERNS:
-		text = pat.sub((lambda m: m.group(1) + "[REDACTED]") if keep_prefix else "[REDACTED]", text)
-	return text
 
 
 def normalize_token(tok: str) -> str:
@@ -186,14 +196,6 @@ def failure_signature(text: str) -> str:
 	return "exit-nonzero"
 
 
-def result_text(content) -> str:
-	if isinstance(content, str):
-		return content
-	if isinstance(content, list):
-		return "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
-	return ""
-
-
 def is_failure(res: dict) -> bool:
 	if res.get("is_error"):
 		return True
@@ -201,220 +203,7 @@ def is_failure(res: dict) -> bool:
 	return bool(m and m.group(1) != "0")
 
 
-# ── transcript parsing ───────────────────────────────────────────────────────
-
-def session_key(path: pathlib.Path) -> str:
-	"""Subagent transcripts count toward their parent session."""
-	if path.parent.name == "subagents":
-		return path.parent.parent.name
-	return path.stem
-
-
-def iter_events(path: pathlib.Path):
-	"""Yield ('call', tool_use) and ('result', tool_result) plus the session cwd."""
-	with path.open(encoding="utf-8", errors="replace") as fh:
-		for line in fh:
-			if '"tool_use"' not in line and '"tool_result"' not in line and "hook_non_blocking_error" not in line:
-				continue
-			try:
-				entry = json.loads(line)
-			except json.JSONDecodeError:
-				continue
-			yield entry
-
-
-HOME_PROJECTS = pathlib.Path.home() / "projects"
-_PROJECT_NAMES: list[str] | None = None
-
-
-def _project_names() -> list[str]:
-	global _PROJECT_NAMES
-	if _PROJECT_NAMES is None:
-		try:
-			_PROJECT_NAMES = sorted((p.name for p in HOME_PROJECTS.iterdir() if p.is_dir()), key=len, reverse=True)
-		except OSError:
-			_PROJECT_NAMES = []
-	return _PROJECT_NAMES
-
-
-def strip_worktree(name: str) -> str:
-	"""lindris-monorepo-wt-eval643-575a48ea9 → lindris-monorepo."""
-	return re.split(r"-wt-|-worktree", name, maxsplit=1)[0]
-
-
-def project_from_cwd(cwd: str) -> str:
-	"""The ~/projects/<name> a cwd sits in, worktrees folded into their repo, else ''."""
-	parts = pathlib.Path(cwd or "").parts
-	if cwd and cwd.startswith(str(HOME_PROJECTS) + "/") and len(parts) > len(HOME_PROJECTS.parts):
-		return strip_worktree(parts[len(HOME_PROJECTS.parts)])
-	return ""
-
-
-def project_from_marker(folder: str, marker: str = "-projects-") -> str:
-	"""Resolve a flattened launch-cwd folder ('…-projects-lindris-monorepo-local-…') to a repo.
-
-	Cursor flattens with a leading segment ('Users-me-projects-<repo>-…'), so the marker is
-	given with or without its leading dash depending on the source.
-	"""
-	if marker not in folder:
-		return folder.lstrip("-") or "?"
-	rest = folder.split(marker, 1)[1]
-	for name in _project_names():
-		if rest == name or rest.startswith(name + "-"):
-			return strip_worktree(name)
-	return strip_worktree(rest.split("-", 1)[0])
-
-
-def project_of(entry: dict, path: pathlib.Path) -> str:
-	"""Project = the ~/projects/<name> the session ran in, worktrees folded into their repo.
-
-	The transcript's folder encodes the launch cwd ('-Users-me-projects-lindris-monorepo-local-…');
-	that is used when the recorded cwd is outside ~/projects (scratchpads, /tmp clones).
-	"""
-	from_cwd = project_from_cwd(entry.get("cwd") or "")
-	if from_cwd:
-		return from_cwd
-	folder = path.parent.parent.name if path.parent.name == "subagents" else path.parent.name
-	return project_from_marker(folder)
-
-
-def scan_file(path: pathlib.Path):
-	"""Return (calls, results, hook_errors, project) for one transcript."""
-	calls = []  # ordered tool_use dicts
-	results = {}
-	hook_errors = []
-	project = None
-	for entry in iter_events(path):
-		if project is None and entry.get("cwd"):
-			project = project_of(entry, path)
-		msg = entry.get("message") or {}
-		content = msg.get("content")
-		if isinstance(content, list):
-			for c in content:
-				if not isinstance(c, dict):
-					continue
-				if c.get("type") == "tool_use":
-					calls.append({"id": c.get("id"), "name": c.get("name"), "input": c.get("input") or {}})
-				elif c.get("type") == "tool_result":
-					results[c.get("tool_use_id")] = {"is_error": bool(c.get("is_error")), "text": result_text(c.get("content"))[:2000]}
-		att = entry.get("attachment") or {}
-		if att.get("type") == "hook_non_blocking_error":
-			stderr = (att.get("stderr") or "").replace("Failed with non-blocking status code: ", "")
-			hook_errors.append((att.get("hookName") or att.get("hookEvent") or "?", stderr.strip()[:160]))
-	return calls, results, hook_errors, project or project_of({}, path)
-
-
-# ── cursor adapter ───────────────────────────────────────────────────────────
-# Cursor: ~/.cursor/projects/<flattened-cwd>/agent-transcripts/<id>/<id>.jsonl.
-# Role-tagged lines whose message.content holds Anthropic-style tool_use blocks —
-# but with no tool_result blocks and no call ids, so calls only (glue section).
-
-CURSOR_TOOL_MAP = {"Shell": "Bash"}  # Cursor's shell tool; input is command+description like Bash
-
-
-def cursor_project(path: pathlib.Path) -> str:
-	parts = path.parts
-	if "projects" in parts:
-		i = parts.index("projects")
-		if i + 1 < len(parts):
-			return project_from_marker(parts[i + 1], marker="projects-")
-	return "?"
-
-
-def _cursor_call(block: dict, idx: int) -> dict:
-	name = block.get("name", "")
-	raw = block.get("input")
-	inp = dict(raw) if isinstance(raw, dict) else {}  # some tools (ApplyPatch) carry a raw string
-	if name == "Write":  # Cursor uses contents/path where Claude uses content/file_path
-		if "contents" in inp and "content" not in inp:
-			inp["content"] = inp.pop("contents")
-		if "path" in inp and "file_path" not in inp:
-			inp["file_path"] = inp.get("path")
-	return {"id": f"c{idx}", "name": CURSOR_TOOL_MAP.get(name, name), "input": inp}
-
-
-def scan_cursor_file(path: pathlib.Path):
-	calls, idx = [], 0
-	with path.open(encoding="utf-8", errors="replace") as fh:
-		for line in fh:
-			if '"tool_use"' not in line:
-				continue
-			try:
-				entry = json.loads(line)
-			except json.JSONDecodeError:
-				continue
-			content = (entry.get("message") or {}).get("content")
-			if not isinstance(content, list):
-				continue
-			for b in content:
-				if isinstance(b, dict) and b.get("type") == "tool_use":
-					calls.append(_cursor_call(b, idx))
-					idx += 1
-	return calls, {}, [], cursor_project(path)
-
-
-# ── codex adapter ────────────────────────────────────────────────────────────
-# Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl. Shell runs inside a JS
-# `exec` tool as tools.exec_command({cmd:"…"}); we lift the cmd strings out of
-# the JS. Outputs exist but carry no error flag, so results are best-effort.
-
-CMD_IN_OBJ_RE = re.compile(r"""cmd\s*:\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)""")
-CMD_STR_RE = re.compile(r"""exec_command\(\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""")
-
-
-def _js_unescape(s: str) -> str:
-	return (s.replace("\\n", "\n").replace("\\t", "\t").replace("\\r", "")
-	        .replace('\\"', '"').replace("\\'", "'").replace("\\/", "/").replace("\\\\", "\\"))
-
-
-def extract_codex_cmds(js: str) -> list[str]:
-	"""Shell commands lifted from a Codex `exec` JS body, in order, de-duplicated."""
-	raw = [m.group(1)[1:-1] for m in CMD_IN_OBJ_RE.finditer(js or "")]
-	raw += [m.group(1)[1:-1] for m in CMD_STR_RE.finditer(js or "")]
-	seen, out = set(), []
-	for c in map(_js_unescape, raw):
-		if c and c not in seen:
-			seen.add(c)
-			out.append(c)
-	return out
-
-
-def _codex_output_text(output) -> str:
-	if isinstance(output, str):
-		return output
-	if isinstance(output, list):
-		return "\n".join(c.get("text", "") for c in output if isinstance(c, dict))
-	return ""
-
-
-def scan_codex_file(path: pathlib.Path):
-	calls, results, project, sid = [], {}, "", path.stem
-	with path.open(encoding="utf-8", errors="replace") as fh:
-		for line in fh:
-			if '"type"' not in line:
-				continue
-			try:
-				entry = json.loads(line)
-			except json.JSONDecodeError:
-				continue
-			t, p = entry.get("type"), entry.get("payload") or {}
-			if t == "session_meta":
-				project = project or project_from_cwd(p.get("cwd") or "")
-				sid = p.get("session_id") or sid
-			elif t == "turn_context" and not project:
-				project = project_from_cwd(p.get("cwd") or "")
-			elif t == "response_item":
-				pt = p.get("type")
-				if pt in ("custom_tool_call", "function_call"):
-					body = p.get("input") if isinstance(p.get("input"), str) else (p.get("arguments") or "")
-					cid = p.get("call_id") or p.get("id") or f"x{len(calls)}"
-					for j, cmd in enumerate(extract_codex_cmds(body)):
-						calls.append({"id": f"{cid}#{j}", "name": "Bash", "input": {"command": cmd, "description": ""}})
-				elif pt in ("custom_tool_call_output", "function_call_output"):
-					cid = p.get("call_id")
-					if cid:
-						results[f"{cid}#0"] = {"is_error": False, "text": _codex_output_text(p.get("output"))[:2000]}
-	return calls, results, [], project or "?", sid
+# Transcript parsing and per-source adapters (claude/cursor/codex) live in lib/transcripts.py.
 
 
 # ── extraction ───────────────────────────────────────────────────────────────

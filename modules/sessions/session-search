@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""session-search — cross-session transcript search by keyword, tool, or host.
+
+Searches Claude Code, Cursor, and Codex transcripts using the shared adapters
+in lib/transcripts.py. Distinct from glue-miner (recurring pattern aggregation):
+this is an ad-hoc lookup returning matching sessions and redacted snippets.
+
+Usage:
+    session-search [query] [--tool TOOL] [--host HOST] [--source SOURCES]
+                   [--project PROJECT] [--days N] [--top N] [--regex]
+                   [--case-sensitive] [--json] [--path PATH]
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from lib import transcripts  # noqa: E402
+
+MAX_SNIPPETS = 3
+SNIPPET_RADIUS = 55
+
+
+def _default_dirs() -> dict[str, pathlib.Path]:
+    return {
+        "claude": pathlib.Path(os.environ.get("CLAUDE_PROJECTS_DIR") or transcripts.CLAUDE_PROJECTS_DIR).expanduser(),
+        "cursor": pathlib.Path(os.environ.get("CURSOR_PROJECTS_DIR") or transcripts.CURSOR_PROJECTS_DIR).expanduser(),
+        "codex": pathlib.Path(os.environ.get("CODEX_SESSIONS_DIR") or transcripts.CODEX_SESSIONS_DIR).expanduser(),
+    }
+
+
+def _compile_query(query: str | None, is_regex: bool, case_sensitive: bool) -> re.Pattern[str] | None:
+    if not query:
+        return None
+    flags = 0 if case_sensitive else re.IGNORECASE
+    pat = query if is_regex else re.escape(query)
+    return re.compile(pat, flags)
+
+
+def _can_rg_prefilter(query: str | None, is_regex: bool) -> bool:
+    if not query or is_regex:
+        return False
+    if not query.isascii():
+        return False
+    return not any(ch in query for ch in ('"', "\\", "/", "\n", "\r", "\t"))
+
+
+def _rg_matching_files(root: pathlib.Path, query: str, case_sensitive: bool) -> set[pathlib.Path] | None:
+    rg = shutil.which("rg")
+    if not rg or not root.exists():
+        return None
+    cmd = [rg, "-l", "-F", "--no-messages", "-g", "*.jsonl"]
+    if not case_sensitive:
+        cmd.append("-i")
+    cmd += ["--", query, str(root)]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    if res.returncode not in (0, 1):
+        return None
+    return {pathlib.Path(line).resolve() for line in res.stdout.splitlines() if line.strip()}
+
+
+def _discover_source_files(
+    sources: list[str],
+    dirs: dict[str, pathlib.Path],
+    days: int,
+    query: str | None,
+    is_regex: bool,
+    case_sensitive: bool,
+    use_rg: bool,
+) -> list[tuple[str, pathlib.Path]]:
+    cutoff = (dt.datetime.now().timestamp() - days * 86400) if days > 0 else 0.0
+    patterns = {
+        "claude": "*.jsonl",
+        "cursor": "**/agent-transcripts/**/*.jsonl",
+        "codex": "**/rollout-*.jsonl",
+    }
+    found: list[tuple[str, pathlib.Path]] = []
+    for src in sources:
+        root = dirs[src]
+        if not root.exists():
+            continue
+        rg_hits = _rg_matching_files(root, query, case_sensitive) if (use_rg and _can_rg_prefilter(query, is_regex)) else None
+        it = root.rglob("*.jsonl") if src == "claude" else root.glob(patterns[src])
+        for path in it:
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            if cutoff and st.st_mtime < cutoff:
+                continue
+            if rg_hits is not None:
+                resolved = path.resolve()
+                if resolved not in rg_hits:
+                    continue
+            found.append((src, path))
+    return found
+
+
+def _discover_custom_path(target: pathlib.Path, days: int) -> list[tuple[str | None, pathlib.Path]]:
+    cutoff = (dt.datetime.now().timestamp() - days * 86400) if days > 0 else 0.0
+    if not target.exists():
+        return []
+    candidates = [target] if target.is_file() else sorted(target.rglob("*.jsonl"))
+    out: list[tuple[str | None, pathlib.Path]] = []
+    for p in candidates:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        if cutoff and st.st_mtime < cutoff:
+            continue
+        out.append((None, p))
+    return out
+
+
+def _make_snippet(kind: str, text: str, start: int, end: int) -> str:
+    lo = max(0, start - SNIPPET_RADIUS)
+    hi = min(len(text), end + SNIPPET_RADIUS)
+    piece = " ".join(text[lo:hi].split())
+    if lo > 0:
+        piece = "..." + piece
+    if hi < len(text):
+        piece = piece + "..."
+    return transcripts.redact(f"[{kind}] {piece}")
+
+
+def _iso_mtime(path: pathlib.Path) -> tuple[float, str]:
+    try:
+        mt = path.stat().st_mtime
+    except OSError:
+        mt = 0.0
+    iso = dt.datetime.fromtimestamp(mt, tz=dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if mt else ""
+    return mt, iso
+
+
+def _parse_ts(ts: str | None) -> float:
+    if not ts:
+        return 0.0
+    try:
+        norm = ts[:-1] + "+00:00" if ts.endswith("Z") else ts
+        return dt.datetime.fromisoformat(norm).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def search_sessions(
+    query: str | None = None,
+    tools: list[str] | None = None,
+    host: str | None = None,
+    sources: list[str] | None = None,
+    project: str | None = None,
+    days: int = 0,
+    top: int = 20,
+    is_regex: bool = False,
+    case_sensitive: bool = False,
+    dirs: dict[str, pathlib.Path] | None = None,
+    custom_path: pathlib.Path | None = None,
+    use_rg: bool = True,
+) -> list[dict]:
+    """Search transcripts matching keyword/tool/host/project filters and return ranked session records."""
+    pat = _compile_query(query, is_regex, case_sensitive)
+    src_list = sources if sources is not None else list(transcripts.ALL_SOURCES)
+    src_dirs = dirs if dirs is not None else _default_dirs()
+    want_tools = [t.strip().lower() for t in (tools or []) if t.strip()]
+    want_host = host.strip().lower() if host and host.strip() else None
+    want_project = project.strip().lower() if project and project.strip() else None
+
+    if custom_path is not None:
+        files = _discover_custom_path(custom_path, days)
+    else:
+        files = _discover_source_files(src_list, src_dirs, days, query, is_regex, case_sensitive, use_rg)
+
+    # If a Claude subagent file matched rg prefilter, also include its parent file so
+    # session-level metadata (host/title/tools) merges cleanly.
+    if pat is not None and custom_path is None:
+        seen_paths = {p.resolve() for _, p in files}
+        extras: list[tuple[str, pathlib.Path]] = []
+        for src, p in files:
+            if src == "claude" and p.parent.name == "subagents":
+                parent_file = p.parent.parent.with_suffix(".jsonl")
+                if parent_file.is_file() and parent_file.resolve() not in seen_paths:
+                    seen_paths.add(parent_file.resolve())
+                    extras.append((src, parent_file))
+        files.extend(extras)
+
+    merged: dict[tuple[str, str], dict] = {}
+    for src, path in files:
+        doc = transcripts.read_transcript(path, source=src)
+        mt, mt_iso = _iso_mtime(path)
+        ts_epoch = _parse_ts(doc["last_active"]) or mt
+        last_active = doc["last_active"] or mt_iso
+
+        hit_count = 0
+        snippets: list[str] = []
+        if pat is not None:
+            for kind, text in doc["chunks"]:
+                for m in pat.finditer(text):
+                    hit_count += 1
+                    if len(snippets) < MAX_SNIPPETS:
+                        snippets.append(_make_snippet(kind, text, m.start(), m.end()))
+
+        key = (doc["source"], doc["session_id"])
+        rec = merged.get(key)
+        if rec is None:
+            merged[key] = {
+                "session_id": doc["session_id"],
+                "source": doc["source"],
+                "project": doc["project"],
+                "host": doc["host"],
+                "hosts": list(doc["hosts"]),
+                "title": doc["title"],
+                "last_active": last_active,
+                "_sort_ts": ts_epoch,
+                "match_count": hit_count,
+                "tools": list(doc["tools"]),
+                "_tool_aliases": set(doc["tool_aliases"]),
+                "snippets": snippets,
+                "paths": [doc["path"]],
+            }
+        else:
+            rec["match_count"] += hit_count
+            if len(rec["snippets"]) < MAX_SNIPPETS:
+                for s in snippets:
+                    if len(rec["snippets"]) >= MAX_SNIPPETS:
+                        break
+                    rec["snippets"].append(s)
+            for h in doc["hosts"]:
+                if h not in rec["hosts"]:
+                    rec["hosts"].append(h)
+            if not rec["host"] and rec["hosts"]:
+                rec["host"] = rec["hosts"][0]
+            if not rec["title"] and doc["title"]:
+                rec["title"] = doc["title"]
+            if rec["project"] == "?" and doc["project"] != "?":
+                rec["project"] = doc["project"]
+            for t in doc["tools"]:
+                if t not in rec["tools"]:
+                    rec["tools"].append(t)
+            rec["_tool_aliases"].update(doc["tool_aliases"])
+            if ts_epoch > rec["_sort_ts"]:
+                rec["_sort_ts"] = ts_epoch
+                rec["last_active"] = last_active
+            if doc["path"] not in rec["paths"]:
+                rec["paths"].append(doc["path"])
+
+    results: list[dict] = []
+    for rec in merged.values():
+        if pat is not None and rec["match_count"] == 0:
+            continue
+        if want_tools:
+            aliases_lower = {t.lower() for t in rec["_tool_aliases"]}
+            if not any(wt in aliases_lower for wt in want_tools):
+                continue
+        if want_host is not None:
+            hosts_lower = {h.lower() for h in rec["hosts"]}
+            if want_host not in hosts_lower:
+                continue
+        if want_project is not None:
+            if (rec["project"] or "").lower() != want_project:
+                continue
+        rec.pop("_tool_aliases", None)
+        results.append(rec)
+
+    results.sort(key=lambda r: (-r["match_count"], -r["_sort_ts"], r["session_id"]))
+    for r in results:
+        r.pop("_sort_ts", None)
+        r.pop("hosts", None)
+    if top > 0:
+        results = results[:top]
+    return results
+
+
+def _format_ts_short(ts: str) -> str:
+    if not ts:
+        return "-"
+    try:
+        norm = ts[:-1] + "+00:00" if ts.endswith("Z") else ts
+        return dt.datetime.fromisoformat(norm).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return ts[:16]
+
+
+def _render_table(results: list[dict]) -> str:
+    if not results:
+        return "No matching sessions."
+    lines = [
+        f"{'SESSION':<38} {'SOURCE':<7} {'PROJECT':<18} {'HOST':<12} {'HITS':>4}  {'LAST-ACTIVE':<16} TITLE / TOOLS",
+    ]
+    for r in results:
+        host_disp = r["host"] or "-"
+        proj_disp = (r["project"] or "?")[:18]
+        title_or_tools = r["title"] or (", ".join(r["tools"][:5]) if r["tools"] else "-")
+        lines.append(
+            f"{r['session_id']:<38} {r['source']:<7} {proj_disp:<18} {host_disp[:12]:<12} "
+            f"{r['match_count']:>4}  {_format_ts_short(r['last_active']):<16} {title_or_tools}"
+        )
+        for snip in r["snippets"]:
+            lines.append(f"    {snip}")
+    return "\n".join(lines)
+
+
+def _split_csv(values: list[str] | None) -> list[str]:
+    out: list[str] = []
+    for v in values or []:
+        for part in v.split(","):
+            part = part.strip()
+            if part and part not in out:
+                out.append(part)
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Search AI coding-agent transcripts by keyword, tool, or host.")
+    ap.add_argument("query", nargs="?", help="keyword or pattern to match across transcripts")
+    ap.add_argument("--tool", action="append", help="filter by tool name (repeatable or comma-separated)")
+    ap.add_argument("--host", help="filter by transcript host field (when present on the transcript)")
+    ap.add_argument("--source", help=f"comma list of sources (default: {','.join(transcripts.ALL_SOURCES)})")
+    ap.add_argument("--project", help="filter by project name")
+    ap.add_argument("--days", type=int, default=0, help="only scan transcripts modified in the last N days (0 = all)")
+    ap.add_argument("--top", "--limit", dest="top", type=int, default=20, help="max sessions to show (default 20, 0 = all)")
+    ap.add_argument("--regex", action="store_true", help="treat query as a regular expression")
+    ap.add_argument("--case-sensitive", action="store_true", help="match query with case sensitivity")
+    ap.add_argument("--path", type=pathlib.Path, help="search a specific transcript file or directory directly")
+    ap.add_argument("--claude-dir", type=pathlib.Path, help="override Claude transcripts root")
+    ap.add_argument("--cursor-dir", type=pathlib.Path, help="override Cursor transcripts root")
+    ap.add_argument("--codex-dir", type=pathlib.Path, help="override Codex transcripts root")
+    ap.add_argument("--no-rg", action="store_true", help="skip ripgrep prefilter and scan files directly")
+    ap.add_argument("--json", action="store_true", help="emit JSON output")
+    args = ap.parse_args(argv)
+
+    tools = _split_csv(args.tool)
+    if not args.query and not tools and not args.host and not args.project:
+        ap.error("provide a search query or at least one filter (--tool, --host, --project)")
+
+    sources = _split_csv([args.source]) if args.source else list(transcripts.ALL_SOURCES)
+    unknown = [s for s in sources if s not in transcripts.ALL_SOURCES]
+    if unknown:
+        ap.error(f"unknown source(s): {', '.join(unknown)} (choose from {', '.join(transcripts.ALL_SOURCES)})")
+
+    if args.regex and args.query:
+        try:
+            re.compile(args.query)
+        except re.error as exc:
+            ap.error(f"invalid regex: {exc}")
+
+    dirs = _default_dirs()
+    if args.claude_dir:
+        dirs["claude"] = args.claude_dir
+    if args.cursor_dir:
+        dirs["cursor"] = args.cursor_dir
+    if args.codex_dir:
+        dirs["codex"] = args.codex_dir
+
+    results = search_sessions(
+        query=args.query,
+        tools=tools,
+        host=args.host,
+        sources=sources,
+        project=args.project,
+        days=args.days,
+        top=args.top,
+        is_regex=args.regex,
+        case_sensitive=args.case_sensitive,
+        dirs=dirs,
+        custom_path=args.path,
+        use_rg=not args.no_rg,
+    )
+
+    if args.json:
+        payload = {
+            "query": args.query,
+            "filters": {
+                "tool": tools,
+                "host": args.host,
+                "source": sources,
+                "project": args.project,
+                "days": args.days,
+            },
+            "sessions": results,
+        }
+        json.dump(payload, sys.stdout, indent=2, ensure_ascii=False)
+        print()
+        return 0
+
+    print(_render_table(results))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
