@@ -69,6 +69,17 @@ document.addEventListener("click", (e) => {
 """
 
 
+_ARTIFACT_BRIDGE = """<script>
+document.addEventListener("click", (e) => {
+  const el = e.target.closest && e.target.closest("[data-artifact]");
+  if (!el) return;
+  e.preventDefault();
+  parent.postMessage({ inbox: "artifact", value: el.getAttribute("data-artifact") }, "*");
+});
+</script>
+"""
+
+
 def bridged(entry: dict) -> bool:
     control = entry.get("control") or {}
     return bool(control.get("bridge")) and control.get("type") in ("choice", "multi") and entry.get("state") == "open"
@@ -79,13 +90,21 @@ def bridged(entry: dict) -> bool:
 _GROUND = """<style>
 html, body { margin: 0; background: transparent; color-scheme: light dark; }
 html { overflow: hidden; }
+.inbox-artifact {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px;
+  border: 1px solid #d1d5db; border-radius: 10px; background: #ffffff; color: #2563eb;
+  font: 600 15px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer;
+}
+@media (prefers-color-scheme: dark) {
+  .inbox-artifact { border-color: #3d434d; background: #1c2027; color: #60a5fa; }
+}
 </style>
 """
 
 
 def _document(html: str, bridge: bool = False) -> bytes:
     page = "<!doctype html>\n<meta charset=\"utf-8\">\n<base target=\"_blank\">\n"
-    page += _GROUND + _HEIGHT + (_BRIDGE if bridge else "") + (html or "")
+    page += _GROUND + _HEIGHT + _ARTIFACT_BRIDGE + (_BRIDGE if bridge else "") + (html or "")
     return page.encode()
 
 

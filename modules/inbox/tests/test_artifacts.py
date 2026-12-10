@@ -160,10 +160,12 @@ def test_entry_total_is_limited(conn, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("name,data,message", [
     (".env", b"SECRET=1", "must be letters"),
-    ("notes.txt", b"hello", "not an allowed type"),
+    ("page.html", b"<p>hi</p>", "not an allowed type"),
     ("logo.svg", b"<svg onload=alert(1)>", "not an allowed type"),
     ("id_rsa", b"-----BEGIN", "not an allowed type"),
     ("fake.png", b"SECRET=1\n" * 4, "does not look like image/png"),
+    ("binary.txt", b"hello\x00world", "does not look like UTF-8 text"),
+    ("badutf8.md", b"\xff\xfe\xfd", "does not look like UTF-8 text"),
 ])
 def test_disallowed_files_are_refused(tmp_path, name, data, message):
     with pytest.raises(ValidationError, match=message):
@@ -179,9 +181,9 @@ def test_missing_path_is_refused(tmp_path):
 
 def test_cli_reports_limits_and_creates_nothing(inbox_db, conn, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"title": "t"})))
-    assert main(["post", "--script", "ana", "--attach", str(media(tmp_path, "notes.txt", b"x"))]) == EXIT_USAGE
+    assert main(["post", "--script", "ana", "--attach", str(media(tmp_path, "logo.svg", b"<svg/>"))]) == EXIT_USAGE
     err = capsys.readouterr().err
-    assert "notes.txt is not an allowed type" in err
+    assert "logo.svg is not an allowed type" in err
     assert conn.execute("SELECT count(*) AS n FROM entries").fetchone()["n"] == 0
 
 
@@ -353,3 +355,63 @@ def test_sweep_purges_artifacts(conn, tmp_path, monkeypatch):
     monkeypatch.setattr("agent_inbox.notify.push_answerable", lambda c, freed: None)
     serve.sweep(conn)
     assert called
+
+
+def test_text_artifacts_store_and_preview_bounded(conn, tmp_path, monkeypatch):
+    note = media(tmp_path, "notes.md", "# Plan\n\nCafé <script>alert(1)</script>\n".encode("utf-8"))
+    diff = media(tmp_path, "fix.diff", b"+line\n-old\n")
+    files = artifacts.to_items([str(note), str(diff)], None)
+    e = post(conn, '<a href="artifact:notes.md">plan</a> {{artifact:fix.diff}}', files)
+    note.unlink()
+    listed = {a["name"]: a for a in store.get_entry(conn, e["id"])["artifacts"]}
+    assert listed["notes.md"]["kind"] == "text"
+    assert listed["fix.diff"]["kind"] == "text"
+    text, size, truncated = artifacts.read_text_preview(conn, e["id"], "notes.md")
+    assert not truncated and size == len(text.encode("utf-8"))
+    assert "<script>alert(1)</script>" in text
+
+    # Truncation at a multi-byte boundary drops the partial trailing codepoint cleanly.
+    prefix, full_size, trunc = artifacts.read_text_preview(conn, e["id"], "notes.md", max_bytes=12)
+    assert trunc is True and full_size == size and prefix == "# Plan\n\nCaf"
+    assert artifacts.read_text_preview(conn, e["id"], "missing.md") is None
+
+    # Text limit can be tighter than media limit.
+    monkeypatch.setattr(artifacts, "TEXT_MAX_BYTES", 5)
+    with pytest.raises(ValidationError, match="keep text files concise"):
+        artifacts.read_file(str(diff))
+
+    # Frame rendering marks text artifacts for the parent viewer bridge.
+    page = fetch(f"/h/{e['id']}")[2].decode()
+    assert f'<a href="/h/{e["id"]}/a/notes.md?h=' in page and 'data-artifact="notes.md"' in page
+    assert '<button type="button" class="inbox-artifact" data-artifact="fix.diff">fix.diff</button>' in page
+
+
+def test_db_migration_widens_artifacts_kind_check_for_text(inbox_db):
+    import psycopg
+    from agent_inbox import db
+    raw = psycopg.connect(inbox_db, autocommit=True)
+    try:
+        raw.execute(db.schema_sql())
+        raw.execute(
+            """
+            CREATE TABLE artifacts (
+                entry_id   text NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+                name       text NOT NULL,
+                kind       text NOT NULL CHECK (kind IN ('image', 'video', 'audio', 'embed')),
+                mime       text,
+                size       bigint NOT NULL DEFAULT 0,
+                sha256     text,
+                data       bytea,
+                embed      jsonb,
+                created_at timestamptz NOT NULL DEFAULT now(),
+                PRIMARY KEY (entry_id, name)
+            )
+            """
+        )
+    finally:
+        raw.close()
+    with db.connect() as conn:
+        assert conn.execute(
+            "SELECT 1 FROM pg_constraint WHERE conrelid = 'artifacts'::regclass "
+            "AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%text%'"
+        ).fetchone() is not None

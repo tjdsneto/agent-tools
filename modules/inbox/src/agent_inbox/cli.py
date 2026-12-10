@@ -41,7 +41,7 @@ def _add_request_args(p: argparse.ArgumentParser) -> None:
 def _add_artifact_args(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--attach", action="append", metavar="[NAME=]PATH",
-        help="store an image, video or audio file with the entry; the page shows it as artifact:NAME (repeat)",
+        help="store an image, video, audio or text file with the entry; the page shows it as artifact:NAME (repeat)",
     )
     p.add_argument(
         "--embed", action="append", metavar="NAME=URL",
