@@ -276,13 +276,14 @@ def test_nudge_argv_bypass_when_target_bypasses_or_is_unknown(mode):
     assert "--permission-mode" not in argv
 
 
-def test_wake_live_session_dials_in_the_target_mode(tmp_registry, tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["auto", "default", "bypassPermissions"])
+def test_wake_live_session_dials_in_the_target_mode(tmp_registry, tmp_path, monkeypatch, mode):
     monkeypatch.setenv("AGENT_REGISTRY_WAKE_SETTLE_SECONDS", "0")
     lifecycle.ensure(
         "claude", "uuid-1", "/proj",
         peer_name="exact-name", socket="/s.sock", pid=3, peer_status="idle",
     )
-    _write_transcript(tmp_path, "uuid-1", "bypassPermissions", "auto")
+    _write_transcript(tmp_path, "uuid-1", "plan", mode)
     calls = []
 
     def runner(argv, cwd):
@@ -297,8 +298,12 @@ def test_wake_live_session_dials_in_the_target_mode(tmp_registry, tmp_path, monk
     assert out["mode"] == "nudge"
     assert out["result"] == "landed"
     argv = calls[0]
-    assert argv[argv.index("--permission-mode") + 1] == "auto"
-    assert "--dangerously-skip-permissions" not in argv
+    if mode == "bypassPermissions":
+        assert "--dangerously-skip-permissions" in argv
+        assert "--permission-mode" not in argv
+    else:
+        assert argv[argv.index("--permission-mode") + 1] == mode
+        assert "--dangerously-skip-permissions" not in argv
 
 
 def test_wake_live_session_nudges(tmp_registry, tmp_path):
