@@ -20,10 +20,12 @@ from psycopg.types.json import Jsonb
 from agent_inbox.errors import ValidationError
 
 ARTIFACT_MAX_BYTES = 50 * 1024 * 1024
+TEXT_MAX_BYTES = 2 * 1024 * 1024
+TEXT_VIEW_MAX_BYTES = 256 * 1024
 ENTRY_ARTIFACTS_MAX_BYTES = 100 * 1024 * 1024
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
-# Extension -> (mime, kind). SVG is left out: it is a document that can carry script.
+# Extension -> (mime, kind). SVG and HTML are left out: documents that can carry script.
 TYPES = {
     ".png": ("image/png", "image"),
     ".jpg": ("image/jpeg", "image"),
@@ -40,13 +42,37 @@ TYPES = {
     ".ogg": ("audio/ogg", "audio"),
     ".oga": ("audio/ogg", "audio"),
     ".opus": ("audio/ogg", "audio"),
+    ".txt": ("text/plain; charset=utf-8", "text"),
+    ".md": ("text/markdown; charset=utf-8", "text"),
+    ".markdown": ("text/markdown; charset=utf-8", "text"),
+    ".json": ("application/json; charset=utf-8", "text"),
+    ".jsonl": ("application/x-ndjson; charset=utf-8", "text"),
+    ".csv": ("text/csv; charset=utf-8", "text"),
+    ".tsv": ("text/tab-separated-values; charset=utf-8", "text"),
+    ".log": ("text/plain; charset=utf-8", "text"),
+    ".diff": ("text/plain; charset=utf-8", "text"),
+    ".patch": ("text/plain; charset=utf-8", "text"),
+    ".yaml": ("text/plain; charset=utf-8", "text"),
+    ".yml": ("text/plain; charset=utf-8", "text"),
+    ".toml": ("text/plain; charset=utf-8", "text"),
+    ".ini": ("text/plain; charset=utf-8", "text"),
+    ".cfg": ("text/plain; charset=utf-8", "text"),
+    ".conf": ("text/plain; charset=utf-8", "text"),
+    ".py": ("text/plain; charset=utf-8", "text"),
+    ".js": ("text/javascript; charset=utf-8", "text"),
+    ".mjs": ("text/javascript; charset=utf-8", "text"),
+    ".ts": ("text/plain; charset=utf-8", "text"),
+    ".sh": ("text/plain; charset=utf-8", "text"),
+    ".sql": ("text/plain; charset=utf-8", "text"),
+    ".xml": ("text/plain; charset=utf-8", "text"),
+    ".css": ("text/plain; charset=utf-8", "text"),
 }
 
 TABLE = """
 CREATE TABLE IF NOT EXISTS artifacts (
     entry_id   text NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
     name       text NOT NULL,
-    kind       text NOT NULL CHECK (kind IN ('image', 'video', 'audio', 'embed')),
+    kind       text NOT NULL CHECK (kind IN ('image', 'video', 'audio', 'text', 'embed')),
     mime       text,
     size       bigint NOT NULL DEFAULT 0,
     sha256     text,
@@ -113,14 +139,22 @@ def read_file(spec: str) -> dict:
         allowed = " ".join(sorted(TYPES))
         raise ValidationError(f"attach: {name} is not an allowed type (allowed: {allowed})")
     mime, kind = TYPES[ext]
+    max_bytes = min(ARTIFACT_MAX_BYTES, TEXT_MAX_BYTES) if kind == "text" else ARTIFACT_MAX_BYTES
     size = path.stat().st_size
-    if size > ARTIFACT_MAX_BYTES:
+    if size > max_bytes:
+        hint = "keep text files concise" if kind == "text" else "host it elsewhere and attach it as an --embed"
         raise ValidationError(
-            f"attach: {name} is {_size(size)}, over the {_size(ARTIFACT_MAX_BYTES)} limit "
-            "(host it elsewhere and attach it as an --embed)"
+            f"attach: {name} is {_size(size)}, over the {_size(max_bytes)} limit ({hint})"
         )
     data = path.read_bytes()
-    if not _signature_ok(mime, data[:16]):
+    if kind == "text":
+        if b"\x00" in data:
+            raise ValidationError(f"attach: {name} does not look like UTF-8 text")
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValidationError(f"attach: {name} does not look like UTF-8 text") from exc
+    elif not _signature_ok(mime, data[:16]):
         raise ValidationError(f"attach: {name} does not look like {mime}")
     return {
         "name": name, "kind": kind, "mime": mime, "size": len(data),
@@ -231,7 +265,7 @@ def meta(conn: psycopg.Connection, entry_id: str, name: str) -> dict | None:
     if not NAME.fullmatch(name):
         return None
     return conn.execute(
-        "SELECT mime, size, sha256 FROM artifacts WHERE entry_id = %s AND name = %s AND data IS NOT NULL",
+        "SELECT kind, mime, size, sha256 FROM artifacts WHERE entry_id = %s AND name = %s AND data IS NOT NULL",
         (entry_id, name),
     ).fetchone()
 
@@ -242,6 +276,36 @@ def read_range(conn: psycopg.Connection, entry_id: str, name: str, start: int, l
         (start + 1, length, entry_id, name),
     ).fetchone()
     return bytes(row["chunk"]) if row else b""
+
+
+def _decode_prefix(raw: bytes, truncated: bool) -> str:
+    if not truncated:
+        return raw.decode("utf-8", errors="replace")
+    # A byte cap can split a multi-byte UTF-8 character at the end; trim up to 3 trailing bytes first.
+    for cut in range(4):
+        end = len(raw) - cut
+        if end < 0:
+            break
+        try:
+            return raw[:end].decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def read_text_preview(
+    conn: psycopg.Connection, entry_id: str, name: str, max_bytes: int | None = None,
+) -> tuple[str, int, bool] | None:
+    """A bounded UTF-8 slice for an attached text artifact, or None when missing/non-text."""
+    found = meta(conn, entry_id, name)
+    if found is None or found["kind"] != "text":
+        return None
+    limit = TEXT_VIEW_MAX_BYTES if max_bytes is None else max_bytes
+    size = int(found["size"])
+    take = min(size, limit)
+    raw = read_range(conn, entry_id, name, 0, take) if take else b""
+    truncated = size > take
+    return _decode_prefix(raw, truncated), size, truncated
 
 
 def purge(conn: psycopg.Connection) -> int:
@@ -274,6 +338,8 @@ def _element(entry_id: str, item: dict) -> str:
         return f'<video src="{src}" controls playsinline preload="metadata" style="max-width:100%;height:auto"></video>'
     if item["kind"] == "audio":
         return f'<audio src="{src}" controls preload="metadata" style="width:100%"></audio>'
+    if item["kind"] == "text":
+        return f'<button type="button" class="inbox-artifact" data-artifact="{name}">{name}</button>'
     embed = item["embed"]
     # The frame is sandboxed, and a nested player inherits that, so some players refuse to
     # play inline; the link under it always works.
@@ -303,9 +369,13 @@ def render(page: str, entry_id: str, items: list[dict]) -> str:
         return _element(entry_id, item)
 
     def attribute(m: re.Match) -> str:
-        item = by_name.get(m.group(3))
+        name = m.group(3)
+        item = by_name.get(name)
         url = url_for(entry_id, item) if item else "about:blank"
-        return f"{m.group(1)}{m.group(2)}{html_lib.escape(url)}{m.group(2)}"
+        extra = ""
+        if item and item["kind"] == "text" and m.group(1).lstrip().lower().startswith("href"):
+            extra = f' data-artifact="{html_lib.escape(name)}"'
+        return f"{m.group(1)}{m.group(2)}{html_lib.escape(url)}{m.group(2)}{extra}"
 
     return _ATTRIBUTE.sub(attribute, _PLACEHOLDER.sub(placeholder, page))
 

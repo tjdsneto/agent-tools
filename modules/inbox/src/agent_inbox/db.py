@@ -51,6 +51,24 @@ MIGRATIONS = (
         "AND pg_get_constraintdef(oid) LIKE '%update%'",
     ),
     (ARTIFACTS_TABLE, "SELECT 1 WHERE to_regclass('artifacts') IS NOT NULL"),
+    (
+        """
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid = 'artifacts'::regclass AND contype = 'c'
+              AND pg_get_constraintdef(oid) LIKE '%text%'
+          ) THEN
+            ALTER TABLE artifacts DROP CONSTRAINT IF EXISTS artifacts_kind_check;
+            ALTER TABLE artifacts ADD CONSTRAINT artifacts_kind_check
+              CHECK (kind IN ('image', 'video', 'audio', 'text', 'embed'));
+          END IF;
+        END $$;
+        """,
+        "SELECT 1 FROM pg_constraint WHERE conrelid = 'artifacts'::regclass AND contype = 'c' "
+        "AND pg_get_constraintdef(oid) LIKE '%text%'",
+    ),
     # A review is for later skill work. It is not an event, so it does not wake the asking session.
     (
         """
