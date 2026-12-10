@@ -117,13 +117,16 @@ def _save(conn, entry_id: str, delivery: dict, *, state: str | None = None) -> N
 
 def _record(conn, entry_id: str, delivery: dict, inflight: dict, result: dict) -> str:
     event = inflight["event"]
-    ok = result.get("result") in {"landed", "already_awake"}
+    outcome = result.get("result")
+    ok = outcome in {"landed", "already_awake"}
     delivery["attempts"] = delivery["attempts"] + 1
     # Failures since the last success: an entry's answer and each follow-up get their own retries.
     delivery["failures"] = 0 if ok else delivery.get("failures", 0) + 1
-    row = {"at": store._now_iso(), "result": result.get("result"), "mode": result.get("mode")}
+    row = {"at": store._now_iso(), "result": outcome, "mode": result.get("mode")}
     if result.get("error"):
         row["error"] = result["error"]
+    if result.get("reason"):
+        row["reason"] = result["reason"]
     delivery["results"] = [*delivery["results"], row]
     if ok:
         if event["event"] == "followup":
@@ -131,6 +134,16 @@ def _record(conn, entry_id: str, delivery: dict, inflight: dict, result: dict) -
         delivery["headless"] = bool(inflight.get("headless"))
         _save(conn, entry_id, delivery, state="delivered" if event["event"] == "answer" else None)
         return "delivered"
+    # A held cross-session delivery means the live session rejected/held the wake (e.g. mode mismatch);
+    # do not burn retries or send duplicate nudges.
+    if outcome == "held":
+        if event["event"] == "followup":
+            delivery["failed_seqs"] = [*delivery.get("failed_seqs", []), event["seq"]]
+            delivery["failures"] = 0
+            _save(conn, entry_id, delivery)
+            return "held"
+        _save(conn, entry_id, delivery, state="undelivered")
+        return "held"
     if delivery["failures"] < MAX_ATTEMPTS:
         _save(conn, entry_id, delivery)
         return "retry"

@@ -250,3 +250,41 @@ def test_a_follow_up_on_an_agent_post_is_delivered(conn, monkeypatch):
     assert "why did X fail?" in started[0]
     got = store.get_entry(conn, post["id"])
     assert got["state"] == "read" and got["delivery"]["delivered_seq"] > 0
+
+
+def test_held_wake_result_marks_undelivered_and_never_retries(conn, monkeypatch):
+    from agent_inbox import serve
+
+    e = _ask(conn)
+    store.answer(conn, e["id"], "a", via="web")
+    monkeypatch.setattr("agent_inbox.dispatch.reach_for", lambda entry: _Reach("live"))
+    monkeypatch.setattr("agent_inbox.dispatch.pid_alive", lambda pid: False)
+    started = _fake_wake(monkeypatch, {"result": "held", "mode": "nudge"})
+    assert _deliver(conn, e["id"]) == "held"
+    got = store.get_entry(conn, e["id"])
+    assert got["state"] == "undelivered"
+    assert got["delivery"]["attempts"] == 1
+    assert got["delivery"]["results"][-1]["result"] == "held"
+    assert len(started) == 1
+    # Subsequent dispatches and sweeps do not send another nudge.
+    assert dispatch_entry(conn, e["id"]) is None
+    monkeypatch.setattr("agent_inbox.serve.refresh_reach", lambda c: [])
+    monkeypatch.setattr("agent_inbox.notify.push_pending", lambda c: None)
+    serve.sweep(conn)
+    assert len(started) == 1
+
+
+def test_held_follow_up_never_retries_and_leaves_ask_open(conn, monkeypatch):
+    e = _ask(conn)
+    monkeypatch.setattr("agent_inbox.dispatch.reach_for", lambda entry: _Reach("live"))
+    monkeypatch.setattr("agent_inbox.dispatch.pid_alive", lambda pid: False)
+    started = _fake_wake(monkeypatch, {"result": "held", "mode": "nudge"})
+    seq = store.add_followup(conn, e["id"], "why b?", via="web")["seq"]
+    assert _deliver(conn, e["id"]) == "held"
+    got = store.get_entry(conn, e["id"])
+    assert got["state"] == "open"
+    assert got["delivery"]["attempts"] == 1
+    assert got["delivery"]["failed_seqs"] == [seq]
+    assert got["delivery"]["failures"] == 0
+    assert dispatch_entry(conn, e["id"]) is None
+    assert len(started) == 1

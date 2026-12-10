@@ -480,7 +480,7 @@ Softly rounded rectangles for anything you type into or press (10px), slightly s
 
 ### Chips
 - **Style:** 26px pills, 13px/600, 10px side padding, tint background and ink text per tone.
-- **Tones:** green Live, and Answered once delivered; blue Resumable / Needs answer / Unread, and Answered while sending; amber Held; red Unreachable / Answered, not delivered / Urgent; grey finished states.
+- **Tones:** green Live, and Answered once delivered; blue Resumable / Needs answer / Unread, and Answered while sending; amber Held and Answered, held; red Unreachable / Answered, not delivered / Urgent; grey finished states.
 - **Answered:** an answered question's chip carries delivery ticks in place of the dot: one tick while sending (blue), two once the session has it (green).
 - **Dot:** a 7px dot in the tone's `-d` colour precedes the label on green, amber and red chips that report a state. Blue and grey chips, and the Urgent label, carry no dot.
 - **The Dot Means State Rule.** The dot marks a session's or a delivery's live state. A label that is not a state (Urgent) never gets one.
@@ -526,7 +526,7 @@ Softly rounded rectangles for anything you type into or press (10px), slightly s
 
 ### Answered card
 - **Character:** the receipt that closes the loop.
-- **Style:** a Cool Surface panel: a 14px "Your answer" heading in Quiet Grey ink, the chosen value at 17px, the optional comment in 15px grey, then the delivery mark and "From Telegram · 06:20". The mark is a single tick with "Sent, waiting to deliver" (or "Delivering to the session") in Quiet Grey 600, two ticks with "Delivered to the session" in Live Green ink, or a red chip with a dot when not delivered.
+- **Style:** a Cool Surface panel: a 14px "Your answer" heading in Quiet Grey ink, the chosen value at 17px, the optional comment in 15px grey, then the delivery mark and "From Telegram · 06:20". The mark is a single tick with "Sent, waiting to deliver" (or "Delivering to the session") in Quiet Grey 600, two ticks with "Delivered to the session" in Live Green ink, an amber chip with a dot when the session held delivery (followed by a warn notice saying why and to reply in chat), or a red chip with a dot when not delivered.
 - **Landing:** when a sent answer becomes delivered while the page is open, the second tick draws in (420ms, ease-out) and the card fades from Live Green tint back to Cool Surface (1.4s). The page remembers the last mark it showed per entry in sessionStorage, so a plain reload never replays it. Off under reduced motion.
 
 ### Conversation bubbles
