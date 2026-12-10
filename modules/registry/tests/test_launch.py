@@ -1,7 +1,7 @@
 import os
 
 from agent_registry import launch, lifecycle
-from agent_registry.transport import codex_resume_argv, resume_argv, wake
+from agent_registry.transport import codex_resume_argv, cursor_resume_argv, resume_argv, wake
 
 NARROW = [
     "claude", "-p", "--output-format", "json", "--session-id", "s1",
@@ -293,3 +293,141 @@ def test_cli_codex_ensure_under_wake_sends_no_launch(monkeypatch):
     params = _ensure_params(monkeypatch, "codex")
     assert params["launch_pid"] is None
     assert params["record_launch"] is False
+
+
+# Cursor
+
+# The bash wrapper renames the node process to `cursor-agent` and prepends its
+# node flags plus the `index.js` entrypoint before the real arguments.
+CURSOR_ENTRYPOINT = "/Users/tjdsneto/.local/share/cursor-agent/versions/2026.12.04-3564be9/index.js"
+CURSOR_NARROW = [
+    "cursor-agent", "--disable-sigusr1", "--use-system-ca", CURSOR_ENTRYPOINT,
+    "--resume", "chat-9", "--mode", "plan", "--sandbox", "enabled", "review the plan",
+]
+CURSOR_FULL = [
+    "cursor-agent", "--disable-sigusr1", "--use-system-ca", CURSOR_ENTRYPOINT,
+    "--resume", "chat-10", "--force", "-p", "do it",
+]
+CURSOR_YOLO = ["cursor-agent", "--yolo", "resume", "chat-11"]
+CURSOR_MODE_INLINE = ["cursor-agent", "--mode=ask", "--trust", "explain this"]
+CURSOR_WORKER = [
+    "cursor-agent", "--disable-sigusr1", "--use-system-ca", CURSOR_ENTRYPOINT,
+    "--endpoint", "https://api2.cursor.sh", "worker", "start", "--worker-dir", "/proj",
+]
+
+
+def test_cursor_args_keeps_only_permission_flags():
+    assert launch.cursor_args(CURSOR_NARROW[1:]) == ["--mode", "plan", "--sandbox", "enabled"]
+    assert launch.cursor_args(CURSOR_FULL[1:]) == ["--force"]
+    assert launch.cursor_args(CURSOR_MODE_INLINE[1:]) == ["--mode", "ask", "--trust"]
+
+
+def test_cursor_args_yolo_maps_to_force():
+    assert launch.cursor_args(CURSOR_YOLO[1:]) == ["--force"]
+
+
+def test_cursor_args_default_launch_is_empty():
+    assert launch.cursor_args([]) == []
+    assert launch.cursor_args(["--resume", "chat-9", "-p", "hi"]) == []
+
+
+def test_cursor_args_worker_is_not_a_launch():
+    assert launch.cursor_args(CURSOR_WORKER[1:]) is None
+    # A value that happens to be a subcommand name is a value, not the subcommand.
+    assert launch.cursor_args(["-m", "worker", "--force"]) == ["--force"]
+
+
+def test_find_cursor_pid_takes_nearest_cursor_agent_ancestor():
+    argvs = {
+        10: ["/bin/bash", "registry-hook"],
+        11: ["/Applications/Cursor.app/Contents/MacOS/Cursor"],  # IDE: no flags in argv
+        12: ["/Users/tjdsneto/.local/bin/cursor-agent", "--mode", "plan"],
+        13: ["node", "/usr/lib/index.js"],
+    }
+    found = launch.find_cursor_pid(
+        9, ancestors_of=lambda pid: [10, 11, 12, 13], argv_of=argvs.get,
+    )
+    assert found == 12
+    # The IDE is not a cursor-agent, so nothing is found below it.
+    assert launch.find_cursor_pid(9, ancestors_of=lambda pid: [10, 11], argv_of=argvs.get) is None
+
+
+def test_cursor_record_and_load_kept_apart_from_claude(tmp_registry):
+    launch.record("t1", 7, argv_of=lambda pid: CURSOR_NARROW, agent_type="cursor")
+    assert launch.load("t1", "cursor") == ["--mode", "plan", "--sandbox", "enabled"]
+    assert launch.load("t1") is None
+
+
+def test_cursor_record_worker_saves_nothing(tmp_registry):
+    assert launch.record("t1", 7, argv_of=lambda pid: CURSOR_WORKER, agent_type="cursor") is None
+    assert launch.load("t1", "cursor") is None
+
+
+def test_cursor_ensure_records_from_launch_pid(tmp_registry, monkeypatch):
+    seen = []
+    monkeypatch.setattr(launch, "process_argv", lambda pid: seen.append(pid) or CURSOR_NARROW)
+    lifecycle.ensure("cursor", "t1", "/proj", launch_pid=42, record_launch=True)
+    assert seen == [42]
+    assert "--mode" in launch.load("t1", "cursor")
+    lifecycle.end("cursor", "t1")
+    assert launch.load("t1", "cursor") is not None
+
+
+def test_cursor_resume_replays_recorded_settings():
+    perms = launch.cursor_args(CURSOR_NARROW[1:])
+    argv = cursor_resume_argv("t1", "the answer", permissions=perms)
+    assert argv[:2] == ["cursor-agent", "--resume"]
+    assert argv[2] == "t1"
+    assert argv[3:3 + len(perms)] == perms
+    assert "--force" not in argv
+    assert argv[-2:] == ["-p", "the answer"]
+
+
+def test_cursor_resume_replays_recorded_force():
+    argv = cursor_resume_argv("t1", "m", permissions=["--force"])
+    assert "--force" in argv
+
+
+def test_cursor_resume_with_default_launch_adds_nothing():
+    argv = cursor_resume_argv("t1", "m", permissions=[])
+    assert argv == ["cursor-agent", "--resume", "t1", "-p", "m"]
+    assert "--force" not in argv
+
+
+def test_cursor_resume_unknown_bypasses_by_default(monkeypatch):
+    monkeypatch.delenv("AGENT_REGISTRY_RESUME_BYPASS_UNKNOWN", raising=False)
+    assert "--force" in cursor_resume_argv("t1", "m")
+
+
+def test_cursor_resume_unknown_bypass_can_be_turned_off(monkeypatch):
+    monkeypatch.setenv("AGENT_REGISTRY_RESUME_BYPASS_UNKNOWN", "0")
+    argv = cursor_resume_argv("t1", "m")
+    assert "--force" not in argv
+    assert argv == ["cursor-agent", "--resume", "t1", "-p", "m"]
+
+
+def test_wake_cursor_resume_uses_recorded_settings(tmp_registry, monkeypatch):
+    monkeypatch.setattr(launch, "process_argv", lambda pid: CURSOR_NARROW)
+    lifecycle.ensure("cursor", "t1", "/proj", launch_pid=42, record_launch=True)
+    calls = []
+
+    def runner(argv, cwd):
+        calls.append(argv)
+        return "", 0
+
+    wake("t1", "m", runner=runner)
+    assert "--mode" in calls[0]
+    assert "--force" not in calls[0]
+
+
+def test_wake_cursor_resume_existing_session_without_record_bypasses(tmp_registry, monkeypatch):
+    monkeypatch.delenv("AGENT_REGISTRY_RESUME_BYPASS_UNKNOWN", raising=False)
+    lifecycle.ensure("cursor", "t1", "/proj")
+    calls = []
+
+    def runner(argv, cwd):
+        calls.append(argv)
+        return "", 0
+
+    wake("t1", "m", runner=runner)
+    assert "--force" in calls[0]
