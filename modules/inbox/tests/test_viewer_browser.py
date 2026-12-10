@@ -74,6 +74,7 @@ def test_phone_viewer_opens_and_closes_text_without_navigation(conn, monkeypatch
         from_frame = data["fromFrame"]
         assert from_frame is not None and from_frame["open"] is True
         assert from_frame["name"] == "notes.md" and from_frame["samePage"] is True
+        assert "# Plan" in from_frame["text"]
     finally:
         for server in (ui, pic):
             server.shutdown()

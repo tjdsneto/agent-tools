@@ -99,10 +99,27 @@ const closed = await evaluate(
 let fromFrame = null;
 const hasFrame = await evaluate("Boolean(document.querySelector('.frame iframe'))");
 if (hasFrame) {
-	const spot = await evaluate(
-		"(() => { const f = document.querySelector('.frame iframe'); f.scrollIntoView({block: 'center'});"
-		+ " const r = f.getBoundingClientRect(); return {x: r.left + 24, y: r.top + 24}; })()",
+	// Clear prior viewer content so fromFrame proves a fresh open after the frame click.
+	await evaluate(
+		"(() => { const d = document.querySelector('dialog.viewer');"
+		+ " if (d) { d.querySelector('.viewer-name').textContent = ''; d.querySelector('.viewer-text').textContent = ''; } })()",
 	);
+	let frameReady = false;
+	for (let i = 0; i < 50 && !frameReady; i++) {
+		frameReady = await evaluate(
+			"(() => { const f = document.querySelector('.frame iframe');"
+			+ " if (!f) return false; const r = f.getBoundingClientRect(); return r.width > 0 && r.height > 0; })()",
+		);
+		if (!frameReady) await sleep(100);
+	}
+	await evaluate("document.querySelector('.frame iframe').scrollIntoView({block: 'center'})");
+	await evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+	await sleep(150);
+	const spot = await evaluate(
+		"(() => { const r = document.querySelector('.frame iframe').getBoundingClientRect();"
+		+ " return {x: r.left + 24, y: r.top + 24}; })()",
+	);
+	await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: spot.x, y: spot.y });
 	await send("Input.dispatchMouseEvent", { type: "mousePressed", x: spot.x, y: spot.y, button: "left", clickCount: 1 });
 	await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: spot.x, y: spot.y, button: "left", clickCount: 1 });
 	for (let i = 0; i < 40; i++) {

@@ -984,7 +984,7 @@ def test_text_artifact_mentions_open_in_entry_viewer_and_keep_access_checks(conn
         conn, "ask",
         validate_request({
             "title": "Review the notes",
-            "summary": "Read [the notes](artifact:notes.md) and `artifact:notes.md`.",
+            "summary": 'Read [the notes](artifact:notes.md), [titled](artifact:notes.md "Notes title"), and `artifact:notes.md`.',
             "detail": "Also {{artifact:patch.diff}} and [missing](artifact:nope.txt) and [disk](file:///etc/passwd).",
             "control": CHOICE,
         }, "ask"),
@@ -995,6 +995,8 @@ def test_text_artifact_mentions_open_in_entry_viewer_and_keep_access_checks(conn
     status, page = _get(http, f"/e/{e['id']}")
     assert status == 200
     assert f'href="/e/{e["id"]}/a/notes.md" data-artifact="notes.md"' in page
+    assert ">titled</a>" in page
+    assert "new TextEncoder().encode(body).length" in page
     assert f'href="/e/{e["id"]}/a/patch.diff" data-artifact="patch.diff"' in page
     assert "<code>artifact:notes.md</code>" in page
     assert "[missing artifact: nope.txt]" in page

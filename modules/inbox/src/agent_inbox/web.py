@@ -538,7 +538,8 @@ async function openArtifact(name, href, sizeHint) {
     if (reqId !== viewerReq) return;
     if (Number.isFinite(total)) viewerInfo.textContent = fmtSize(total);
     if (trunc) {
-      viewerNote.textContent = "Showing the first " + fmtSize(body.length) + " of " + fmtSize(total) + ".";
+      const shownBytes = new TextEncoder().encode(body).length;
+      viewerNote.textContent = "Showing the first " + fmtSize(shownBytes) + " of " + fmtSize(total) + ".";
       viewerNote.hidden = false;
     }
     viewerText.textContent = body;
@@ -780,7 +781,7 @@ _FILE_ICON = (
 )
 _CODE_BLOCK = re.compile(r"(<pre\b[\s\S]*?</pre>|<code\b[\s\S]*?</code>)", re.IGNORECASE)
 _TAG_OR_LINK = re.compile(r"(<a\b[\s\S]*?</a>|<[^>]+>)", re.IGNORECASE)
-_ART_ANCHOR = re.compile(r'<a href="artifact:([^"]+)">([\s\S]*?)</a>')
+_ART_ANCHOR = re.compile(r'<a\b[^>]*\bhref="artifact:([^"]+)"[^>]*>([\s\S]*?)</a>')
 _ART_PLACEHOLDER = re.compile(r"\{\{\s*artifact:([^}\s]+)\s*\}\}")
 _ART_BARE = re.compile(r"\bartifact:([A-Za-z0-9][A-Za-z0-9._-]{0,99})")
 _ART_MD_LINK = re.compile(r"\[([^\]]+)\]\(artifact:([^)\s]+)\)")
