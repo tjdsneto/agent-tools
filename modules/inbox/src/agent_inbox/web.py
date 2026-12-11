@@ -37,8 +37,13 @@ SORT_LABELS = (
 )
 SORTS = tuple(value for value, _ in SORT_LABELS)
 SORT_COOKIE = "ib_sort"
-# The filters a view carries from the feed to an entry and back. Group by and Sort by are cookies, not view keys.
+# The filters a view narrows by. Group by and Sort by are cookies, not view keys.
 VIEW_KEYS = ("kind", "state", "history", "project", "engine", "intent")
+# The bar's project picker scopes every view. A cookie, like Group by, so it holds across tabs, pages and reloads.
+PROJECT_COOKIE = "ib_project"
+ALL_PROJECTS = "all"
+# The filters a link carries from the feed to an entry and back. The project is not one: the picker's cookie holds it.
+LINK_KEYS = tuple(key for key in VIEW_KEYS if key != "project")
 
 _HEAD = """<!doctype html>
 <html lang="en">
@@ -76,10 +81,27 @@ input, textarea, select, button {{ font: inherit; color: inherit; caret-color: v
 /* The top bar: back or title and the tools on the first row, the view pills on the second. Wide split pages fit both on one row.
    --bar-h is its height, for everything that sticks below it. */
 :root {{ --bar-h: 109px; }}
-.bar-in {{ max-width: 720px; margin: 0 auto; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 56px auto;
+.bar-in {{ max-width: 720px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 56px auto;
   grid-template-areas: "lead tools" "tabs tabs"; align-items: center; column-gap: 12px;
   padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }}
-.bar-in > .lead {{ grid-area: lead; display: flex; align-items: center; min-width: 0; }}
+.bar-in > .lead {{ grid-area: lead; display: flex; align-items: center; gap: 12px; min-width: 0; }}
+/* The project picker beside the title: a pill like the tools, blue while it names one project.
+   Its select is 44px tall for the tap, with a transparent border so the pill reads 36px.
+   The tools keep their width; the title side takes the rest, and a long name ellipsizes in it. */
+.bar-in > .lead > :not(.proj) {{ flex: none; white-space: nowrap; }}
+.proj {{ display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; }}
+.proj .sel {{ position: relative; display: flex; min-width: 0; }}
+.proj select {{ min-width: 0; max-width: 220px; height: 44px; min-height: 44px; padding: 0 30px 0 14px;
+  border: 0 solid transparent; border-width: 4px 0; border-radius: 22px; background: var(--surf); background-clip: padding-box;
+  -webkit-appearance: none; appearance: none; color: var(--ink); font-size: 16px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; field-sizing: content; }}
+.proj select:hover {{ background-color: var(--line); }}
+.proj.on select {{ background-color: var(--blue-t); color: var(--blue-i); }}
+.proj .sel::after {{ content: ""; position: absolute; top: 50%; right: 13px; width: 6px; height: 6px; margin-top: -5px;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); color: var(--mute); pointer-events: none; }}
+.proj.on .sel::after {{ color: var(--blue-i); }}
+.proj .go {{ min-height: 36px; padding: 0 12px; }}
+.js .proj .go {{ display: none; }}
 .bar-in > .tools {{ grid-area: tools; justify-self: end; }}
 .bar h1 {{ margin: 0; font-size: 20px; line-height: 1.2; font-weight: 650; }}
 .back {{ display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -10px; padding: 0 10px;
@@ -410,6 +432,8 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
   .split .bar-in {{ max-width: none; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 56px;
     grid-template-areas: "lead tabs tools"; column-gap: 16px; }}
   .split .bar .tabs {{ margin: 0; padding: 4px 0; mask-image: none; -webkit-mask-image: none; }}
+  /* One row shares its width with the tabs: a shorter picker keeps all five clear at 1100px. */
+  .split .proj select {{ max-width: 180px; }}
   .split-body {{ display: grid; grid-template-columns: var(--pane-w, 300px) minmax(0, 1fr); max-width: none; margin: 0; min-height: calc(100vh - var(--bar-h)); }}
   .split.pane-collapsed .split-body {{ grid-template-columns: minmax(0, 1fr); }}
   .pane {{ display: block; position: sticky; top: var(--bar-h); height: calc(100vh - var(--bar-h)); overflow-y: auto; border-right: 1px solid var(--line); }}
@@ -449,9 +473,10 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
   .split-body main {{ max-width: none; width: 100%; margin: 0; padding: 16px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }}
   .split .pane .list {{ margin: 0; }}
 }}
-/* A phone's entry bar holds Back, Filters, List and Next: the count and the List label give way. */
+/* A phone's entry bar holds Back, Filters, List and Next: the count, the project picker and the List label give way.
+   The picker is on the feed's bar, and the entry's list still follows the project it picked. */
 @media (max-width: 479px) {{
-  .split .bar .count, .split .pane-toggle .lg {{ display: none; }}
+  .split .bar .count, .split .bar .proj, .split .pane-toggle .lg {{ display: none; }}
   .split .pane-toggle {{ padding: 0 9px; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
@@ -489,7 +514,8 @@ if (target && target.closest(".tree")) {
   history.replaceState(null, "", location.pathname + location.search);
 }
 // Filters apply as soon as one changes; the panel closes on Escape or a click outside it.
-document.querySelectorAll(".filt select").forEach((el) => el.addEventListener("change", () => el.form.requestSubmit()));
+// So does the bar's project picker.
+document.querySelectorAll(".filt select, .proj select").forEach((el) => el.addEventListener("change", () => el.form.requestSubmit()));
 const filt = document.querySelector(".filt");
 // J presses Next (or Finish), K goes back to the inbox and E dismisses, unless a field or dialog has the keys.
 document.addEventListener("keydown", (e) => {
@@ -1037,14 +1063,35 @@ def _sort_choice(qs: dict, cookie_header: str | None) -> tuple[str, str | None]:
 
 
 def _view(qs: dict) -> dict[str, str]:
-    """The filters of a query string (parse_qs form), one value each, empty ones dropped."""
-    return {key: _query_value(qs, key) for key in VIEW_KEYS if _query_value(qs, key)}
+    """The filters a link keeps from a query string (parse_qs form), one value each, empty ones dropped."""
+    return {key: _query_value(qs, key) for key in LINK_KEYS if _query_value(qs, key)}
 
 
 def _vq(qs: dict) -> str:
     """The view as a query string to append to a link: "?kind=post", or "" for the plain feed."""
     view = _view(qs)
     return f"?{urlencode(view)}" if view else ""
+
+
+def _project_choice(qs: dict, cookie_header: str | None, projects: list[str] = ()) -> tuple[str | None, str | None]:
+    """The project the bar's picker scopes every view to, None for all of them, and, when this request
+    picked one, the Set-Cookie that remembers it. A remembered project with no entry left is all of them."""
+    asked = _query_value(qs, "project")
+    if asked == ALL_PROJECTS:
+        return None, f"{PROJECT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax"
+    if asked:
+        # Quoted: a path may hold a space or a semicolon, which would end the cookie.
+        return asked, f"{PROJECT_COOKIE}={quote(asked, safe='')}; Path=/; Max-Age={GROUP_MAX_AGE}; SameSite=Lax"
+    value = unquote(_cookie(cookie_header, PROJECT_COOKIE) or "")
+    return (value if value in projects else None), None
+
+
+def _scoped(qs: dict, project: str | None) -> dict:
+    """qs (parse_qs form) narrowed to the picker's project, in place of any project it named."""
+    view = {key: values for key, values in qs.items() if key != "project"}
+    if project:
+        view["project"] = [project]
+    return view
 
 
 def _finished_choice(qs: dict, cookie_header: str | None) -> tuple[bool, str | None]:
@@ -1293,12 +1340,43 @@ def _avatar(row: dict, small: bool = False, kind: bool = False) -> str:
     )
 
 
-def _bar(left: str, count: int | None, tools: str = "", tabs: str = "") -> str:
-    """The top bar: left (title or Back), the view pills, and the waiting count with the page's tools."""
+def _bar(left: str, count: int | None, tools: str = "", tabs: str = "", picker: str = "") -> str:
+    """The top bar: left (title or Back) with the project picker, the view pills, and the waiting count with the page's tools."""
     right = f'<span class="count">{count} waiting</span>' if count else ""
     return (
-        f'<header class="bar"><div class="bar-in"><div class="lead">{left}</div>{tabs}'
+        f'<header class="bar"><div class="bar-in"><div class="lead">{left}{picker}</div>{tabs}'
         f'<div class="tools">{right}{tools}</div></div></header>'
+    )
+
+
+def _project_labels(projects: list[str]) -> dict[str, str]:
+    """Each project's name in the picker: the folder name, or parent/name when two projects share it."""
+    names = [Path(path).name or path for path in projects]
+    return {
+        path: (f"{Path(path).parent.name}/{name}" if names.count(name) > 1 else name)
+        for path, name in zip(projects, names)
+    }
+
+
+def _project_picker(qs: dict, projects: list[str], base: str = "/") -> str:
+    """The bar's project picker: All projects, then every project with an entry, most recently active first.
+
+    It submits to base, the feed or an entry page, and keeps the tab's filters. The server remembers the
+    pick and drops it from the address, so every tab and page after it lists that project."""
+    project = _query_value(qs, "project")
+    if project and project not in projects:
+        projects = [project, *projects]
+    labels = _project_labels(list(projects))
+    hidden = "".join(f'<input type="hidden" name="{key}" value="{_esc(value)}">' for key, value in _view(qs).items())
+    opts = f'<option value="{ALL_PROJECTS}"{"" if project else " selected"}>All projects</option>' + "".join(
+        f'<option value="{_esc(path)}"{" selected" if path == project else ""}>{_esc(labels[path])}</option>'
+        for path in projects
+    )
+    on = " on" if project else ""
+    return (
+        f'<form class="proj{on}" method="get" action="{_esc(base)}">{hidden}'
+        f'<span class="sel"><select name="project" aria-label="Project" title="Project">{opts}</select></span>'
+        '<button class="btn go" type="submit">Go</button></form>'
     )
 
 
@@ -1393,22 +1471,20 @@ def _sort_select(sort: str) -> str:
 
 
 def _nav(
-    qs: dict, projects: list[str] = (), intents: list[tuple[str, str]] = (), group: str = "none",
+    qs: dict, intents: list[tuple[str, str]] = (), group: str = "none",
     sort: str = "needs", base: str = "/",
 ) -> tuple[str, str]:
     """The view tabs, and the filter button and panel that sit in the header bar.
 
     base is the page they act on: the feed, or an entry page, where they narrow the list beside it.
-    Group by only shapes the feed, so an entry page leaves it out. Sort by, like Group by, is never counted."""
+    Group by only shapes the feed, so an entry page leaves it out. Sort by, like Group by, is never counted.
+    The project is the bar's picker, not a filter here."""
     current = {key: _query_value(qs, key) for key in ("kind", "state", "history") if _query_value(qs, key)}
     home, want = _tab(current)
     # The filter panel narrows the current tab: it keeps the tab's history, and counts
     # only what differs from the tab. Group by is a view, so it is never counted.
     hidden = '<input type="hidden" name="history" value="1">' if current.get("history") else ""
-    on = sum(1 for key in ("kind", "project", "engine", "state", "intent") if _query_value(qs, key) != want.get(key))
-    project = _query_value(qs, "project")
-    if project and project not in projects:
-        projects = [project, *projects]
+    on = sum(1 for key in ("kind", "engine", "state", "intent") if _query_value(qs, key) != want.get(key))
     intent = _query_value(qs, "intent")
     if intent and intent not in {value for value, _ in intents}:
         intents = [(intent, intent), *intents]
@@ -1430,7 +1506,6 @@ def _nav(
         f'<form method="get" action="{_esc(base)}">'
         + hidden
         + options("Type", "kind", (("ask", "Question"), ("post", "Report")))
-        + options("Project", "project", [(path, Path(path).name) for path in projects])
         + options("Engine", "engine", ("claude", "codex", "cursor"))
         + options("State", "state", ("open", "unread", "answered", "delivered", "undelivered", "expired", "read"))
         + (options("Intent", "intent", intents) if intents else "")
@@ -1475,7 +1550,8 @@ def _feed_page(
             + more
         )
     else:
-        if any(key not in ("group", "sort") for key in qs):
+        # The picked project is the inbox he is looking at, not a filter: an empty one is caught up.
+        if any(key not in ("group", "sort", "project") for key in qs):
             body = '<p class="empty"><b>Nothing here</b>Nothing matches this view.</p>'
         else:
             body = (
@@ -1483,10 +1559,10 @@ def _feed_page(
                 'Answered questions and read reports are in <a href="/?history=1">History</a>.</p>'
             )
     count = _waiting(rows) if waiting is None else waiting
-    tabs, filters = _nav(qs, projects, intents, group, sort)
+    tabs, filters = _nav(qs, intents, group, sort)
     return (
         _HEAD.format(title="Inbox", body="")
-        + _bar("<h1>Inbox</h1>", count, filters, tabs)
+        + _bar("<h1>Inbox</h1>", count, filters, tabs, _project_picker(qs, projects))
         + "<main>"
         + line
         + err
@@ -1785,9 +1861,11 @@ def _entry_page(
     # An urgent entry already carries the Urgent chip.
     kind = "Report" if entry["kind"] == "post" else ("Question" if entry.get("priority") == "urgent" else "Normal priority")
     body = ' class="split"' if sidebar is not None else ""
-    tabs, filters = _nav(qs or {}, projects, intents, sort=sort, base=f"/e/{quote(entry['id'])}")
+    base = f"/e/{quote(entry['id'])}"
+    tabs, filters = _nav(qs or {}, intents, sort=sort, base=base)
     tools = filters + ((_PANE_TOGGLE + _step(next_id, vq)) if sidebar is not None else _step(next_id, vq))
-    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), waiting, tools, tabs)]
+    picker = _project_picker(qs or {}, projects, base)
+    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), waiting, tools, tabs, picker)]
     if sidebar is not None:
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
         listed = sidebar if any(row["id"] == entry["id"] for row in sidebar) else [entry, *sidebar]
@@ -2039,8 +2117,14 @@ def _topics_page(views: list[topic_graph.View] | None, finished: bool, waiting: 
     )
 
 
-def open_count(conn) -> int:
-    row = conn.execute("SELECT count(*) AS n FROM entries WHERE kind = 'ask' AND state = 'open'").fetchone()
+def open_count(conn, project: str | None = None) -> int:
+    """Open questions: every project's, or only project's when it names one."""
+    if project:
+        row = conn.execute(
+            "SELECT count(*) AS n FROM entries WHERE kind = 'ask' AND state = 'open' AND project = %s", (project,),
+        ).fetchone()
+    else:
+        row = conn.execute("SELECT count(*) AS n FROM entries WHERE kind = 'ask' AND state = 'open'").fetchone()
     return row["n"]
 
 
@@ -2102,17 +2186,27 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/events":
             self._events()
             return
+        if method == "GET" and "project" in qs and (path == "/" or re.fullmatch(r"/e/[^/]+", path)):
+            # The picker, or a link that names a project: remember it, then show the page without it,
+            # so a live reload or an old tab never puts back a project picked away since.
+            _, cookie = _project_choice(qs, None)
+            rest = urlencode([(key, value) for key, values in qs.items() if key != "project" for value in values])
+            self._redirect(path + (f"?{rest}" if rest else ""), cookie)
+            return
         if method == "GET" and path == "/":
             group, group_cookie = _group_choice(qs, self.headers.get("Cookie"))
             sort, sort_cookie = _sort_choice(qs, self.headers.get("Cookie"))
             with db.connect() as conn:
                 from agent_inbox.notify import urgent_counts
+                projects = store.list_projects(conn)
+                project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
+                qs = _scoped(qs, project)
                 rows, next_cursor = load_feed_page(conn, qs, sort, after=_query_value(qs, "after"))
                 # The intent filter offers the intents in the view before it narrows it.
                 intents = load_feed_intents(conn, qs, sort)
                 self._html(200, _feed_page(
-                    rows, qs, banner=urgent_counts(conn), waiting=open_count(conn),
-                    projects=store.list_projects(conn), intents=intents, group=group, sort=sort,
+                    rows, qs, banner=urgent_counts(conn, project), waiting=open_count(conn, project),
+                    projects=projects, intents=intents, group=group, sort=sort,
                     next_cursor=next_cursor,
                 ), cookie=[c for c in (group_cookie, sort_cookie) if c])
             return
@@ -2124,7 +2218,9 @@ class InboxHandler(BaseHTTPRequestHandler):
                 views = None
                 if tree is not None:
                     views = topic_graph.build(tree, store.entry_states(conn, topic_graph.asked_entries(tree)))
-                self._html(200, _topics_page(views, finished, waiting=open_count(conn)), cookie=cookie)
+                # The outline is every project's; the count, like every tab's, is the picked project's.
+                project, _ = _project_choice({}, self.headers.get("Cookie"), store.list_projects(conn))
+                self._html(200, _topics_page(views, finished, waiting=open_count(conn, project)), cookie=cookie)
             return
         art = re.fullmatch(r"/e/([^/]+)/a/([^/]+)", path)
         if method == "GET" and art:
@@ -2169,6 +2265,9 @@ class InboxHandler(BaseHTTPRequestHandler):
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         sort, cookie = _sort_choice(qs or {}, self.headers.get("Cookie"))
         with db.connect() as conn:
+            projects = store.list_projects(conn)
+            project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
+            view = _scoped(view, project)
             spec = _feed_spec(view, sort)
             # Check the feed before opening marks a report read, so the entry keeps its place in it.
             pre_entry = store.get_entry(conn, entry_id)
@@ -2204,9 +2303,9 @@ class InboxHandler(BaseHTTPRequestHandler):
             else:
                 next_id = default_next
             self._html(status, _entry_page(
-                entry, error, _frame_origin(self.headers.get("Host")), open_count(conn), sidebar=listed,
+                entry, error, _frame_origin(self.headers.get("Host")), open_count(conn, project), sidebar=listed,
                 next_id=next_id, related=store.same_topic(conn, entry), qs=view,
-                projects=store.list_projects(conn), intents=intents, sort=sort,
+                projects=projects, intents=intents, sort=sort,
             ), cookie=cookie)
 
     def _post_entry(
@@ -2247,17 +2346,15 @@ class InboxHandler(BaseHTTPRequestHandler):
             return
         # Answer and dismiss walk on: the form already carried the next feed row (or none → Finish).
         # A follow-up leaves the question open, so stay on this entry.
-        keep = urlencode({key: values[0] for key, values in view.items() if values}, doseq=False)
+        # The project is not kept: the picker's cookie scopes the page it lands on.
+        keep = urlencode(_view(view), doseq=False)
         if action in ("answer", "dismiss"):
             if after:
                 self._redirect(f"/e/{quote(after)}" + (f"?{keep}" if keep else ""))
             else:
                 self._redirect("/" + (f"?{keep}" if keep else ""))
             return
-        query = urlencode(
-            {**({key: values[0] for key, values in view.items() if values}), **({"next": after} if after else {})},
-            doseq=False,
-        )
+        query = urlencode({**_view(view), **({"next": after} if after else {})}, doseq=False)
         self._redirect(f"/e/{quote(entry_id)}" + (f"?{query}" if query else ""))
 
     def _batch(self, qs: dict) -> None:
@@ -2284,10 +2381,13 @@ class InboxHandler(BaseHTTPRequestHandler):
                 from agent_inbox.notify import urgent_counts
                 group, _ = _group_choice({}, self.headers.get("Cookie"))
                 sort, _ = _sort_choice({}, self.headers.get("Cookie"))
+                projects = store.list_projects(conn)
+                project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
+                view = _scoped(view, project)
                 rows, next_cursor = load_feed_page(conn, view, sort)
                 self._html(409, _feed_page(
-                    rows, view, message, banner=urgent_counts(conn),
-                    waiting=open_count(conn), projects=store.list_projects(conn),
+                    rows, view, message, banner=urgent_counts(conn, project),
+                    waiting=open_count(conn, project), projects=projects,
                     intents=load_feed_intents(conn, view, sort), group=group, sort=sort,
                     next_cursor=next_cursor,
                 ))
@@ -2330,10 +2430,12 @@ class InboxHandler(BaseHTTPRequestHandler):
     def _html(self, status: int, page: str, cookie: str | list[str] | None = None) -> None:
         self._bytes(status, page.encode(), "text/html; charset=utf-8", cookie)
 
-    def _redirect(self, location: str) -> None:
+    def _redirect(self, location: str, cookie: str | None = None) -> None:
         self.send_response(303)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
 
 
