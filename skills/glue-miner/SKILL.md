@@ -71,7 +71,7 @@ For each group:
 
 4. **Route** by where the fix lives:
    - Lindris repos (`lindris-monorepo`, frontend, backend, …) → draft via the `monorepo-create-issue` skill (never raw `gh issue create`).
-   - Self-built apps (GoFlow, Tray) → a line on that project's `.ana/todo.md`, via the `ana-project` skill.
+   - Self-built apps (GoFlow, Tray) → an ana issue in that project (`ana issue new`), via the `ana-project` skill.
    - Personal tooling / `tjdsneto-setup` → fix directly if small (commit to master), else `tray add "<job>" inbox`.
    - Third-party tools → note only; fix the instruction that steers around them.
 5. **Mark it** so next week's report doesn't re-propose it:

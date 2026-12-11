@@ -115,7 +115,7 @@ For each reported item the user picks one:
 
 Do **not** default to the global `parked-ideas`/`tray`. Detect what *this* repo uses, in order, and use the first that applies:
 
-1. **Ana project** — if `.ana/` exists, append to `.ana/todo.md` in the ana-project format. Do not create a root `todo.md` or `todos.md`.
+1. **Ana project** — if `.ana/` exists, file it as an ana issue with `ana issue new` (the `ana-project` skill has the format). `.ana/todo.md` is retired: never add to it, even when an older project still has one, and do not create a root `todo.md` or `todos.md`.
 2. **Project-specific skill** — scan `.claude/skills/` and the repo's `CLAUDE.md`/`AGENTS.md` for an issue-filing, parking, or journaling skill. Use it.
 3. **GitHub-backed repo** — "save" may mean file an issue: a `create-issue` skill if present, else `gh issue create`.
 4. **File-based issue/todo system** — an `issues/` dir of MD files, or another backlog file the repo documents. Append there in that repo's format.
