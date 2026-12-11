@@ -17,8 +17,11 @@ from agent_inbox.validate import validate_request
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "project-bar.mjs"
-# 1100 is where an entry page's bar becomes one row: back link and picker, tabs, tools.
-WIDTHS = (375, 390, 1100, 1280)
+# 480 to 640 is where an entry page's bar shows the picker beside Back, Filters, List and Next;
+# 1100 is where it becomes one row: back link and picker, tabs, tools.
+WIDTHS = (375, 390, 480, 520, 560, 640, 1100, 1280)
+# Wide enough to read "All projects" or the start of a long name.
+MIN_PICKER = 120
 LONG = "/x/lindris-monorepo-backend-long-name"
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 pytestmark = pytest.mark.skipif(
@@ -65,6 +68,8 @@ def test_picker_fits_the_bar_at_every_width(measured):
             assert m["select"]["right"] <= m["tools"]["left"], where
             assert m["tools"]["right"] <= m["vw"], where
             assert m["select"]["height"] >= 44, where
+            # Never squeezed to a sliver: something else gives way first.
+            assert m["select"]["right"] - m["select"]["left"] >= MIN_PICKER, where
 
 
 def test_picker_shows_the_pick_and_follows_it(measured):
@@ -76,4 +81,5 @@ def test_picker_shows_the_pick_and_follows_it(measured):
 def test_phone_entry_bar_leaves_the_picker_to_the_feed(measured):
     for width in (375, 390):
         assert measured[width]["entry"]["proj"]["display"] == "none", measured[width]["entry"]
-    assert measured[1280]["entry"]["proj"]["display"] != "none", measured[1280]["entry"]
+    for width in (480, 520, 560, 640, 1100, 1280):
+        assert measured[width]["entry"]["proj"]["display"] != "none", measured[width]["entry"]

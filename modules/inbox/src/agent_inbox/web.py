@@ -473,11 +473,15 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
   .split-body main {{ max-width: none; width: 100%; margin: 0; padding: 16px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }}
   .split .pane .list {{ margin: 0; }}
 }}
-/* A phone's entry bar holds Back, Filters, List and Next: the count, the project picker and the List label give way.
-   The picker is on the feed's bar, and the entry's list still follows the project it picked. */
-@media (max-width: 479px) {{
-  .split .bar .count, .split .bar .proj, .split .pane-toggle .lg {{ display: none; }}
+/* A narrow entry bar holds Back, the project picker, Filters, List and Next: below 640px the count and the
+   List label give way, so the picker keeps room for a name. Below 480px (a phone) the picker gives way too.
+   It is on the feed's bar, and the entry's list still follows the project it picked. */
+@media (max-width: 639px) {{
+  .split .bar .count, .split .pane-toggle .lg {{ display: none; }}
   .split .pane-toggle {{ padding: 0 9px; }}
+}}
+@media (max-width: 479px) {{
+  .split .bar .proj {{ display: none; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
   .btn:active {{ transform: none; }}
