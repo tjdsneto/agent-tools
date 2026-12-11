@@ -234,15 +234,17 @@ def note_answered(entry_id: str, via: str, value, priority: str = "normal") -> N
     _send(target, f"{entry_id} answered via {via}: {shown}")
 
 
-def urgent_counts(conn) -> str:
-    """The feed's banner: urgent entries still waiting on Tiago, per engine."""
+def urgent_counts(conn, project: str | None = None) -> str:
+    """The feed's banner: urgent entries still waiting on Tiago, per engine. project narrows it to one project."""
     rows = conn.execute(
         """
         SELECT engine, count(*) AS n FROM entries
         WHERE priority = 'urgent' AND engine IS NOT NULL
           AND ((kind = 'ask' AND state = 'open') OR (kind = 'post' AND state = 'unread'))
+          AND (%(project)s::text IS NULL OR project = %(project)s)
         GROUP BY engine
-        """
+        """,
+        {"project": project},
     ).fetchall()
     counts = {row["engine"]: row["n"] for row in rows}
     parts = [f"{counts[name]} from {name}" for name in ("claude", "codex", "cursor") if counts.get(name)]

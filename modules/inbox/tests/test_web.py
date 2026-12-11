@@ -5,6 +5,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
+from urllib.parse import urlencode
 
 import pytest
 from psycopg.types.json import Jsonb
@@ -505,18 +506,172 @@ def test_history_lists_the_newest_first(conn, http):
     assert body.index(new["id"]) < body.index(old["id"])
 
 
-def test_filters_pick_a_type_and_a_project(conn, http):
+def test_filters_pick_a_type(conn, http):
     here = store.create_entry(conn, "post", validate_request({"title": "Here"}, "post"), script="cron", cwd="/x/agent-tools")
-    there = store.create_entry(conn, "ask", validate_request({"title": "There", "control": CHOICE}, "ask"),
-                               engine="claude", session_id="s-1", cwd="/x/am-videos")
+    store.create_entry(conn, "ask", validate_request({"title": "There", "control": CHOICE}, "ask"),
+                       engine="claude", session_id="s-1", cwd="/x/am-videos")
     _, page = _get(http, "/")
-    assert '<option value="/x/am-videos">am-videos</option>' in page and '<option value="ask">Question</option>' in page
-    _, page = _get(http, "/?project=/x/agent-tools")
-    assert here["id"] in page and there["id"] not in page and "Filters, 1 on" in page
+    assert '<option value="ask">Question</option>' in page
+    # The project is the bar's picker, not a field of the filter panel.
+    panel = page[page.index('<details class="filt'):page.index("</details>")]
+    assert 'name="project"' not in panel and "Any project" not in panel
     # In History, Type narrows the tab instead of switching to Info.
     store.mark_read(conn, here["id"])
     _, page = _get(http, "/?history=1&kind=post")
     assert 'aria-current="page">History</a>' in page and here["id"] in page and "Filters, 1 on" in page
+
+
+def _fetch(http, path, cookie=None):
+    """status, headers (lower-case names), body. cookie is the Cookie header to send."""
+    conn = HTTPConnection(http[0], http[1], timeout=5)
+    conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+    resp = conn.getresponse()
+    return resp.status, {name.lower(): value for name, value in resp.getheaders()}, resp.read().decode()
+
+
+def _picker(page):
+    """The bar's project picker form."""
+    start = page.index('<form class="proj')
+    return page[start:page.index("</form>", start)]
+
+
+def _two_projects(conn):
+    """A report in agent-tools and an open question in am-videos."""
+    here = store.create_entry(conn, "post", validate_request({"title": "Here"}, "post"), script="cron", cwd="/x/agent-tools")
+    there = store.create_entry(conn, "ask", validate_request({"title": "There", "control": CHOICE}, "ask"),
+                               engine="claude", session_id="s-1", cwd="/x/am-videos")
+    return here, there
+
+
+AGENT_TOOLS = "ib_project=%2Fx%2Fagent-tools"
+
+
+def test_project_picker_defaults_to_all_projects(conn, http):
+    here, there = _two_projects(conn)
+    status, headers, page = _fetch(http, "/")
+    assert status == 200 and "set-cookie" not in headers
+    picker = _picker(page)
+    # All projects first and picked, then every project with an entry, most recently active first.
+    assert picker.index('<option value="all" selected>All projects</option>') \
+        < picker.index('<option value="/x/am-videos">am-videos</option>') \
+        < picker.index('<option value="/x/agent-tools">agent-tools</option>')
+    assert '<form class="proj" method="get" action="/">' in picker
+    # The picker sits in the bar, beside the title.
+    assert '<div class="lead"><h1>Inbox</h1><form class="proj"' in page
+    assert here["id"] in page and there["id"] in page
+
+
+def test_picking_a_project_remembers_it_and_scopes_every_tab(conn, http):
+    here, there = _two_projects(conn)
+    store.create_entry(conn, "ask", validate_request({"title": "Mine", "control": CHOICE}, "ask"),
+                       engine="claude", session_id="s-2", cwd="/x/agent-tools")
+    # The pick is remembered, then dropped from the address; the tab's filters stay.
+    status, headers, _ = _fetch(http, "/?kind=post&project=/x/agent-tools")
+    assert status == 303 and headers["location"] == "/?kind=post"
+    assert headers["set-cookie"].startswith(f"{AGENT_TOOLS}; Path=/; Max-Age=")
+    for path in ("/", "/?kind=ask&state=open", "/?kind=post"):
+        _, _, page = _fetch(http, path, AGENT_TOOLS)
+        assert there["id"] not in page, path
+        assert '<form class="proj on"' in page and '<option value="/x/agent-tools" selected>agent-tools</option>' in page, path
+        # The tab links carry no project: the cookie holds it.
+        assert "project=" not in page, path
+    _, _, feed = _fetch(http, "/", AGENT_TOOLS)
+    assert here["id"] in feed
+    store.mark_read(conn, here["id"])
+    _, _, history = _fetch(http, "/?history=1", AGENT_TOOLS)
+    assert here["id"] in history and there["id"] not in history
+    # The picker keeps the tab it is used on.
+    _, _, info = _fetch(http, "/?kind=post", AGENT_TOOLS)
+    assert '<input type="hidden" name="kind" value="post">' in _picker(info)
+
+
+def test_all_projects_forgets_the_pick(conn, http):
+    here, there = _two_projects(conn)
+    status, headers, _ = _fetch(http, "/?project=all", AGENT_TOOLS)
+    assert status == 303 and headers["location"] == "/"
+    assert headers["set-cookie"].startswith("ib_project=; Path=/; Max-Age=0")
+    _, _, page = _fetch(http, "/")
+    assert here["id"] in page and there["id"] in page
+
+
+def test_a_remembered_project_with_no_entries_is_all_projects(conn, http):
+    here, there = _two_projects(conn)
+    _, _, page = _fetch(http, "/", "ib_project=%2Fx%2Fgone")
+    assert here["id"] in page and there["id"] in page
+    assert '<option value="all" selected>All projects</option>' in page and "/x/gone" not in page
+
+
+def test_a_picked_project_with_nothing_active_is_caught_up(conn, http):
+    here, _ = _two_projects(conn)
+    store.mark_read(conn, here["id"])
+    _, _, page = _fetch(http, "/", AGENT_TOOLS)
+    assert "All caught up" in page and "Nothing matches" not in page
+    _, _, page = _fetch(http, "/?kind=ask", AGENT_TOOLS)
+    assert "Nothing matches this view." in page
+
+
+def test_a_project_path_with_a_space_or_semicolon_round_trips(conn, http):
+    odd = store.create_entry(conn, "post", validate_request({"title": "Odd"}, "post"), script="cron", cwd="/x/my proj;a")
+    _, there = _two_projects(conn)
+    status, headers, _ = _fetch(http, "/?" + urlencode({"project": "/x/my proj;a"}))
+    cookie = headers["set-cookie"].split(";")[0]
+    assert status == 303 and cookie == "ib_project=%2Fx%2Fmy%20proj%3Ba"
+    _, _, page = _fetch(http, "/", cookie)
+    assert odd["id"] in page and there["id"] not in page
+
+
+def test_two_projects_with_one_name_show_their_parent(conn, http):
+    store.create_entry(conn, "post", validate_request({"title": "A"}, "post"), script="cron", cwd="/a/web")
+    store.create_entry(conn, "post", validate_request({"title": "B"}, "post"), script="cron", cwd="/b/web")
+    store.create_entry(conn, "post", validate_request({"title": "C"}, "post"), script="cron", cwd="/c/api")
+    _, _, page = _fetch(http, "/")
+    picker = _picker(page)
+    assert ">a/web</option>" in picker and ">b/web</option>" in picker and ">api</option>" in picker
+
+
+def test_counts_follow_the_picked_project(conn, http):
+    _two_projects(conn)
+    store.create_entry(conn, "ask", validate_request({"title": "Loud", "control": CHOICE, "priority": "urgent"}, "ask"),
+                       engine="codex", session_id="s-3", cwd="/x/am-videos")
+    _, _, page = _fetch(http, "/")
+    assert "2 waiting" in page and "Urgent and waiting: 1 from codex" in page
+    _, _, page = _fetch(http, "/", AGENT_TOOLS)
+    # agent-tools has no open question and nothing urgent.
+    assert "waiting</span>" not in page and "Urgent and waiting" not in page
+    _, _, page = _fetch(http, "/", "ib_project=%2Fx%2Fam-videos")
+    assert "2 waiting" in page and "Urgent and waiting: 1 from codex" in page
+    _, _, topics_page = _fetch(http, "/topics", AGENT_TOOLS)
+    assert "waiting</span>" not in topics_page
+
+
+def test_entry_page_lists_and_walks_the_picked_project(conn, http):
+    first = store.create_entry(conn, "post", validate_request({"title": "First"}, "post"), script="cron", cwd="/x/agent-tools")
+    other = store.create_entry(conn, "post", validate_request({"title": "Other"}, "post"), script="cron", cwd="/x/am-videos")
+    last = store.create_entry(conn, "post", validate_request({"title": "Last"}, "post"), script="cron", cwd="/x/agent-tools")
+    _, _, feed = _fetch(http, "/", AGENT_TOOLS)
+    top, below = sorted((first["id"], last["id"]), key=feed.index)
+    status, _, page = _fetch(http, f"/e/{top}", AGENT_TOOLS)
+    assert status == 200
+    pane = page[page.index('aria-label="Inbox entries"'):page.index("</nav>", page.index('aria-label="Inbox entries"'))]
+    assert below in pane and other["id"] not in pane
+    # Next skips the other project's report.
+    assert f'<a class="step" href="/e/{below}" rel="next" title="Next (J)">' in page
+    assert f'<form class="proj on" method="get" action="/e/{top}">' in page
+    # A link to an entry that names a project remembers it and drops it from the address.
+    status, headers, _ = _fetch(http, f"/e/{top}?project=/x/am-videos")
+    assert status == 303 and headers["location"] == f"/e/{top}"
+    assert headers["set-cookie"].startswith("ib_project=%2Fx%2Fam-videos;")
+
+
+def test_answering_keeps_the_project_out_of_the_address(conn, http):
+    q = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"),
+                           engine="claude", session_id="s-1", cwd="/x/agent-tools")
+    conn.execute("UPDATE entries SET delivery = delivery || '{\"reachability\": \"live\"}' WHERE id = %s", (q["id"],))
+    _, _, page = _fetch(http, f"/e/{q['id']}?kind=ask", AGENT_TOOLS)
+    assert f'action="/e/{q["id"]}/answer?kind=ask"' in page
+    status, location, _ = _post(http, f"/e/{q['id']}/answer?kind=ask&project=/x/agent-tools", "value=a",
+                                headers={"Cookie": AGENT_TOOLS})
+    assert status == 303 and location == "/?kind=ask"
 
 
 def test_history_groups_entries_by_day(conn, http):
