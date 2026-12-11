@@ -4,7 +4,7 @@
 //
 // Pages load in the order given, at each width, in one browser, so a path that picks a project
 // (/?project=...) sets the cookie for the paths after it. Prints one JSON line keyed by width, then label:
-// { vw, docW, title, proj, select, tools, picked } with each box as {left, right, top, bottom, height, display}.
+// { vw, docW, title, proj, select, tools, picked, tabs } with each box as {left, right, top, bottom, height, display}.
 // With SHOTS set to a directory, also saves <label>-<width>.png there.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,10 +48,12 @@ const MEASURE = `(() => {
 		return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height, display: getComputedStyle(el).display };
 	};
 	const select = document.querySelector(".proj select");
+	const strip = document.querySelector(".bar .tabs");
 	return {
 		vw: innerWidth, docW: document.documentElement.scrollWidth,
 		title: box(".bar-in > .lead > :first-child"), proj: box(".proj"), select: box(".proj select"),
 		tools: box(".bar-in > .tools"), picked: select ? select.selectedOptions[0].textContent : null,
+		tabs: { ...box(".bar .tabs"), scrollWidth: strip.scrollWidth, clientWidth: strip.clientWidth },
 	};
 })()`;
 

@@ -17,7 +17,8 @@ from agent_inbox.validate import validate_request
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "project-bar.mjs"
-WIDTHS = (375, 390, 1280)
+# 1100 is where an entry page's bar becomes one row: back link and picker, tabs, tools.
+WIDTHS = (375, 390, 1100, 1280)
 LONG = "/x/lindris-monorepo-backend-long-name"
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 pytestmark = pytest.mark.skipif(
@@ -54,6 +55,8 @@ def test_picker_fits_the_bar_at_every_width(measured):
         for label, m in measured[width].items():
             where = (width, label, m)
             assert m["docW"] <= m["vw"], where
+            # No tab is cut off: the strip holds all five without scrolling.
+            assert m["tabs"]["scrollWidth"] <= m["tabs"]["clientWidth"], where
             # The title or Back stays on one line: the picker gives way first.
             assert m["title"]["height"] <= 44, where
             if m["proj"]["display"] == "none":

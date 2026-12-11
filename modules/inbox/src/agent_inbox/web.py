@@ -432,6 +432,8 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
   .split .bar-in {{ max-width: none; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 56px;
     grid-template-areas: "lead tabs tools"; column-gap: 16px; }}
   .split .bar .tabs {{ margin: 0; padding: 4px 0; mask-image: none; -webkit-mask-image: none; }}
+  /* One row shares its width with the tabs: a shorter picker keeps all five clear at 1100px. */
+  .split .proj select {{ max-width: 180px; }}
   .split-body {{ display: grid; grid-template-columns: var(--pane-w, 300px) minmax(0, 1fr); max-width: none; margin: 0; min-height: calc(100vh - var(--bar-h)); }}
   .split.pane-collapsed .split-body {{ grid-template-columns: minmax(0, 1fr); }}
   .pane {{ display: block; position: sticky; top: var(--bar-h); height: calc(100vh - var(--bar-h)); overflow-y: auto; border-right: 1px solid var(--line); }}

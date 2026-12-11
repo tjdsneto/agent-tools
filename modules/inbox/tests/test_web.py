@@ -575,6 +575,8 @@ def test_picking_a_project_remembers_it_and_scopes_every_tab(conn, http):
         assert '<form class="proj on"' in page and '<option value="/x/agent-tools" selected>agent-tools</option>' in page, path
         # The tab links carry no project: the cookie holds it.
         assert "project=" not in page, path
+        # The pick is not a filter: the filter button keeps no badge for it.
+        assert '<details class="filt"><summary aria-label="Filters" title="Filters">' in page, path
     _, _, feed = _fetch(http, "/", AGENT_TOOLS)
     assert here["id"] in feed
     store.mark_read(conn, here["id"])
@@ -642,6 +644,23 @@ def test_counts_follow_the_picked_project(conn, http):
     assert "2 waiting" in page and "Urgent and waiting: 1 from codex" in page
     _, _, topics_page = _fetch(http, "/topics", AGENT_TOOLS)
     assert "waiting</span>" not in topics_page
+
+
+def test_an_entry_from_another_project_keeps_its_place_in_a_scoped_list(conn, http):
+    mine = store.create_entry(conn, "post", validate_request({"title": "Mine"}, "post"), script="cron", cwd="/x/agent-tools")
+    linked = store.create_entry(conn, "post", validate_request({"title": "Linked"}, "post"), script="cron", cwd="/x/am-videos")
+    sibling = store.create_entry(conn, "post", validate_request({"title": "Sibling"}, "post"), script="cron", cwd="/x/am-videos")
+    # Opened by a link (a push, Topics, On this topic) while agent-tools is picked.
+    status, _, page = _fetch(http, f"/e/{linked['id']}", AGENT_TOOLS)
+    assert status == 200 and "Linked" in page
+    start = page.index('aria-label="Inbox entries"')
+    pane = page[start:page.index("</nav>", start)]
+    # The open entry heads the list, marked current; the rest is the picked project only.
+    assert pane.index(f'href="/e/{linked["id"]}" aria-current="page"') < pane.index(f'href="/e/{mine["id"]}"')
+    assert sibling["id"] not in pane
+    assert f'<a class="step" href="/e/{mine["id"]}" rel="next" title="Next (J)">' in page
+    # The pick is unchanged.
+    assert '<option value="/x/agent-tools" selected>agent-tools</option>' in page
 
 
 def test_entry_page_lists_and_walks_the_picked_project(conn, http):
