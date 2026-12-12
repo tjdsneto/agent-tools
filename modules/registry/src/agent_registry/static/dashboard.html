@@ -1796,41 +1796,72 @@
 
   const linkedSession = new URLSearchParams(location.search).get("session");
 
-  async function lookupLinkedSession(id) {
+  let linkedLookupPending = false;
+  let linkedArchiveResult;
+
+  function linkedSessionFromBoard(id) {
     const active = (liveData.active || []).find((row) => row.session_id === id);
     if (active) return { ...active, state: active.status === "idle" ? "idle" : "live" };
     const stale = (liveData.stale || []).find((row) => row.session_id === id);
     if (stale) return { ...stale, state: "idle" };
+    // The legacy endpoint lists fresh blocked sessions only in attention.
+    const attention = (liveData.attention || []).find((row) => row.session_id === id);
+    if (attention) return { ...attention, state: "live" };
     const archived = (archiveData.events || []).find((event) => event.session?.session_id === id);
-    if (archived) return { ...archived.session, state: "ended" };
+    return archived ? { ...archived.session, state: "ended" } : null;
+  }
 
+  async function lookupLinkedSession(id) {
     const response = await fetch("/api/sessions?id=" + encodeURIComponent(id));
-    if (response.ok) return (await response.json()).sessions[id];
+    if (response.ok) {
+      const session = (await response.json()).sessions[id];
+      return session?.session_id === id ? session : null;
+    }
     if (response.status !== 404) throw new Error("Session lookup failed");
     // An older daemon has no targeted route. Only fetch the extended archive
     // when the regular board data could not resolve the linked session.
     const history = await fetchJson("/api/archive?limit=" + Number.MAX_SAFE_INTEGER);
     const event = history.events.find((item) => item.session?.session_id === id);
-    return event ? { ...event.session, state: "ended" } : null;
+    linkedArchiveResult = event ? { ...event.session, state: "ended" } : null;
+    return linkedArchiveResult;
+  }
+
+  function showLinkedSession(session, emptyMessage) {
+    const panel = document.getElementById("linked-session");
+    const body = session
+      ? rowHtml(session, {
+          statusLabel: [session.project, session.state].filter(Boolean).join(" · "),
+          where: session.state === "ended" ? "archive" : "linked",
+        })
+      : '<div class="empty">' + emptyMessage + '</div>';
+    panel.innerHTML = '<div class="section">' + body + '</div>';
+    panel.classList.remove("hidden");
   }
 
   async function renderLinkedSession() {
     if (!linkedSession) return;
-    const panel = document.getElementById("linked-session");
-    let body;
-    try {
-      const session = await lookupLinkedSession(linkedSession);
-      body = session && session.session_id === linkedSession
-        ? rowHtml(session, {
-            statusLabel: [session.project, session.state].filter(Boolean).join(" · "),
-            where: session.state === "ended" ? "archive" : "linked",
-          })
-        : '<div class="empty">Session not found in the registry</div>';
-    } catch {
-      body = '<div class="empty">Session details unavailable</div>';
+    const current = linkedSessionFromBoard(linkedSession);
+    if (current) {
+      showLinkedSession(current);
+      return;
     }
-    panel.innerHTML = '<div class="section">' + body + '</div>';
-    panel.classList.remove("hidden");
+    if (linkedArchiveResult !== undefined) {
+      showLinkedSession(linkedArchiveResult, "Session not found in the registry");
+      return;
+    }
+    if (linkedLookupPending) return;
+    linkedLookupPending = true;
+    showLinkedSession(null, "Loading session details…");
+    let session;
+    let emptyMessage = "Session not found in the registry";
+    try {
+      session = await lookupLinkedSession(linkedSession);
+    } catch {
+      emptyMessage = "Session details unavailable";
+    } finally {
+      linkedLookupPending = false;
+    }
+    showLinkedSession(linkedSessionFromBoard(linkedSession) || session, emptyMessage);
   }
 
   async function poll() {
@@ -1869,8 +1900,8 @@
         renderProjects();
         updateFresh();
       }
-      await renderLinkedSession();
       reveal();
+      void renderLinkedSession();
     } finally {
       polling = false;
       if (pollAgain) {
