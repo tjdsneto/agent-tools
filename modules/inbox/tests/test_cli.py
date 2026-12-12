@@ -94,6 +94,23 @@ def test_thread_commands(inbox_db, monkeypatch, capsys, tmp_path):
     assert len(got["control"]["options"]) == 3
 
 
+def test_get_returns_sequenced_followups_for_an_ana_question(inbox_db, monkeypatch, capsys):
+    stdin(monkeypatch, {"title": "Which split?", "control": CHOICE})
+    assert main(["ask", "--script", "autopilot", "--agent", "worker", "--item", "0110"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    sent = []
+    for message in ("Show the options", "Which would you choose?"):
+        assert main(["followup", eid, "--text", message, "--via", "web"]) == EXIT_OK
+        sent.append((out(capsys)["seq"], message))
+
+    assert main(["get", eid]) == EXIT_OK
+    got = out(capsys)
+    assert got["asker"]["session_id"] is None
+    assert got["state"] == "open"
+    assert [(event["seq"], event["text"]) for event in got["thread"] if event["type"] == "followup"] == sent
+    assert sent[0][0] < sent[1][0]
+
+
 def test_update_writes_the_question_text(inbox_db, monkeypatch, capsys):
     stdin(monkeypatch, {"title": "Which split?", "summary": "old", "control": CHOICE})
     main(["ask", *ASKER])

@@ -1893,6 +1893,12 @@ def _entry_page(
     if error:
         parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
     delivery = entry.get("delivery") or {}
+    asker = entry.get("asker") or {}
+    session_id = asker.get("session_id")
+    ana_agent = asker.get("agent") if (
+        not session_id and entry["kind"] == "ask" and entry["state"] == "open" and asker.get("item")
+    ) else None
+    can_follow_up = bool(session_id or ana_agent)
     # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed gets this one.
     wide_dismiss = entry["kind"] == "ask" and (
         (entry["state"] == "undelivered" and not _dismissed(entry))
@@ -1961,7 +1967,7 @@ def _entry_page(
                 hint = "Comment (optional)"
             # Outside the fieldset, so a held session can still be asked for the missing text.
             clarify = ""
-            if (entry.get("asker") or {}).get("session_id"):
+            if can_follow_up:
                 clarify = (
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="more">More info</button>'
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="simpler">Simplify</button>'
@@ -1978,9 +1984,10 @@ def _entry_page(
     if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
         parts.append(_held_delivery_notice(entry["id"], followup=True))
     parts.append(thread_html)
-    if (entry.get("asker") or {}).get("session_id"):
+    if can_follow_up:
+        pickup = f'<p class="meta">{_esc(ana_agent)} answers on its next run.</p>' if ana_agent else ""
         parts.append(
-            f'<form class="follow" method="post" action="/e/{eid}/followup{then}"><h2>Follow up</h2><div class="pair">'
+            f'<form class="follow" method="post" action="/e/{eid}/followup{then}"><h2>Follow up</h2>{pickup}<div class="pair">'
             '<textarea class="field" name="text" rows="1" placeholder="Message the agent" aria-label="Follow-up message"></textarea>'
             f'<button class="btn" type="submit">Send</button>{review_button}</div>{review_saved}</form>'
         )

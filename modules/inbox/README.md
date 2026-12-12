@@ -35,6 +35,13 @@ A follow-up returns `{"event":"followup","seq":N,…}`. Reply, then keep waiting
     agt inbox reply ib-7k3q --text "C breaks the tray"
     agt inbox wait ib-7k3q --after N
 
+For an ana question opened with `--script autopilot --agent <name> --item <id>`,
+More info, Simplify, and Follow up save messages for the next run. Read the
+entry with `agt inbox get <id>`, process `thread` events of type `followup`
+with a `seq` greater than the last handled sequence, and record the latest
+handled sequence. Use `agt inbox update` for a clarification of the original
+question or `agt inbox reply` for a separate reply.
+
 Leave information (no question):
 
     printf '%s' '{"title":"Nightly run done","summary":"3 projects, 0 failures"}' | agt inbox post --script nightly
