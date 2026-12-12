@@ -82,7 +82,7 @@ Pass your engine and your own session id, so the answer can find you. Read the i
 | Codex | `codex` | `$CODEX_THREAD_ID` |
 | Cursor | `cursor` | `$CURSOR_CONVERSATION_ID` |
 
-An ask needs `--engine` and `--session-id`. The one exception is an asker that should never be woken, such as a script or an orchestrator that resumes its own agents: it passes `--script <name>` instead, and either blocks with `--wait` or reads the answer later with `agt inbox get <id>`.
+An ask needs `--engine` and `--session-id`. The one exception is an asker that should never be woken, such as a script or an orchestrator that resumes its own agents: it passes `--script <name>` instead, and either blocks with `--wait` or reads the answer later with `agt inbox get <id>`. The inbox also records, with no flag, whether the asker is attended: unattended in an ana run (`ANA_RUN_DIR` set) or when `CLAUDE_CODE_SESSION_ATTENDED` is `0`, attended when it is `1`, unknown otherwise.
 
 ## Ask
 
@@ -175,6 +175,7 @@ agt inbox wait ib-xxxx --after <seq>    # only if you are waiting in the foregro
 An unattended agent runs with no chat and must never be woken by the inbox: for example, an agent the ana autopilot starts with `claude -p`. A wake resumes the session with its saved launch flags, or with `--dangerously-skip-permissions` when none were saved, which can drop the tool limits its launcher gave it. So it asks differently:
 
 - Ask with `--script <name>` (ana uses `--script autopilot`) and pass neither `--engine` nor `--session-id`. The inbox wakes any ask that carries a session id, even with `--script`.
+- An ana agent names itself on `agt inbox ask` and `agt inbox post` with `--agent <name>` and `--item <id>`. In an autopilot run they default to `ANA_AGENT` and to the one item the run claimed, so pass `--item` when the run claimed several items or the entry is about another one. An agent a chat session dispatched has no `ANA_*` environment, so it passes both. They only name the sender on the entry: they are not a delivery target, and the inbox still never wakes the run.
 - Skip "Ask in chat when the channel is inbox": there is no chat to ask in, so ask only in the inbox.
 - **The task cannot go on without the answer:** add `--wait`. Exit 0 with `"event": "answer"` is the answer. Exit 0 with `"event": "followup"` is a follow-up: if it asks for the missing material or a simpler version, `agt inbox update` (see "Update a question"), otherwise `agt inbox reply`, then `agt inbox wait <id> --after <seq>`. Exit 4 means the question closed (expired, withdrawn or superseded). Exit 5 is the timeout: the question stays open. Write the entry id in your report and end; whoever launched you resumes you once `agt inbox get <id>` shows `answered`.
 - **The task can go on without it:** ask without `--wait`, write the entry id in your report and carry on. A later run reads the answer, and any follow-up left in the thread, with `agt inbox get <id>`.

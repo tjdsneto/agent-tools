@@ -3,7 +3,9 @@ import json
 import threading
 import time
 
-from agent_inbox import db, store
+import pytest
+
+from agent_inbox import db, dispatch, store
 from agent_inbox.cli import main
 from agent_inbox.constants import EXIT_CONFLICT, EXIT_IO, EXIT_NOT_FOUND, EXIT_OK, EXIT_TIMEOUT, EXIT_USAGE
 
@@ -191,3 +193,53 @@ def test_cli_other_answer_needs_a_comment(inbox_db, monkeypatch, capsys):
     assert main(["get", eid]) == EXIT_OK
     assert out(capsys)["answer"]["comment"] == "because this"
 
+
+
+@pytest.mark.parametrize("command", ["ask", "post"])
+@pytest.mark.parametrize(("attendance", "run", "expected"), [
+    (None, False, None), ("unexpected", False, None), ("1", False, True),
+    ("0", False, False), ("1", True, False),
+])
+def test_asker_attendance(inbox_db, monkeypatch, capsys, tmp_path, command, attendance, run, expected):
+    monkeypatch.delenv("ANA_RUN_DIR", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED", raising=False)
+    if attendance is not None:
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", attendance)
+    if run:
+        monkeypatch.setenv("ANA_RUN_DIR", str(tmp_path))
+    stdin(monkeypatch, {"title": "t", **({"control": CHOICE} if command == "ask" else {})})
+    assert main([command, "--script", "autopilot"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    assert main(["get", eid]) == EXIT_OK
+    assert out(capsys)["asker"]["attended"] is expected
+
+
+@pytest.mark.parametrize("command", ["ask", "post"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_ana_asker_identity(conn, monkeypatch, capsys, tmp_path, command, explicit):
+    run = tmp_path / "sample-run"
+    run.mkdir()
+    (run / "meta.json").write_text(json.dumps({
+        "taken": ["0042"], "items": ["0041", "0042"], "engine": "codex",
+    }))
+    monkeypatch.setenv("ANA_RUN_DIR", str(run))
+    monkeypatch.setenv("ANA_AGENT", "worker")
+    monkeypatch.setenv("ANA_PROJECT", "sample-project")
+    monkeypatch.setenv("ANA_SESSION_ID", "ana-session")
+    flags = ["--agent", "reviewer", "--item", "0043"] if explicit else []
+    stdin(monkeypatch, {"title": "t", **({"control": CHOICE} if command == "ask" else {})})
+    assert main([command, "--script", "autopilot", *flags]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    assert main(["get", eid]) == EXIT_OK
+    asker = out(capsys)["asker"]
+    assert asker["engine"] == "codex"
+    assert asker["agent"] == ("reviewer" if explicit else "worker")
+    assert asker["item"] == ("0043" if explicit else "0042")
+    assert asker["agent_project"] == "sample-project"
+    assert asker["run"] == "sample-run"
+    assert asker["ana_session_id"] == "ana-session"
+    assert asker["session_id"] is None
+    if command == "ask":
+        monkeypatch.setattr(dispatch, "start_wake", lambda *args: pytest.fail("unexpected wake"))
+        assert main(["answer", eid, "--value", "a", "--via", "web"]) == EXIT_OK
+        assert dispatch.dispatch_entry(conn, eid) is None

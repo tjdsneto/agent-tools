@@ -20,7 +20,9 @@ def test_create_ask_records_asker_and_opens(conn, tmp_path):
     assert e["state"] == "open"
     assert e["mode"] == "resume"
     assert e["asker"] == {"engine": "claude", "model": "opus", "session_id": "s-1",
-                          "cwd": str(tmp_path), "project": str(tmp_path), "script": None}
+                          "cwd": str(tmp_path), "project": str(tmp_path), "script": None,
+                          "attended": None, "agent": None, "agent_project": None, "item": None,
+                          "run": None, "ana_session_id": None}
     assert e["thread"] == [] and e["revisions"] == []
 
 
