@@ -650,7 +650,7 @@ def answer(
         "answered", entry_id, row["topic_path"], engine=row["engine"], session_id=row["session_id"],
         value=clean, via=via,
     )
-    if via != "telegram":
+    if via != "telegram" and not row["telegram_card"]:
         try:
             from agent_inbox.notify import note_answered
             note_answered(entry_id, via, clean, row["priority"])

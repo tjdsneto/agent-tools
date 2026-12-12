@@ -1,3 +1,5 @@
+import pytest
+
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -36,7 +38,7 @@ def test_only_urgent_entries_reach_telegram(conn, monkeypatch):
     """Telegram is for emergencies: normal and low entries wait in the inbox."""
     monkeypatch.setenv("AGENT_INBOX_TELEGRAM_TO", "telegram:1")
     sent = []
-    monkeypatch.setattr("agent_inbox.notify.hermes_card", lambda to, text, pairs: sent.append(text) or True)
+    monkeypatch.setattr("agent_inbox.notify.hermes_card", lambda to, text, pairs: sent.append(text) or {"chat_id": "1", "message_id": 42})
     monkeypatch.setattr("agent_inbox.notify.hermes_send", lambda to, text: sent.append(text))
     monkeypatch.setattr("agent_inbox.notify.notify_mac", lambda title, body: None)
     noon = datetime(2026, 11, 23, 12, 0, tzinfo=LOCAL)
@@ -133,12 +135,13 @@ def test_a_tappable_choice_card_drops_the_numbered_list():
 def test_choice_cards_go_out_with_buttons_one_per_message(conn, monkeypatch):
     monkeypatch.setenv("AGENT_INBOX_TELEGRAM_TO", "telegram:1")
     cards, plain = [], []
-    monkeypatch.setattr("agent_inbox.notify.hermes_card", lambda to, text, pairs: cards.append((to, pairs)) or True)
+    monkeypatch.setattr("agent_inbox.notify.hermes_card", lambda to, text, pairs: cards.append((to, pairs)) or {"chat_id": "1", "message_id": 42})
     monkeypatch.setattr("agent_inbox.notify.hermes_send", lambda to, text: plain.append(text))
     text_q = {**_choice_entry("ib-3"), "control": {"type": "text"}}
     push_new(conn, [_choice_entry("ib-1", "urgent"), _choice_entry("ib-2", "urgent"), {**text_q, "priority": "urgent"}], now=datetime(2026, 11, 23, 12, 0, tzinfo=LOCAL), ui="https://x")
-    assert [pairs[0][1] for _, pairs in cards] == ["ib:ib-1:a", "ib:ib-2:a"]
-    assert len(plain) == 1 and "ib-3" in plain[0]
+    assert [pairs[0][1] for _, pairs in cards[:2]] == ["ib:ib-1:a", "ib:ib-2:a"]
+    assert cards[2] == ("telegram:1", [])
+    assert plain == []
 
 
 def test_a_failed_button_send_falls_back_to_text(conn, monkeypatch):
@@ -148,3 +151,56 @@ def test_a_failed_button_send_falls_back_to_text(conn, monkeypatch):
     monkeypatch.setattr("agent_inbox.notify.hermes_send", lambda to, text: plain.append(text))
     push_new(conn, [_choice_entry(priority="urgent")], now=datetime(2026, 11, 23, 12, 0, tzinfo=LOCAL), ui="https://x")
     assert len(plain) == 1 and "1. Tauri" in plain[0]
+
+
+@pytest.mark.parametrize(("transition", "outcome"), [
+    ("web", "Answered via web: a"),
+    ("chat", "Answered via chat: a"),
+    ("cli", "Answered via cli: a"),
+    ("withdrawn", "Withdrawn"),
+    ("superseded", "Superseded"),
+    ("expired", "Expired"),
+    ("telegram", None),
+    ("unsent", None),
+])
+def test_settled_urgent_card(conn, monkeypatch, transition, outcome):
+    from agent_inbox import notify, serve
+
+    destination = {"chat_id": "-123", "message_id": 42}
+    edits, notes = [], []
+    monkeypatch.setenv("AGENT_INBOX_TELEGRAM_TO", "" if transition == "unsent" else "telegram")
+    monkeypatch.setattr(notify, "hermes_card", lambda to, text, pairs: destination)
+    monkeypatch.setattr(notify, "hermes_edit_card", lambda chat, message, text: edits.append((chat, message, text)) or True)
+    monkeypatch.setattr(notify, "hermes_send", lambda to, text: notes.append(text))
+    raw = validate_request({
+        "title": "Which split?", "priority": "urgent", "control": _choice_entry()["control"],
+    }, "ask")
+    entry = store.create_entry(conn, "ask", raw, script="test")
+    eid = entry["id"]
+    notify.push_pending(conn, ui="https://x")
+    stored = conn.execute("SELECT telegram_card FROM entries WHERE id = %s", (eid,)).fetchone()["telegram_card"]
+    if transition == "unsent":
+        assert stored is None
+    else:
+        assert {key: stored[key] for key in destination} == destination
+
+    # The home channel may have moved since the send.
+    monkeypatch.setenv("AGENT_INBOX_TELEGRAM_TO", "telegram:456")
+    if transition == "withdrawn":
+        store.withdraw(conn, eid)
+    elif transition == "superseded":
+        newer = store.create_entry(conn, "ask", raw, script="test")
+        store.supersede(conn, eid, by=newer["id"])
+    elif transition == "expired":
+        conn.execute("UPDATE entries SET expires_at = now() WHERE id = %s", (eid,))
+        assert serve.expire_due(conn) == 1
+    else:
+        store.answer(conn, eid, "a", via="web" if transition == "unsent" else transition)
+
+    serve.sweep(conn)
+    serve.sweep(conn)
+    if outcome:
+        assert edits == [("-123", 42, f"🚨 Urgent: *Which split?*\n{eid}\n[Open details](https://x/e/{eid})\n\n{outcome}")]
+        assert notes == []
+    else:
+        assert edits == []

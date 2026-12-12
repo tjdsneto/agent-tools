@@ -1,6 +1,6 @@
 """inbox-buttons: tappable answers for agent-inbox cards on Telegram.
 
-The inbox owns what a card says and which buttons it has. This plugin only sends a card with an
+The inbox owns what a card says and which buttons it has. This plugin sends and edits a card with an
 inline keyboard (``hermes inbox-card``), reusing the bot token Hermes already holds, and turns a
 tap whose callback data is ``ib:<entry>:<value>`` into ``agt inbox answer``. The store decides
 whether the answer is accepted; the tap shows its reply.
@@ -27,16 +27,18 @@ def _agt() -> str:
 
 def setup_cli(parser) -> None:
     parser.add_argument("--to", default="telegram", help="telegram (home channel) or telegram:<chat_id>")
-    parser.add_argument("--buttons", required=True, help='JSON list of [label, callback_data] pairs, one per row')
+    parser.add_argument("--edit-message", type=int, help="Message ID of a card to settle and remove its buttons")
+    parser.add_argument("--buttons", default="[]", help='JSON list of [label, callback_data] pairs, one per row')
     parser.add_argument("message", nargs="?", help="Card text (Markdown). Read from stdin when omitted.")
 
 
-async def _send(to: str, text: str, buttons: list[list[str]]) -> dict:
+async def _send(to: str, text: str, buttons: list[list[str]], edit_message: int | None = None) -> dict:
     from hermes_cli.send_cmd import _load_hermes_env
     _load_hermes_env()
     from gateway.config import Platform, load_gateway_config
     from plugins.platforms.telegram.standalone import _telegram_bot, _telegram_format
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    from telegram.error import BadRequest
 
     platform, _, chat = to.partition(":")
     if platform != "telegram":
@@ -53,20 +55,34 @@ async def _send(to: str, text: str, buttons: list[list[str]]) -> dict:
     for _, data in buttons:
         if not data.startswith(PREFIX) or len(data.encode()) > 64:
             return {"ok": False, "error": f"bad callback data {data!r}"}
-    markup = InlineKeyboardMarkup([[InlineKeyboardButton(label, callback_data=data)] for label, data in buttons])
     formatted, parse_mode, _ = _telegram_format(text)
     bot = _telegram_bot(pconfig.token, pconfig.extra)
+    chat_id = int(chat) if chat.lstrip("-").isdigit() else chat
+    if edit_message is not None:
+        try:
+            await bot.edit_message_text(
+                chat_id=chat_id, message_id=edit_message, text=formatted, parse_mode=parse_mode,
+                reply_markup=None, disable_web_page_preview=True)
+        except BadRequest as exc:
+            # A prior edit can have succeeded before the inbox recorded it.
+            if "message is not modified" not in str(exc).lower():
+                raise
+        return {"ok": True}
+    markup = (
+        InlineKeyboardMarkup([[InlineKeyboardButton(label, callback_data=data)] for label, data in buttons])
+        if buttons else None
+    )
     msg = await bot.send_message(
-        chat_id=int(chat) if chat.lstrip("-").isdigit() else chat, text=formatted, parse_mode=parse_mode,
+        chat_id=chat_id, text=formatted, parse_mode=parse_mode,
         reply_markup=markup, disable_web_page_preview=True)
-    return {"ok": True, "chat_id": chat, "message_id": msg.message_id}
+    return {"ok": True, "chat_id": str(msg.chat_id), "message_id": msg.message_id}
 
 
 def handle_cli(args) -> None:
     text = args.message if args.message is not None else sys.stdin.read()
     try:
         buttons = json.loads(args.buttons)
-        result = asyncio.run(_send(args.to, text, buttons))
+        result = asyncio.run(_send(args.to, text, buttons, args.edit_message))
     except Exception as exc:
         result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     print(json.dumps(result))

@@ -37,7 +37,7 @@ def buttons(entry: dict) -> list[list[str]] | None:
     return pairs
 
 
-def card(entry: dict, *, ui: str, tappable: bool = False) -> str:
+def card(entry: dict, *, ui: str, tappable: bool = False, settled: bool = False) -> str:
     """Telegram card. hermes send renders Markdown, so the title is bold and the UI is a short link.
 
     A tappable card goes out with buttons(), so a choice drops its numbered list.
@@ -50,7 +50,7 @@ def card(entry: dict, *, ui: str, tappable: bool = False) -> str:
     control = entry.get("control") or {}
     ctype = control.get("type")
     options = control.get("options") or []
-    if ctype == "choice" and tappable:
+    if settled or (ctype == "choice" and tappable):
         pass
     elif ctype in ("choice", "multi"):
         for i, opt in enumerate(options, start=1):
@@ -80,18 +80,35 @@ def hermes_send(to: str, text: str) -> None:
     subprocess.run(["hermes", "send", "--to", to, text], check=False, timeout=60)
 
 
-def hermes_card(to: str, text: str, pairs: list[list[str]]) -> bool:
-    """Send through the inbox-buttons plugin. False when it is missing or the send failed."""
+def _hermes_card_command(args: list[str], text: str) -> dict:
     try:
         proc = subprocess.run(
-            ["hermes", "inbox-card", "--to", to, "--buttons", json.dumps(pairs)],
+            ["hermes", "inbox-card", *args],
             input=text, text=True, capture_output=True, timeout=60,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    if proc.returncode != 0:
-        print(f"inbox-card failed, sending without buttons: {proc.stdout.strip() or proc.stderr.strip()}", file=sys.stderr)
-    return proc.returncode == 0
+        if proc.returncode == 0:
+            # Hermes may print startup messages before the plugin's JSON response.
+            result = json.loads(proc.stdout.strip().splitlines()[-1])
+            if isinstance(result, dict):
+                return result
+        print(f"inbox-card failed: {proc.stdout.strip() or proc.stderr.strip()}", file=sys.stderr)
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as exc:
+        print(f"inbox-card failed: {exc}", file=sys.stderr)
+    return {}
+
+
+def hermes_card(to: str, text: str, pairs: list[list[str]]) -> dict | None:
+    result = _hermes_card_command(["--to", to, "--buttons", json.dumps(pairs)], text)
+    if result.get("ok") and result.get("chat_id") and type(result.get("message_id")) is int:
+        return {"chat_id": result["chat_id"], "message_id": result["message_id"]}
+    return None
+
+
+def hermes_edit_card(chat_id: str, message_id: int, text: str) -> bool:
+    result = _hermes_card_command(
+        ["--to", f"telegram:{chat_id}", "--edit-message", str(message_id)], text,
+    )
+    return bool(result.get("ok"))
 
 
 def notify_mac(title: str, body: str) -> None:
@@ -166,15 +183,23 @@ def _warn_unset() -> None:
 def _send(to: str, text: str) -> None:
     try:
         hermes_send(to, text)
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"telegram send failed: {exc}", file=sys.stderr)
 
 
-def _send_card(to: str, entry: dict, ui: str) -> None:
+def _send_card(conn, to: str, entry: dict, ui: str) -> None:
     link = _link(entry, ui)
     pairs = buttons(entry)
-    if pairs and hermes_card(to, card(entry, ui=link, tappable=True), pairs):
-        return
+    if entry.get("kind") == "ask" or pairs:
+        sent = hermes_card(to, card(entry, ui=link, tappable=bool(pairs)), pairs or [])
+        if sent:
+            if entry.get("kind") == "ask":
+                reference = {**sent, "text": card(entry, ui=link, settled=True)}
+                conn.execute(
+                    "UPDATE entries SET telegram_card = %s WHERE id = %s",
+                    (Jsonb(reference), entry["id"]),
+                )
+            return
     _send(to, card(entry, ui=link))
 
 
@@ -185,7 +210,7 @@ def push_new(conn, entries: list[dict], *, now: datetime, ui: str) -> None:
     target = _target()
     if urgent and target:
         for entry in urgent:
-            _send_card(target, entry, ui)
+            _send_card(conn, target, entry, ui)
     elif urgent:
         _warn_unset()
     for entry in urgent:
@@ -225,13 +250,42 @@ def push_answerable(conn, ids: list[str]) -> None:
     say(text)
 
 
+def settle_cards(conn) -> None:
+    """Reconcile sent cards after the sweep, including an ask closed while its card was sending."""
+    rows = conn.execute(
+        """
+        SELECT id, state, answer, telegram_card FROM entries
+        WHERE telegram_card IS NOT NULL AND NOT (telegram_card ? 'settled')
+          AND state IN ('answered', 'delivered', 'undelivered', 'withdrawn', 'superseded', 'expired')
+        """
+    ).fetchall()
+    for row in rows:
+        reference = row["telegram_card"]
+        answer = row["answer"]
+        if not answer or answer["via"] != "telegram":
+            outcome = (
+                f"Answered via {answer['via']}: {_shown(answer['value'])}"
+                if answer else row["state"].capitalize()
+            )
+            text = f"{reference['text']}\n\n{outcome}"
+            if not hermes_edit_card(reference["chat_id"], reference["message_id"], text):
+                continue
+        conn.execute(
+            "UPDATE entries SET telegram_card = telegram_card || %s WHERE id = %s",
+            (Jsonb({"settled": True}), row["id"]),
+        )
+
+
+def _shown(value):
+    return ", ".join(value) if isinstance(value, list) else value
+
+
 def note_answered(entry_id: str, via: str, value, priority: str = "normal") -> None:
     """Close the loop on Telegram for an urgent question answered somewhere else."""
     target = _target()
     if not target or priority != PUSHED:
         return
-    shown = ", ".join(value) if isinstance(value, list) else value
-    _send(target, f"{entry_id} answered via {via}: {shown}")
+    _send(target, f"{entry_id} answered via {via}: {_shown(value)}")
 
 
 def urgent_counts(conn, project: str | None = None) -> str:

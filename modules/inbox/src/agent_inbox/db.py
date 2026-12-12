@@ -16,6 +16,11 @@ SCHEMA_LOCK = 7_204_811  # arbitrary advisory-lock key for schema setup
 # they are needed; otherwise every connect would queue behind any open read on entries.
 MIGRATIONS = (
     (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS telegram_card jsonb",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'telegram_card'",
+    ),
+    (
         "ALTER TABLE entries ADD COLUMN IF NOT EXISTS delivery jsonb NOT NULL DEFAULT '{}'::jsonb",
         "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
         "AND table_name = 'entries' AND column_name = 'delivery'",
