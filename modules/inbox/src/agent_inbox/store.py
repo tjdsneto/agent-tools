@@ -686,7 +686,9 @@ def note_closed(row: dict, state: str, *, later: bool = False) -> None:
     )
 
 
-def add_followup(conn: psycopg.Connection, entry_id: str, text: str, *, via: str = "cli") -> dict:
+def add_followup(
+    conn: psycopg.Connection, entry_id: str, text: str, *, via: str = "cli", reply_token: str | None = None,
+) -> dict:
     _check_via(via)
     if not text.strip():
         raise ValidationError("follow-up text is empty")
@@ -699,14 +701,18 @@ def add_followup(conn: psycopg.Connection, entry_id: str, text: str, *, via: str
                 raise ValidationError(f"{entry_id} has no session to ask")
             if row["state"] == "archived":
                 raise ConflictError(f"{entry_id} is archived")
-        seq = _event(conn, entry_id, "followup", via, {"text": text})
+        body = {"text": text}
+        if reply_token is not None:
+            body["reply_token"] = reply_token
+        seq = _event(conn, entry_id, "followup", via, body)
         if row["kind"] == "post" and row["state"] == "unread":
             _set_state(conn, row, "read")
     return {"entry": entry_id, "event": "followup", "seq": seq}
 
 
 def add_reply(
-    conn: psycopg.Connection, entry_id: str, text: str, *, html: str | None = None, files: list[dict] | None = None,
+    conn: psycopg.Connection, entry_id: str, text: str, *, html: str | None = None,
+    files: list[dict] | None = None, reply_token: str | None = None,
 ) -> dict:
     if not text.strip():
         raise ValidationError("reply text is empty")
@@ -717,6 +723,13 @@ def add_reply(
         if row["state"] in CLOSED_STATES:
             raise ConflictError(f"{entry_id} is {row['state']}")
         body: dict[str, Any] = {"text": text}
+        if reply_token is not None:
+            if conn.execute(
+                "SELECT 1 FROM events WHERE entry_id = %s AND type = 'followup' AND body->>'reply_token' = %s",
+                (entry_id, reply_token),
+            ).fetchone() is None:
+                raise ValidationError("reply token does not match a follow-up on this entry")
+            body["reply_token"] = reply_token
         if html is not None:
             body["html"] = html
         if files:

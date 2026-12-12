@@ -119,6 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     rep.add_argument("id")
     rep.add_argument("--text", required=True)
     rep.add_argument("--html-file")
+    rep.add_argument("--reply-token", help="identify the follow-up this reply answers")
     _add_artifact_args(rep)
 
     upd = sub.add_parser("update")
@@ -255,7 +256,7 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             return store.add_followup(conn, args.id, args.text, via=args.via), EXIT_OK
         elif cmd == "reply":
             html = Path(args.html_file).read_text() if args.html_file else None
-            return store.add_reply(conn, args.id, args.text, html=html, files=_files(args)), EXIT_OK
+            return store.add_reply(conn, args.id, args.text, html=html, files=_files(args), reply_token=args.reply_token), EXIT_OK
         elif cmd == "update":
             files = _files(args)
             has_json = getattr(args, "json_body", None) is not None

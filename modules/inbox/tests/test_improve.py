@@ -6,8 +6,8 @@ import urllib.request
 
 import pytest
 
-from agent_inbox import cli, improve, serve, store, web
-from agent_inbox.errors import ConflictError
+from agent_inbox import artifacts, cli, improve, serve, store, web
+from agent_inbox.errors import ConflictError, ValidationError
 from agent_inbox.validate import validate_request
 
 CHOICE = {
@@ -56,7 +56,7 @@ def _stub_launch(monkeypatch, *, alive: bool = True):
 
     def fake_start(entry_id: str, round_num: int, brief: str) -> dict:
         launched.append({"entry_id": entry_id, "round": round_num, "brief": brief})
-        return {"round": round_num, "pid": 90000 + len(launched), "msg": "m", "out": "o", "err": "e", "started_at": "now"}
+        return {"round": round_num, "pid": 90000 + len(launched)}
 
     monkeypatch.setattr("agent_inbox.improve.start_crafter", fake_start)
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: alive)
@@ -157,20 +157,7 @@ def test_improve_records_round_and_prevents_concurrent_run(conn, http, monkeypat
     assert len(store.get_entry(conn, ask["id"])["improve"]["rounds"]) == 1
 
 
-def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch, tmp_path):
-    projects_dir = tmp_path / "claude-projects" / "-Users-me-proj"
-    projects_dir.mkdir(parents=True)
-    transcript = projects_dir / "sess-abc-123.jsonl"
-    transcript.write_text(
-        "\n".join([
-            json.dumps({"type": "user", "message": {"content": "Help me split the queue worker safely."}}),
-            json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "We found a race between step 1 and step 2."}]}}),
-        ]) + "\n"
-    )
-    monkeypatch.setenv("AGENT_INBOX_CLAUDE_PROJECTS_DIR", str(tmp_path / "claude-projects"))
-    monkeypatch.setattr("agent_inbox.improve.reach.resolve", lambda sid: {"agent_type": "claude", "directory": "/tmp/proj", "alive": False})
-    monkeypatch.setattr("agent_inbox.topics.registry", lambda *a: "Intent: Queue safety")
-
+def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch):
     ask = store.create_entry(
         conn, "ask",
         validate_request({
@@ -179,7 +166,7 @@ def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch, tmp_path
             "detail": "Old detail.",
             "control": CHOICE,
         }, "ask"),
-        engine="claude", session_id="sess-abc-123",
+        engine="cursor", session_id="sess-abc-123",
     )
     store.add_followup(conn, ask["id"], "Why is the current lease broken?", via="web")
     store.add_reply(conn, ask["id"], "Because step 1 clears it.")
@@ -187,6 +174,11 @@ def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch, tmp_path
     store.revise(conn, ask["id"], CHOICE)
 
     launched = _stub_launch(monkeypatch, alive=True)
+    monkeypatch.setattr(improve.reach, "resolve", lambda sid: {
+        "agent_type": "cursor", "title": "Split the queue worker", "summary": "Step 1 clears the lease.",
+        "transcript_path": "/private/raw.jsonl",
+    })
+    monkeypatch.setattr(improve.topics, "path_for", lambda **kwargs: [{"title": "Queue safety"}])
     _post(http, f"/e/{ask['id']}/improve", "feedback=add+a+diagram")
     brief = launched[0]["brief"]
     assert "Approve split?" in brief
@@ -194,22 +186,17 @@ def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch, tmp_path
     assert "Because step 1 clears it." in brief
     assert "Round: 1" in brief or "Improve round: 1" in brief
     assert "add a diagram" in brief
-    assert "Help me split the queue worker safely." in brief
-    assert "We found a race between step 1 and step 2." in brief
-    assert str(transcript) in brief
-    assert "Intent: Queue safety" in brief
+    assert "Split the queue worker" in brief
+    assert "Step 1 clears the lease." in brief
+    assert "/private/raw.jsonl" not in brief
+    assert "topic context: Queue safety" in brief
     assert "NEVER modify options or control" in brief
 
-    argv = improve.crafter_argv(brief)
-    assert "-p" in argv and brief in argv
-    assert "--tools" in argv and argv[argv.index("--tools") + 1] == "Read,Bash,Skill"
-    allowed = argv[argv.index("--allowedTools") + 1]
-    assert "Read" in allowed
-    assert "Bash(agt inbox get:*)" in allowed
-    assert "Bash(agt inbox update:*)" in allowed
-    assert "Bash(agt inbox followup:*)" in allowed
-    assert "Write" not in allowed and "Edit" not in allowed
-    assert "revise" not in allowed
+    argv = improve.crafter_argv()
+    assert "-p" in argv and brief not in argv
+    assert argv[argv.index("--tools") + 1] == ""
+    assert "--strict-mcp-config" in argv
+    assert "--no-session-persistence" in argv
 
 
 def test_crafter_brief_recovers_ana_item_and_run_report(conn, http, monkeypatch, tmp_path):
@@ -239,8 +226,7 @@ def test_crafter_brief_recovers_ana_item_and_run_report(conn, http, monkeypatch,
     brief = launched[0]["brief"]
     assert "Fix worker lease crash." in brief
     assert "Worker tested Postgres table creation." in brief
-    assert "agt inbox followup" in brief
-    assert "do NOT call" not in brief
+    assert '{"followup":' in brief
 
 
 def test_followup_waits_for_reply_then_restarts_and_finishes_round(conn, http, monkeypatch):
@@ -254,15 +240,16 @@ def test_followup_waits_for_reply_then_restarts_and_finishes_round(conn, http, m
     _post(http, f"/e/{ask['id']}/improve")
     assert len(launched) == 1
 
-    # Round 1 crafter asks the original session via followup, then exits without updating.
-    f = store.add_followup(conn, ask["id"], "What happened before this crash?", via="cli")
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "What happened before this crash?"})
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
     assert improve.advance_entry(conn, ask["id"]) == "waiting"
 
     waiting = store.get_entry(conn, ask["id"])
     assert waiting["improve"]["status"] == "waiting"
     assert waiting["improve"]["rounds"][0]["status"] == "waiting"
-    assert waiting["improve"]["rounds"][0]["followup_seq"] == f["seq"]
+    followup = waiting["thread"][-1]
+    assert waiting["improve"]["rounds"][0]["followup_seq"] == followup["seq"]
+    assert f'--reply-token {followup["reply_token"]}' in followup["text"]
     _, page = _get(http, f"/e/{ask['id']}")
     assert "Improving… (round 1)" in page
 
@@ -271,7 +258,11 @@ def test_followup_waits_for_reply_then_restarts_and_finishes_round(conn, http, m
     assert len(launched) == 1
 
     # Original session replies; sweep restarts the same round with the reply in the brief.
-    r = store.add_reply(conn, ask["id"], "Worker 2 crashed after step 1.")
+    store.add_reply(conn, ask["id"], "Unrelated reply.")
+    with pytest.raises(ValidationError):
+        store.add_reply(conn, ask["id"], "Wrong token.", reply_token="from-another-entry")
+    assert improve.advance_entry(conn, ask["id"]) == "waiting"
+    r = store.add_reply(conn, ask["id"], "Worker 2 crashed after step 1.", reply_token=followup["reply_token"])
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: True)
     monkeypatch.setattr("agent_inbox.serve.refresh_reach", lambda c: [])
     monkeypatch.setattr("agent_inbox.notify.push_pending", lambda c: None)
@@ -284,12 +275,11 @@ def test_followup_waits_for_reply_then_restarts_and_finishes_round(conn, http, m
     assert restarted["improve"]["status"] == "running"
     assert restarted["improve"]["rounds"][0]["reply_seq"] == r["seq"]
 
-    # Crafter writes the rewritten entry and exits.
-    store.update_entry(conn, ask["id"], {
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"update": {
         "title": "Clearer question?",
         "summary": "Plain summary.",
         "detail": "## Context\n\nWorker 2 crashed after step 1.",
-    })
+    }})
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
     assert improve.advance_entry(conn, ask["id"]) == "done"
 
@@ -321,14 +311,15 @@ def test_ana_ask_followup_and_script_ask_no_followup(conn, http, monkeypatch):
     launched = _stub_launch(monkeypatch, alive=True)
 
     _post(http, f"/e/{script_ask['id']}/improve")
-    assert "do NOT call `agt inbox followup`" in launched[0]["brief"]
+    assert '{"followup":' not in launched[0]["brief"]
 
     _post(http, f"/e/{ana_ask['id']}/improve")
-    assert "do NOT call `agt inbox followup`" not in launched[1]["brief"]
-    store.add_followup(conn, ana_ask["id"], "Missing item context?", via="cli")
+    assert '{"followup":' in launched[1]["brief"]
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "Missing item context?"})
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
     assert improve.advance_entry(conn, ana_ask["id"]) == "waiting"
-    store.add_reply(conn, ana_ask["id"], "Here is the context.")
+    thread = store.get_entry(conn, ana_ask["id"])["thread"]
+    store.add_reply(conn, ana_ask["id"], "Here is the context.", reply_token=thread[-1]["reply_token"])
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: True)
     assert improve.advance_entry(conn, ana_ask["id"]) == "restarted"
     assert "Here is the context." in launched[2]["brief"]
@@ -350,8 +341,8 @@ def test_failed_crafter_allows_retry(conn, http, monkeypatch):
     assert status == 303 and len(launched) == 2 and launched[1]["round"] == 2
 
 
-def test_start_crafter_runs_real_subprocess_and_agt_update(conn, monkeypatch, tmp_path):
-    import os
+def test_start_crafter_applies_subprocess_response_to_selected_entry(conn, monkeypatch, tmp_path):
+    import shlex
     import time
 
     ask = store.create_entry(
@@ -371,13 +362,16 @@ def test_start_crafter_runs_real_subprocess_and_agt_update(conn, monkeypatch, tm
         "detail": "## Context\n\nEach step takes a short lock that clears when the step ends, so a crash between steps loses track of which worker owns the video.",
         "html": "<div>Today vs With table</div>",
     })
+    store.update_entry(conn, eid, {"html": "x" * 2_000_000})
+    store.update_entry(conn, eid, {"html": "<p>Current page</p>"})
+    envelope = json.dumps({"result": json.dumps({"update": json.loads(updated_payload)})})
     fake_claude = tmp_path / "claude"
     fake_claude.write_text(
         "#!/bin/sh\n"
         "set -eu\n"
-        f"agt inbox get {eid} >/dev/null\n"
-        f"agt inbox update {eid} --json {json.dumps(updated_payload)} >/dev/null\n"
-        'echo \'{"is_error": false, "result": "updated"}\'\n'
+        'test -z "${AGENT_INBOX_DSN:-}"\n'
+        "grep -q '## Current entry'\n"
+        f"printf '%s\\n' {shlex.quote(envelope)}\n"
     )
     fake_claude.chmod(0o755)
     monkeypatch.setenv("AGENT_INBOX_CLAUDE", str(fake_claude))
@@ -398,7 +392,7 @@ def test_start_crafter_runs_real_subprocess_and_agt_update(conn, monkeypatch, tm
     assert got["title"] == "Add one table so a crashed worker's video can be picked up again?"
     assert got["control"] == CHOICE
     assert got["improve"]["status"] == "done"
-    assert list(tmp_path.glob("agent-inbox/improve-*")) == []
+    assert list(tmp_path.glob("inbox-improve-*")) == []
 
 
 def test_sweep_during_startup_does_not_fail_or_duplicate(conn, http, monkeypatch):
@@ -434,10 +428,11 @@ def test_sweep_during_startup_does_not_fail_or_duplicate(conn, http, monkeypatch
     assert "starting" not in got["improve"]
 
     # Same startup guard applies when restarting a waiting round after a reply.
-    store.add_followup(conn, ask["id"], "Missing detail?", via="cli")
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "Missing detail?"})
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
     assert improve.advance_entry(conn, ask["id"]) == "waiting"
-    store.add_reply(conn, ask["id"], "Here it is.")
+    followup = store.get_entry(conn, ask["id"])["thread"][-1]
+    store.add_reply(conn, ask["id"], "Here it is.", reply_token=followup["reply_token"])
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: True)
     saw_mid_sweep.clear()
     assert improve.advance_entry(conn, ask["id"]) == "restarted"
@@ -473,9 +468,11 @@ def test_waiting_round_fails_when_followup_delivery_fails_or_unreachable(conn, h
     )
     _stub_launch(monkeypatch, alive=True)
     _post(http, f"/e/{ask1['id']}/improve")
-    f1 = store.add_followup(conn, ask1["id"], "Need context?", via="cli")
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "Need context?"})
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
     assert improve.advance_entry(conn, ask1["id"]) == "waiting"
+
+    f1 = store.get_entry(conn, ask1["id"])["thread"][-1]
 
     # Held does not fail yet (waiting for window reset).
     conn.execute(
@@ -504,21 +501,51 @@ def test_waiting_round_fails_when_followup_delivery_fails_or_unreachable(conn, h
     assert "Improve failed (round 1)" in page1
     assert '<button class="btn improve-main" type="submit">Improve</button>' in page1
 
-    # Unreachable session before follow-up delivery also fails the waiting round.
+    # A delivered follow-up can still become stranded.
     ask2 = store.create_entry(
         conn, "ask", validate_request({"title": "Gone session?", "control": CHOICE}, "ask"),
         engine="claude", session_id="s-gone",
     )
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: True)
     _post(http, f"/e/{ask2['id']}/improve")
-    store.add_followup(conn, ask2["id"], "Still there?", via="cli")
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
     assert improve.advance_entry(conn, ask2["id"]) == "waiting"
+    f2 = store.get_entry(conn, ask2["id"])["thread"][-1]
     conn.execute(
         "UPDATE entries SET delivery = %s WHERE id = %s",
-        (store._jsonb({"reachability": "unreachable", "delivered_seq": 0}), ask2["id"]),
+        (store._jsonb({"reachability": "unreachable", "delivered_seq": f2["seq"]}), ask2["id"]),
     )
     assert improve.advance_entry(conn, ask2["id"]) == "failed"
     got2 = store.get_entry(conn, ask2["id"])
     assert "unreachable" in got2["improve"]["rounds"][0]["error"]
 
+
+def test_unrelated_actions_cannot_complete_or_redirect_crafter(conn, monkeypatch, tmp_path):
+    ask = store.create_entry(
+        conn, "ask", validate_request({"title": "Vague?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    eid = ask["id"]
+    _stub_launch(monkeypatch, alive=False)
+    improve.request_improve(conn, eid)
+    note = tmp_path / "note.txt"
+    note.write_text("manual evidence")
+    store.update_entry(conn, eid, {}, files=[artifacts.read_file(str(note))])
+    store.add_followup(conn, eid, "Manual follow-up")
+    assert improve.advance_entry(conn, eid) == "failed"
+    assert len(store.get_entry(conn, eid)["thread"]) == 1
+
+
+def test_pending_followup_times_out(conn, monkeypatch):
+    entry = store.create_entry(
+        conn, "ask", validate_request({"title": "Vague?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    eid = entry["id"]
+    _stub_launch(monkeypatch, alive=False)
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "Can you clarify?"})
+    improve.request_improve(conn, eid)
+    assert improve.advance_entry(conn, eid) == "waiting"
+    monkeypatch.setattr(improve, "REPLY_TIMEOUT_SECONDS", 0)
+    assert improve.advance_entry(conn, eid) == "failed"
+    assert "did not reply" in store.get_entry(conn, eid)["improve"]["rounds"][-1]["error"]

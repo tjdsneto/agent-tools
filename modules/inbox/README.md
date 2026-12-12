@@ -33,6 +33,9 @@ Ask and block (wait mode, default 30 min; on timeout the entry switches to resum
 A follow-up returns `{"event":"followup","seq":N,…}`. Reply, then keep waiting:
 
     agt inbox reply ib-7k3q --text "C breaks the tray"
+
+If the follow-up includes a reply command with `--reply-token`, use that command
+so the answer goes back to the Improve round that requested it.
     agt inbox wait ib-7k3q --after N
 
 For an ana question opened with `--script autopilot --agent <name> --item <id>`,
