@@ -46,6 +46,34 @@ def _post(http, path, body, headers=None):
     return resp.status, resp.getheader("Location"), resp.read().decode()
 
 
+@pytest.mark.parametrize("page", ["/", "/entry", "/topics"])
+def test_inbox_pages_link_local_icons(conn, http, page):
+    if page == "/entry":
+        entry = _open_ask(conn)
+        page = f"/e/{entry['id']}"
+    status, body = _get(http, page)
+    assert status == 200
+    assert '<link rel="icon" type="image/svg+xml" href="/favicon.svg">' in body
+    assert '<link rel="apple-touch-icon" href="/apple-touch-icon.png">' in body
+
+
+@pytest.mark.parametrize(("path", "media_type", "signature"), [
+    ("/favicon.svg", "image/svg+xml", b"<svg"),
+    ("/favicon.ico", "image/x-icon", b"\x00\x00\x01\x00"),
+    ("/apple-touch-icon.png", "image/png", b"\x89PNG\r\n\x1a\n"),
+])
+def test_inbox_serves_icon(http, path, media_type, signature):
+    client = HTTPConnection(*http, timeout=5)
+    try:
+        client.request("GET", path)
+        response = client.getresponse()
+        assert response.status == 200
+        assert response.getheader("Content-Type") == media_type
+        assert response.read().startswith(signature)
+    finally:
+        client.close()
+
+
 def test_feed_pins_open_questions_above_unread_info(conn, http):
     q = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     info = store.create_entry(conn, "post", validate_request({"title": "I"}, "post"), script="cron")

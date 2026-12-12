@@ -45,6 +45,13 @@ ALL_PROJECTS = "all"
 # The filters a link carries from the feed to an entry and back. The project is not one: the picker's cookie holds it.
 LINK_KEYS = tuple(key for key in VIEW_KEYS if key != "project")
 
+_ICON_DIR = Path(__file__).with_name("icons")
+_ICONS = {
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/favicon.ico": ("favicon.ico", "image/x-icon"),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+}
+
 _HEAD = """<!doctype html>
 <html lang="en">
 <head>
@@ -52,6 +59,8 @@ _HEAD = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{title}</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
 :root {{
   --bg: #ffffff; --ink: #111827; --mute: #6b7280; --surf: #f3f4f6; --line: #e5e7eb; --field: #d1d5db;
@@ -2187,6 +2196,10 @@ class InboxHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
+        if method == "GET" and path in _ICONS:
+            filename, content_type = _ICONS[path]
+            self._bytes(200, (_ICON_DIR / filename).read_bytes(), content_type)
+            return
         if method == "GET" and path == "/events":
             self._events()
             return
