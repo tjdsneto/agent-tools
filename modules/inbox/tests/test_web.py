@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 import pytest
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, store, topics
+from agent_inbox import artifacts, serve, store, topics
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
 
@@ -176,6 +176,44 @@ def test_more_info_and_simplify_ask_the_session_to_update_the_entry(conn, http):
     assert "one read" in simpler and "agt inbox update" in simpler
     status, _, page = _post(http, f"/e/{e['id']}/followup", "clarify=nope")
     assert status == 400 and "clarify must be more or simpler" in page
+
+
+def test_ana_question_followups_stay_in_the_thread_for_the_agent(conn, http, monkeypatch):
+    req = validate_request({"title": "Which split?", "control": CHOICE}, "ask")
+    entry = store.create_entry(
+        conn, "ask", req, script="autopilot", asker_identity={"agent": "worker", "item": "0110"},
+    )
+    url = f"/e/{entry['id']}"
+    status, page = _get(http, url)
+    assert status == 200
+    assert ">More info</button>" in page and ">Simplify</button>" in page
+    assert '<form class="follow"' in page
+    assert "worker answers on its next run." in page
+
+    for form in ("clarify=more", "clarify=simpler", "text=Could+you+show+an+example?"):
+        assert _post(http, f"{url}/followup", form)[:2] == (303, url)
+
+    dispatches = []
+    monkeypatch.setattr(serve, "dispatch_entry", lambda *args: dispatches.append(args))
+    serve.sweep(conn)
+    assert dispatches == []
+    saved = store.get_entry(conn, entry["id"])
+    assert saved["state"] == "open" and saved["delivery"] == {}
+    assert [event["type"] for event in saved["thread"]] == ["followup"] * 3
+    _, page = _get(http, url)
+    assert "Could you show an example?" in page
+    assert "held by the session" not in page
+    assert "Unreachable" not in page
+
+
+@pytest.mark.parametrize("identity", [None, {"agent": "worker"}, {"item": "0110"}])
+def test_script_question_needs_both_ana_identity_fields_for_followup_controls(conn, http, identity):
+    req = validate_request({"title": "Which split?", "control": CHOICE}, "ask")
+    entry = store.create_entry(conn, "ask", req, script="autopilot", asker_identity=identity)
+    _, page = _get(http, f"/e/{entry['id']}")
+    assert ">More info</button>" not in page and ">Simplify</button>" not in page
+    assert '<form class="follow"' not in page
+    assert "answers on its next run" not in page
 
 
 def test_clarify_buttons_need_a_session_and_stay_available_while_held(conn, http):
