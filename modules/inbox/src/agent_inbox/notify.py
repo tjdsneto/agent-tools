@@ -13,6 +13,8 @@ LOCAL = ZoneInfo("America/Sao_Paulo")
 
 # Telegram is for emergencies: only urgent entries push. Everything else waits in the inbox.
 PUSHED = "urgent"
+TELEGRAM_TEXT_LIMIT = 4096
+ANSWER_PREVIEW_LIMIT = 512
 
 
 def buttons(entry: dict) -> list[list[str]] | None:
@@ -263,11 +265,18 @@ def settle_cards(conn) -> None:
         reference = row["telegram_card"]
         answer = row["answer"]
         if not answer or answer["via"] != "telegram":
-            outcome = (
-                f"Answered via {answer['via']}: {_shown(answer['value'])}"
-                if answer else row["state"].capitalize()
-            )
+            if answer:
+                preview = _shown(answer["value"])
+                if len(preview) > ANSWER_PREVIEW_LIMIT:
+                    preview = preview[:ANSWER_PREVIEW_LIMIT - 1].rstrip() + "…"
+                outcome = f"Answered via {answer['via']}: {preview}"
+            else:
+                outcome = row["state"].capitalize()
             text = f"{reference['text']}\n\n{outcome}"
+            if len(text) > TELEGRAM_TEXT_LIMIT:
+                # Retain the details link when a long title leaves too little room.
+                link = reference["text"].rsplit("\n", 1)[-1]
+                text = f"{row['id']}\n{link}\n\n{outcome}"
             if not hermes_edit_card(reference["chat_id"], reference["message_id"], text):
                 continue
         conn.execute(

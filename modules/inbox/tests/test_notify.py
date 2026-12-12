@@ -157,6 +157,8 @@ def test_a_failed_button_send_falls_back_to_text(conn, monkeypatch):
     ("web", "Answered via web: a"),
     ("chat", "Answered via chat: a"),
     ("cli", "Answered via cli: a"),
+    ("long text", "Answered via web: " + "x" * 511 + "…"),
+    ("long title and text", "Answered via web: " + "x" * 511 + "…"),
     ("withdrawn", "Withdrawn"),
     ("superseded", "Superseded"),
     ("expired", "Expired"),
@@ -170,10 +172,19 @@ def test_settled_urgent_card(conn, monkeypatch, transition, outcome):
     edits, notes = [], []
     monkeypatch.setenv("AGENT_INBOX_TELEGRAM_TO", "" if transition == "unsent" else "telegram")
     monkeypatch.setattr(notify, "hermes_card", lambda to, text, pairs: destination)
-    monkeypatch.setattr(notify, "hermes_edit_card", lambda chat, message, text: edits.append((chat, message, text)) or True)
+
+    def edit_card(chat, message, text):
+        assert len(text) <= 4096
+        edits.append((chat, message, text))
+        return True
+
+    monkeypatch.setattr(notify, "hermes_edit_card", edit_card)
     monkeypatch.setattr(notify, "hermes_send", lambda to, text: notes.append(text))
+    long_answer = transition in ("long text", "long title and text")
+    title = "x" * 3800 if transition == "long title and text" else "Which split?"
+    control = {"type": "text"} if long_answer else _choice_entry()["control"]
     raw = validate_request({
-        "title": "Which split?", "priority": "urgent", "control": _choice_entry()["control"],
+        "title": title, "priority": "urgent", "control": control,
     }, "ask")
     entry = store.create_entry(conn, "ask", raw, script="test")
     eid = entry["id"]
@@ -194,13 +205,19 @@ def test_settled_urgent_card(conn, monkeypatch, transition, outcome):
     elif transition == "expired":
         conn.execute("UPDATE entries SET expires_at = now() WHERE id = %s", (eid,))
         assert serve.expire_due(conn) == 1
+    elif long_answer:
+        value = "x" * 5000
+        store.answer(conn, eid, value, via="web")
+        saved = conn.execute("SELECT answer FROM entries WHERE id = %s", (eid,)).fetchone()
+        assert saved["answer"]["value"] == value
     else:
         store.answer(conn, eid, "a", via="web" if transition == "unsent" else transition)
 
     serve.sweep(conn)
     serve.sweep(conn)
     if outcome:
-        assert edits == [("-123", 42, f"🚨 Urgent: *Which split?*\n{eid}\n[Open details](https://x/e/{eid})\n\n{outcome}")]
+        header = "" if transition == "long title and text" else f"🚨 Urgent: *{title}*\n"
+        assert edits == [("-123", 42, f"{header}{eid}\n[Open details](https://x/e/{eid})\n\n{outcome}")]
         assert notes == []
     else:
         assert edits == []
