@@ -1,6 +1,6 @@
 ---
 name: agent-inbox
-description: Use when the conversation channel rules say inbox (left for later, unattended, or a report), or when leaving Tiago something to read away from the computer. Every question and report must stand alone on its page — context included, easy to digest, with an image, video, animation, or interactive UI when that helps, and that visual does not replace the material. When the session is attended and the channel is inbox, also put a short card in chat; record whichever way he answers. Do not copy an in-the-moment chat decision into the inbox. The inbox delivers its answers back to this session, even after it exits.
+description: Use when the conversation channel rules say inbox (left for later, unattended, or a report), or when leaving Tiago something to read away from the computer. Every question and report must stand alone on its page for a reader who remembers nothing — it brings him back into the context, in plain educational words, with the background folded and an image, video, animation, or interactive UI when that helps; the visual does not replace the material. Draft every question through inbox-craft. When the session is attended and the channel is inbox, also put a short card in chat; record whichever way he answers. Do not copy an in-the-moment chat decision into the inbox. The inbox delivers its answers back to this session, even after it exits.
 ---
 
 # agent-inbox
@@ -17,17 +17,59 @@ Ask in the inbox when the `conversation` skill's channel table says inbox — no
 - Use a post for a result he should read later: a run summary, what you found, what is blocked. A report follows the same stand-alone bar as a question.
 - Do not ask about something you can decide yourself or look up.
 
-## Self-contained entries (questions and reports)
+## Write for a reader who remembers nothing (questions and reports)
 
-Every ask and every post stands alone on its page. He may open it on a tablet at a time he is not at the desk, with no chat scrollback and no repo open. Introduce him into the topic, then give the necessary material — not everything you know. Make that material easy to digest.
+Every ask and every post stands alone on its page. Write it for the worst case. He has just woken up and his head is empty. He remembers nothing about the project, the task, the problem, or what he answered before. A question arrives about one specific problem, and he must choose. He may be on a phone or a tablet, away from the desk, with no chat scrollback and no repo open. Before he can choose, the page must bring him back in: what was being done, in what context, and what problem this question comes from.
 
-**Necessary, not maximal.** Self-contained means the thing he must decide or read is in the entry (`summary` and `detail`), not only pointed at. It does **not** mean paste the agent's scratchpad. Leave out frontmatter dumps, branch and worktree paths, config key names, and other mechanism unless that *is* the decision. A link, a path, an id, or "see the changelog / the backup / the issue / the tmp file" without the judged text is still not enough.
+You are the worst judge of what he is missing, because you have the context. So draft every question through `inbox-craft` (see "Craft"). The crafter starts without your context and reads your brief cold.
 
-**Shape.** `title` is the question (one line). `summary` is two or three plain sentences that introduce what happened and why it matters — enough to orient him before the detail. `detail` holds only what the decision turns on (the prompt, the diff, the wording, the list, or the short facts) plus consequences the option labels do not already say, and your recommendation with one sentence of why. Spell ids out next to their names ("issue 0010, the Now page banner"). Option labels stand on their own.
+### Layers
+
+The page is in three layers. He decides from the first. He opens the others only when he wants to remember more or check how.
+
+1. **Visible: what he needs to decide.**
+   - `title`: the decision, as a question, one line.
+   - `summary`: two or three plain sentences that say where we are. Name the project and the feature in plain words. Say what was being done and why, what problem came up, and what is needed from him now.
+   - The options in `control`, with the recommended one marked, and one sentence of why in `summary` or `detail`.
+2. **Context: what he needs to remember.** The goal of the work. What was tried or decided before, earlier answers included, said again in plain words, never "after B" or "as discussed". The terms he needs, each explained. A diagram when the topic has parts that relate. The inbox shows it folded once it has the `context` field. It is the reintroduction, so it is never empty on a question.
+3. **Technical: how, for when he wants to check.** Paths, logs, commands, deploy order, rollback. This layer stays short and goes last. Frontmatter dumps and scratchpad never belong here or anywhere.
+
+Where the context layer goes: in the entry's `context` field once the inbox accepts it (agent-tools issue 0111). Until then, open `detail` with it under a `## Context` heading, in the entry's language (`## Contexto` in Portuguese). Put the rest of `detail` after it, under its own heading.
+
+### Tone
+
+Educational, like a short tutorial. Simple to digest.
+
+- Plain words. A term he must understand to decide is explained in one clause where it first appears ("a lease, a lock that says which worker owns a step"), or it is replaced ("a throwaway test database", not "disposable Postgres").
+- Spell ids out next to their names ("issue 0010, the Now page banner"). An id alone means nothing to a cold reader.
+- One idea per sentence. Say the situation before the problem, and the problem before the ask.
+- Option labels stand on their own.
+
+### What belongs on the page
+
+**Necessary, not maximal.** The thing he must decide or read is on the page, not only pointed at. A link, a path, an id, or "see the changelog / the backup / the issue / the tmp file" without the judged text is still not enough. It does **not** mean paste the agent's scratchpad: leave out frontmatter dumps, branch and worktree paths, and config key names, unless that *is* the decision.
 
 **Do not re-list `control` options in `detail`.** The page already shows them as radios (or Telegram buttons). Restating `- approve (a): …` under the form is noise. Put costs that the labels miss into `detail` in prose, or into each option's `description`.
 
-For a report, the necessary material is what he needs to understand the result without opening anything else (what ran, what failed and the actual output, what is blocked and why) — still without a field dump.
+**A design change gets a diagram.** A question that approves a new table, schema, service or flow, or a change in who owns what, carries a before/after diagram (`--html-file` or `--attach`). It shows what exists today and what the change adds. In prose alone he is approving a description he cannot picture.
+
+For a report, the same layers apply. The visible layer says what happened and whether he must do anything. The context layer says what the work was for. The technical layer holds what ran, the failure output, and the blocked reason. He must understand the result without opening anything else.
+
+### Cold-read checklist
+
+The crafter runs it on your brief, and you run it on the draft before you send. An engine with no subagents runs it itself, playing a reader who has never seen this project.
+
+1. From the title and the summary alone, does he know which project and which feature this is about?
+2. Does it say what was being done and why, before the problem?
+3. Does it say what went wrong, or what changed, that needs him now?
+4. Is every term he needs explained where it first appears? Internal names (agents, tables, roles, tools) count as terms.
+5. Is every earlier step or answer said again in plain words, never only referred to?
+6. Can he choose from the visible layer, and open the context only to remember more?
+7. Does a design change have its before/after diagram?
+
+A "no" is a gap. Fill it before you send.
+
+**Specimen (bad → good, cold reader).** A real autopilot ask (am-videos, ib-ahep): title "Approve a separate lease for production picks?", summary "Workers need to retain a production pick between steps and recover it after a crash. I recommend an additive Postgres table for those picks." Its detail went on about leases, worker slots and "disposable Postgres", with no diagram. Tiago answered "I don't understand the question and proposal." The clear version says, visible: what a production and a worker are, what goes wrong today when a worker crashes between two steps, and that it asks for one new table and changes nothing else. Context: what a lease is today and why it is not enough, what the table records, and that it is tested on a throwaway test database. A before/after diagram. Technical: the migration and the deploy order. Fixtures: `tests/fixtures/ask-cold-reader-bad.json` and `ask-cold-reader-good.json`.
 
 **Specimen (bad → good, mechanism dump).** A real ask once put this in `detail`: "Frontmatter today: state review, reviewVerdict pass, branch tn/feat/…, worktree ../…. shipMode: ship" and then re-listed the three radio options, with no picture of the banner being approved. The clear version: a three-sentence summary of the pass and why ship is waiting; a short detail on what approve vs re-review does; a screenshot or html of the banner via `--attach` or `--html-file`; options only in `control`.
 
@@ -35,11 +77,11 @@ For a report, the necessary material is what he needs to understand the result w
 
 Channel picks *whether* to use the inbox; craft is *how the page is written* once you do.
 
-1. **Material on the page.** Put the judged text in `summary` / `detail`. Do not file an ask or a report whose real payload is "see `tmp/….md`" or a chat scrollback pointer.
+1. **Material on the page.** Put the judged text in `summary` / `detail`, and the reintroduction in the context layer. Do not file an ask or a report whose real payload is "see `tmp/….md`" or a chat scrollback pointer.
 2. **Easy to digest.** Use the resource that helps him take the page in on a tablet: a screenshot or clip (`--attach`), a YouTube or Vimeo embed (`--embed`), or an animated or interactive page (`--html-file`, scripts run inside the sandbox). The visual serves the reading. It does not replace the text he must judge. Comparing prose or reply styles: the full arms stay in `detail` under clear headings. A figure beside those arms is right when it organizes the choice; a diagram in their place is not. Comparing a layout, icons, or a UI: the picture is required (see Pictures).
 3. **Ask only when readable.** Do not expect a radio answer until the compared material is on the entry (include it in the first ask, or `update` / `reply` before treating it as answerable).
 4. **Organization over chrome.** Structure so he can scan and pick. Mid-flight HTML swaps without a stable “here is what you are judging” block make it worse.
-5. **Dispatch `inbox-craft` when the page needs craft.** Long tablet material, interaction (tabs, accordion, charts), Visual Explainer, or envelope-first HTML: hand a brief to the `inbox-craft` skill (subagent). It returns a draft; **you** review facts and send. It authors the custom HTML; you own the send. Do not invent a second theme inside the frame — sit on the inbox ground unless the color or layout is what he is judging. The UI is mobile-friendly and the content column can use the full width beside a collapsible list — craft must design for phone width and for that wide column, and must not push Send/Review below a wall of duplicated text.
+5. **Draft every question through `inbox-craft`.** Attended or unattended, short or long: hand a brief to the `inbox-craft` skill (a subagent). The brief carries the context it cannot know (see the skill's `references/brief.md`): the project, the goal, the problem, what happened before, the terms. The crafter reads it cold, asks you for what a reader with no context would miss, and returns a draft in the three layers. **You** check the facts, run the cold-read checklist and send. It authors any custom HTML; you own the send. An engine with no subagents writes the draft itself and runs the cold-read checklist on it. A report goes through the crafter too when it is long or visual. Do not invent a second theme inside the frame — sit on the inbox ground unless the color or layout is what he is judging. The UI is mobile-friendly and the content column can use the full width beside a collapsible list — craft must design for phone width and for that wide column, and must not push Send/Review below a wall of duplicated text.
 
 **Specimen (bad → good, prose compare).** Bad: title asks which reply style to keep; `detail` points at `tmp/0062-style-ab-test.md` and a diagram stands in for the four wordings; radios fire before the arms are on the page. Good: `detail` has four short headed arms (A–D) with the full wording to judge, recommendation in one sentence, options only in `control`. A figure may sit beside the arms when it organizes them. Fixtures: `tests/fixtures/ask-prose-compare-bad.json` and `ask-prose-compare-good.json`.
 
@@ -92,7 +134,8 @@ Request JSON on stdin. `title` is the question, one line. `control` says how he 
 cat <<'JSON' | agt inbox ask --engine claude --session-id "$CLAUDE_CODE_SESSION_ID"
 {
   "title": "Merge the registry refactor before the inbox restart?",
-  "summary": "CI is green. Restarting first keeps the old board until the next deploy.",
+  "summary": "In agent-tools, the agent registry (the list of live sessions the inbox reads) was rewritten, and CI is green. The inbox must restart to pick up the new registry. Merging first means one restart covers both.",
+  "detail": "## Context\n\nThe inbox reads the registry once, when it starts. So after the merge it keeps showing the old list of sessions until it restarts. Restarting before the merge means a second restart later.\n\n## Why merge first\n\nOne restart picks up both changes.",
   "control": {"type": "choice", "options": [
     {"id": "merge", "label": "Merge now, then restart", "recommended": true},
     {"id": "restart", "label": "Restart first, merge after"}
@@ -120,9 +163,9 @@ Optional fields:
 - `expires_at`: an ISO time with an offset, after which the question closes.
 - `topic`: a topic id (`tp-xxxx`, from `agt registry topics`). You rarely need it: with `--engine` and `--session-id` the inbox records your session's intent and topic by itself, and shows them on the entry. Any asker can pass it to file the question under that discussion, and it wins over your session's own topic. An unknown id is exit 1.
 
-Apply "Self-contained entries" and "Craft" above. The summary and detail are the card's long form for a later read on a tablet: introduce the topic, include the material and the recommendation — not a second copy of the radio options. The `conversation` skill owns the channel table and the short chat card; this skill owns the entry's clarity bar.
+Apply "Write for a reader who remembers nothing" and "Craft" above. The summary and detail are the card's long form for a later read on a tablet: bring him back into the topic, include the material and the recommendation — not a second copy of the radio options. The `conversation` skill owns the channel table and the short chat card; this skill owns the entry's clarity bar.
 
-Before you send, draft the JSON and run this skill's `scripts/check-ask-clarity` on it (add `--attached` when you will pass `--attach`). It flags a long summary, mechanism dumps, options restated under the radios, a visual topic with no picture, a file-pointer-only detail, and a prose A/B whose arms are missing from the page — not a density contest; a pass means none of those habits showed up, not that the ask reads well.
+Before you send, draft the JSON and run this skill's `scripts/check-ask-clarity` on it (add `--attached` when you will pass `--attach`). It flags a long summary, a missing or thin context layer, mechanism dumps, options restated under the radios, a visual topic with no picture, a file-pointer-only detail, and a prose A/B whose arms are missing from the page. It is not a density contest. A pass means none of those habits showed up, not that the ask reads well: the cold-read checklist is still yours to run.
 
 ## Pictures
 
@@ -163,7 +206,7 @@ If you exited, the inbox resumes you with that message (Claude Code comes back w
 
 Tiago can add a follow-up to an open question. It arrives the same way, as `"event": "followup"` with its `text` and `seq`. Answer an ordinary follow-up with a reply.
 
-A follow-up that says he cannot answer from the page, or that asks for the missing material or a simpler version, means the entry failed. Update this same entry (below). Put the missing material in `detail`, and rewrite `summary` when he asked for a simpler version. Do not point at a file, and do not open a second question. `revise` only changes the choices. A thread reply changes only the picture, and only when it carries `--html-file` (see "Pictures").
+A follow-up that says he cannot answer from the page, or that asks for the missing material or a simpler version, means the entry failed. Update this same entry (below). Put the missing material in `detail`, and the missing background in the context layer. Rewrite `summary` when he asked for a simpler version. A follow-up like that means the cold read missed something: run the checklist again on the updated entry. Do not point at a file, and do not open a second question. `revise` only changes the choices. A thread reply changes only the picture, and only when it carries `--html-file` (see "Pictures").
 
 ```bash
 agt inbox reply ib-xxxx --text "Yes, CI ran on the merge commit."
@@ -178,8 +221,9 @@ An unattended agent runs with no chat and must never be woken by the inbox: for 
 - Skip "Ask in chat when the channel is inbox": there is no chat to ask in, so ask only in the inbox.
 - **The task cannot go on without the answer:** add `--wait`. Exit 0 with `"event": "answer"` is the answer. Exit 0 with `"event": "followup"` is a follow-up: if it asks for the missing material or a simpler version, `agt inbox update` (see "Update a question"), otherwise `agt inbox reply`, then `agt inbox wait <id> --after <seq>`. Exit 4 means the question closed (expired, withdrawn or superseded). Exit 5 is the timeout: the question stays open. Write the entry id in your report and end; whoever launched you resumes you once `agt inbox get <id>` shows `answered`.
 - **The task can go on without it:** ask without `--wait`, write the entry id in your report and carry on. A later run reads the answer, and any follow-up left in the thread, with `agt inbox get <id>`.
+- Draft every question through `inbox-craft`, as an attended session does (see "Craft"). Your run is the one that has the context, so put it in the brief. Tiago reads the question hours later, with none of it.
 
-A good question is the same either way: one decision per question, a clear introduction and the necessary material in the entry (see "Self-contained entries"), a picture when it is visual, options only in `control` with your recommendation marked `recommended`, and the reason in the summary or detail.
+A good question is the same either way: one decision per question, written for a reader who remembers nothing (see "Write for a reader who remembers nothing"): the three layers, plain words, a picture when it is visual, options only in `control` with your recommendation marked `recommended`, and the reason in the summary or detail.
 
 ## Update a question
 
@@ -210,7 +254,7 @@ The **Review** button on an entry saves how that ask/report read (Postgres `agen
 
 A post is information, with no answer. It takes the same `title`, `summary`, `detail`, `html` and `priority` (default `low`), and no control. Only an `urgent` post reaches Telegram.
 
-Apply "Self-contained entries" and "Craft" the same way as for a question. The title names what happened. The summary is two or three sentences he can skim. `detail` holds what he would need to read the report on a tablet, away from the computer: the result, the failure output, the blocked reason — not only a pointer to a log or issue. Add a screenshot, clip, or html page when that makes the result easier to see. A decided-and-veto post includes the decision and why, so a veto does not need the chat.
+Apply "Write for a reader who remembers nothing" and "Craft" the same way as for a question. The title names what happened. The summary is two or three sentences he can skim: what happened, and whether he must do anything. The context layer says what the work was for. `detail` holds what he would need to read the report on a tablet, away from the computer: the result, the failure output, the blocked reason — not only a pointer to a log or issue. Add a screenshot, clip, or html page when that makes the result easier to see. A decided-and-veto post includes the decision and why, so a veto does not need the chat.
 
 ```bash
 echo '{"title": "Nightly run: 3 tasks done, 1 blocked", "summary": "...", "detail": "..."}' \

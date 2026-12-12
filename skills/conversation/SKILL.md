@@ -163,7 +163,7 @@ Not every attended decision goes to the inbox. Pick the channel, then craft the 
 
 Hard don’t: a text-only inbox twin that merely repeats a chat card while he is active in the session; a visual choice without the pictures on the entry; judgment material only in a `tmp/` file or “see above in chat”; a diagram that replaces the text he has to read.
 
-When the channel is inbox, use the `agent-inbox` skill. The inbox files the ask under your session's intent and topic by itself. The entry is the card's long form for someone opening it later on a tablet, away from the computer, who has never seen the repo. Introduce the topic clearly and include the necessary material — not a scratchpad dump. The same bar applies to reports (`agt inbox post`). The `agent-inbox` skill owns the full rule under "Self-contained entries" and "Craft" (and `scripts/check-ask-clarity`).
+When the channel is inbox, use the `agent-inbox` skill. The inbox files the ask under your session's intent and topic by itself. The entry is the card's long form for someone opening it later on a tablet, away from the computer, who remembers nothing about the topic. Bring him back into it and include the necessary material — not a scratchpad dump. The same bar applies to reports (`agt inbox post`). The `agent-inbox` skill owns the full rule under "Write for a reader who remembers nothing" and "Craft" (and `scripts/check-ask-clarity`), and every question is drafted through `inbox-craft`.
 
 - `title`: the question itself, one line.
 - `summary`: two or three plain sentences that introduce what happened and why it matters. Spell out what an id refers to ("PR #92, which fixes the wrong exit code in …"), never just the number.

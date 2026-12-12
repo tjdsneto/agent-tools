@@ -22,6 +22,14 @@ def over(result):
     return {line.split()[1].rstrip(":") for line in result.stdout.splitlines() if line.startswith("OVER")}
 
 
+# A context layer long enough to pass, for tests about other measures.
+CONTEXT = (
+    "The agent registry is the list of live agent sessions that the inbox reads. It was rewritten "
+    "this week so the inbox can show which session asked a question. The inbox reads the registry "
+    "once, when it starts, so it keeps the old list until it restarts."
+)
+
+
 def fixture(name):
     return (FIXTURES / name).read_text()
 
@@ -72,7 +80,7 @@ def test_fact_choice_needs_no_picture():
     data = {
         "title": "Merge the registry refactor before the inbox restart?",
         "summary": "CI is green. Restarting first keeps the old board until the next deploy.",
-        "detail": "Recommended: merge — one restart picks up both.",
+        "detail": "## Context\n\n" + CONTEXT + "\n\n## Why\n\nRecommended: merge — one restart picks up both.",
         "control": {
             "type": "choice",
             "options": [
@@ -114,6 +122,7 @@ def test_policy_ask_mentioning_visual_explainer_needs_no_picture():
     data = {
         "title": "Widen ana 0023 for inbox craft, or file a sibling?",
         "summary": "Channel lives in 0023; craft is organization on the page. A live miss bolted on Visual Explainer for a prose compare.",
+        "context": CONTEXT,
         "detail": "Recommend sibling so craft gets its own done criteria.",
         "control": {
             "type": "choice",
@@ -126,3 +135,52 @@ def test_policy_ask_mentioning_visual_explainer_needs_no_picture():
     r = run(data)
     assert r.returncode == 0, r.stdout
     assert "visual_without_picture" not in over(r)
+
+
+def test_cold_reader_bad_specimen_misses_context():
+    # ib-ahep as it was sent: Tiago answered "I don't understand the question and proposal."
+    r = run(fixture("ask-cold-reader-bad.json"))
+    assert r.returncode == 1, r.stdout
+    assert "context_missing" in over(r)
+
+
+def test_cold_reader_good_specimen_passes():
+    r = run(fixture("ask-cold-reader-good.json"))
+    assert r.returncode == 0, r.stdout
+
+
+def test_autopilot_handover_ask_misses_context():
+    # ib-ce34 as the autopilot built it: a count and a path, no reason.
+    data = {
+        "title": "am-videos 0391 keeps moving between agents: what should happen?",
+        "summary": "0391 (Install the Kokoro voice outside the worker image, so the free fallback voice works "
+        "without image rebuilds) was handed over 3 times, last by reviewer to shipper. Read its hand-over "
+        "notes and say what to do; your answer goes back to shipper.",
+        "detail": "Item: `/Users/tjdsneto/projects/am-videos/.ana/issues/0391-kokoro-outside-image.md`",
+        "control": {"type": "text"},
+    }
+    assert "context_missing" in over(run(data))
+
+
+def test_context_field_counts_as_the_layer():
+    data = json.loads(fixture("ask-cold-reader-bad.json"))
+    data["context"] = CONTEXT
+    assert "context_missing" not in over(run(data))
+
+
+def test_context_heading_in_portuguese_counts():
+    data = json.loads(fixture("ask-cold-reader-bad.json"))
+    data["detail"] = "### Contexto\n\n" + CONTEXT + "\n\n## Detalhes\n\n" + data["detail"]
+    assert "context_missing" not in over(run(data))
+
+
+def test_context_section_must_open_detail():
+    data = json.loads(fixture("ask-cold-reader-bad.json"))
+    data["detail"] = data["detail"] + "\n\n## Context\n\n" + CONTEXT
+    assert "context_missing" in over(run(data))
+
+
+def test_thin_context_is_flagged():
+    data = json.loads(fixture("ask-cold-reader-bad.json"))
+    data["detail"] = "## Context\n\nSee the issue.\n\n## Proposal\n\n" + " ".join(["word"] * 60)
+    assert "context_missing" in over(run(data))
