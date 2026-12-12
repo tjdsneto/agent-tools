@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from markdown_it import MarkdownIt
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, db, grouping, store, topic_graph, topics
+from agent_inbox import artifacts, db, grouping, reach, store, topic_graph, topics
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT, NOTIFY_CHANNEL
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.frame import bridged
@@ -212,6 +212,23 @@ form.dismiss .btn {{ width: 100%; min-height: 50px; }}
 @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
 .list {{ list-style: none; margin: 0 -16px; padding: 0; }}
 .item {{ display: flex; align-items: center; border-bottom: 1px solid var(--line); }}
+.row-body {{ flex: 1; min-width: 0; }}
+.row-body.has-origin .row {{ padding-bottom: 4px; }}
+.row-origin {{ padding: 0 16px 12px 56px; }}
+.pane .row-origin {{ padding-left: 68px; }}
+.pane .row-body:has(.row[aria-current="page"]) {{ background: var(--line); }}
+.entry-origin {{ margin: 0 0 12px; }}
+.origin-pill {{ display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 6px;
+  max-width: 100%; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--ink); background: var(--surf); font-size: 12px; line-height: 1.4;
+  text-decoration: none; overflow-wrap: anywhere; }}
+a.origin-pill:hover {{ border-color: var(--accent); }}
+.origin-pill svg {{ width: 14px; height: 14px; flex: none; }}
+.origin-state {{ display: inline-flex; align-items: center; gap: 4px; color: var(--grey-i); white-space: nowrap; }}
+.origin-state::before {{ content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }}
+.origin-state[data-state="live"]::before {{ background: var(--green-d); }}
+.origin-state[data-state="unknown"]::before {{ background: none; border: 1px solid currentColor; }}
+.origin-detail {{ margin: 4px 0 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }}
 .pick {{ flex: none; display: grid; place-items: center; width: 44px; min-height: 72px; padding-left: 8px; cursor: pointer; }}
 .pick input {{ width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }}
 .row {{ flex: 1; min-width: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "av title time" "av meta meta" "av chips chips";
@@ -253,7 +270,7 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .meta {{ display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 8px; color: var(--mute); font-size: 15px; }}
 .meta.who {{ flex-wrap: nowrap; align-items: flex-start; }}
 .meta.who > span:last-child {{ flex: 1; min-width: 0; padding-top: 3px; }}
-.meta .nw {{ white-space: nowrap; }}
+.meta .nw, .origin-detail .nw {{ white-space: nowrap; }}
 .meta.sub {{ margin-bottom: 16px; }}
 .meta.sub form.drop {{ margin: 0 0 0 auto; }}
 .drop .btn {{ position: relative; min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 15px; color: var(--ink); }}
@@ -1188,7 +1205,7 @@ def next_entry(listed: list[dict], entry_id: str, after: str | None = None) -> s
 
 LOCAL = ZoneInfo("America/Sao_Paulo")
 CLOSED_REACH = ("held", "unreachable")
-REACH_CHIP = {"live": ("Live", "green"), "resumable": ("Resumable", "blue"), "held": ("Held", "amber"), "unreachable": ("Unreachable", "red")}
+REACH_CHIP = {"live": ("Live", "green"), "resumable": ("Resumable", "blue"), "held": ("Held", "amber")}
 STATE_CHIP = {
     "answered": ("Answered", "blue"), "delivered": ("Answered", "green"), "undelivered": ("Answered, not delivered", "red"),
     "expired": ("Expired", "grey"), "withdrawn": ("Withdrawn", "grey"), "superseded": ("Superseded", "grey"),
@@ -1330,6 +1347,55 @@ def _who(row: dict) -> str:
     return Path(project).name if project else (asker.get("script") or "")
 
 
+_ORIGIN_ICON = {
+    True: ("Interactive", '<circle cx="8" cy="5" r="2.5"/><path d="M3 14v-1a5 5 0 0 1 10 0v1"/>'),
+    False: ("Unattended", '<circle cx="8" cy="8" r="5.5"/><path d="M8 4.5V8l2 1.5"/>'),
+    None: ("Attendance unknown", '<circle cx="8" cy="8" r="5.5"/><path d="M6 8h4"/>'),
+}
+
+
+def _session_pill(entry: dict, *, detail: bool = False) -> str:
+    asker = entry.get("asker") or {}
+    sid = reach.origin_session_id(entry)
+    session = entry.get("session_origin") or {}
+    if not (sid or asker.get("agent") or asker.get("script") or asker.get("engine")):
+        return ""
+    label, path = _ORIGIN_ICON[asker.get("attended")]
+    icon = (f'<svg role="img" aria-label="{label}" viewBox="0 0 16 16" fill="none" '
+            f'stroke="currentColor" stroke-width="1.4" stroke-linecap="round">{path}</svg>')
+    engine = session.get("agent_type") or asker.get("engine")
+    identity = " · ".join(str(bit) for bit in (asker.get("agent"), asker.get("item")) if bit)
+    if not identity:
+        identity = asker.get("script")
+    bits = (engine, sid[:8] if sid else None, identity)
+    text = "".join(f"<span>{_esc(bit)}</span>" for bit in bits if bit)
+    if not sid:
+        return f'<span class="origin-pill">{icon}{text}</span>'
+    state = session.get("state")
+    if state not in ("live", "idle", "ended"):
+        state = "unknown"
+    pill = (
+        f'<a class="origin-pill" href="{reach.REGISTRY_BOARD}/?{_esc(urlencode({"session": sid}))}" '
+        f'target="_blank" rel="noopener" title="Open in Agent Registry">{icon}{text}<span class="origin-state" '
+        f'data-state="{state}">{state.capitalize()}</span></a>'
+    )
+    if detail:
+        project = session.get("project") or asker.get("agent_project")
+        if not project and asker.get("project"):
+            project = Path(asker["project"]).name
+        age = _ago(session.get("last_ping"))
+        seen = f"Seen {age}" if age else "Last seen unknown"
+        details = " · ".join([*(_esc(bit) for bit in (session.get("title"), project) if bit),
+                              f'<span class="nw">{_esc(seen)}</span>'])
+        pill += f'<p class="origin-detail">{details}</p>'
+    return pill
+
+
+def _with_session_origins(entries: list[dict]) -> list[dict]:
+    sessions = reach.session_origins(entries)
+    return [dict(entry, session_origin=sessions.get(reach.origin_session_id(entry))) for entry in entries]
+
+
 _KIND_BADGE = {
     "ask": ("q", "Question", '<path d="M4.3 4.5a1.75 1.75 0 1 1 2.5 1.6c-.5.3-.8.7-.8 1.2v.2" fill="none" stroke="currentColor" '
             'stroke-width="1.6" stroke-linecap="round"/><circle cx="6" cy="9.6" r=".9" fill="currentColor"/>'),
@@ -1403,10 +1469,11 @@ _PANE_TOGGLE = (
 
 def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "") -> str:
     """One feed row. vq is the view its link keeps, so the entry page lists the same feed."""
-    engine = (row.get("asker") or {}).get("engine") or ""
+    pill = _session_pill(row)
     answer = row.get("answer") or {}
     said = f"You: {_shown(row, answer.get('value'))}" if row["kind"] == "ask" and answer else ""
-    meta = " · ".join(_esc(bit) for bit in (_who(row), engine, said) if bit)
+    project = (row.get("asker") or {}).get("project")
+    meta = " · ".join(_esc(bit) for bit in (Path(project).name if project else "", said) if bit)
     unread = " unread" if row["kind"] == "post" and row["state"] == "unread" else ""
     # The discussion the row belongs to, above its title: the last two names of its topic path.
     path = grouping.path_of(row)
@@ -1425,12 +1492,14 @@ def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool =
         if pick else ""
     )
     here = ' aria-current="page"' if current else ""
+    origin = f'<div class="row-origin">{pill}</div>' if pill else ""
+    wrapper = "row-body has-origin" if pill else "row-body"
     return (
-        f'<li class="item">{box}'
+        f'<li class="item">{box}<div class="{wrapper}">'
         f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>{_avatar(row, kind=True)}<b>{_esc(row["title"])}</b>{line}'
         f'<time>{_esc(_hour(row.get("created_at")) if by_day else _clock(row.get("created_at")))}</time>'
         f'<small>{meta}<span class="rid"> · <span class="id">{_esc(row["id"])}</span></span></small>'
-        f'<span class="chips">{_urgent(row)}{_chip(row)}</span></a>'
+        f'<span class="chips">{_urgent(row)}{_chip(row)}</span></a>{origin}</div>'
         "</li>"
     )
 
@@ -1543,6 +1612,7 @@ def _feed_page(
     vq = _vq(qs)
     line = f'<p class="notice warn">{_esc(banner)}</p>' if banner else ""
     if rows:
+        rows = _with_session_origins(rows)
         if group in ("intent", "tree"):
             listing = _grouped(grouping.group_rows(rows, group), vq)
         elif _query_value(qs, "history") == "1":
@@ -1645,11 +1715,6 @@ def _closed_notice(delivery: dict) -> str:
         when = _reach(delivery).partition("answerable at ")[2]
         later = f" at {when}" if when else " later"
         return f'<p class="notice warn">This session is out of tokens. You can answer{_esc(later)}.</p>'
-    if word == "unreachable":
-        return (
-            '<p class="notice err">This session can\'t be reached, so an answer can\'t be delivered. '
-            "Dismiss clears it from the inbox.</p>"
-        )
     return ""
 
 
@@ -1866,10 +1931,11 @@ def _entry_page(
     if next_id:
         keep["next"] = next_id
     then = f"?{urlencode(keep)}" if keep else ""
-    engine = (entry.get("asker") or {}).get("engine") or ""
     created = entry.get("created_at")
     # Each piece wraps as a unit, so a narrow screen never splits "3 min / ago".
-    bits = (_who(entry), engine, _clock(created), _ago(created))
+    project = (entry.get("asker") or {}).get("project")
+    project_name = Path(project).name if project and not reach.origin_session_id(entry) else ""
+    bits = (project_name, _clock(created), _ago(created))
     meta = " · ".join(f'<span class="nw">{_esc(bit)}</span>' for bit in bits if bit)
     # An urgent entry already carries the Urgent chip.
     kind = "Report" if entry["kind"] == "post" else ("Question" if entry.get("priority") == "urgent" else "Normal priority")
@@ -1879,9 +1945,10 @@ def _entry_page(
     tools = filters + ((_PANE_TOGGLE + _step(next_id, vq)) if sidebar is not None else _step(next_id, vq))
     picker = _project_picker(qs or {}, projects, base)
     parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), waiting, tools, tabs, picker)]
+    entry, *listed = _with_session_origins([entry, *(sidebar or [])])
     if sidebar is not None:
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
-        listed = sidebar if any(row["id"] == entry["id"] for row in sidebar) else [entry, *sidebar]
+        listed = listed if any(row["id"] == entry["id"] for row in listed) else [entry, *listed]
         rows = "".join(_card(row, pick=False, current=row["id"] == entry["id"], vq=vq) for row in listed)
         parts.append(
             '<div class="split-body"><nav class="pane" id="inbox-pane" aria-label="Inbox entries">'
@@ -1905,11 +1972,14 @@ def _entry_page(
         or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
     )
     drop = _drop_form(entry, then) if _dismissable(entry) and not wide_dismiss else ""
+    pill = _session_pill(entry, detail=True)
+    origin_meta = f'<div class="entry-origin">{pill}</div>' if pill else ""
     parts.append(
         _crumbs(entry)
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
-        f'<div class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{drop}</div>'
+        + origin_meta
+        + f'<div class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{drop}</div>'
     )
     review_button, review_saved, review_dialog = _review_box(entry, then)
     origin = (frame_origin or _frame_origin()).rstrip("/")
@@ -2228,11 +2298,11 @@ class InboxHandler(BaseHTTPRequestHandler):
                 rows, next_cursor = load_feed_page(conn, qs, sort, after=_query_value(qs, "after"))
                 # The intent filter offers the intents in the view before it narrows it.
                 intents = load_feed_intents(conn, qs, sort)
-                self._html(200, _feed_page(
-                    rows, qs, banner=urgent_counts(conn, project), waiting=open_count(conn, project),
-                    projects=projects, intents=intents, group=group, sort=sort,
-                    next_cursor=next_cursor,
-                ), cookie=[c for c in (group_cookie, sort_cookie) if c])
+                banner, waiting = urgent_counts(conn, project), open_count(conn, project)
+            self._html(200, _feed_page(
+                rows, qs, banner=banner, waiting=waiting, projects=projects, intents=intents,
+                group=group, sort=sort, next_cursor=next_cursor,
+            ), cookie=[c for c in (group_cookie, sort_cookie) if c])
             return
         if method == "GET" and path == "/topics":
             finished, cookie = _finished_choice(qs, self.headers.get("Cookie"))
@@ -2326,11 +2396,11 @@ class InboxHandler(BaseHTTPRequestHandler):
                 next_id = after
             else:
                 next_id = default_next
-            self._html(status, _entry_page(
-                entry, error, _frame_origin(self.headers.get("Host")), open_count(conn, project), sidebar=listed,
-                next_id=next_id, related=store.same_topic(conn, entry), qs=view,
-                projects=projects, intents=intents, sort=sort,
-            ), cookie=cookie)
+            waiting, related = open_count(conn, project), store.same_topic(conn, entry)
+        self._html(status, _entry_page(
+            entry, error, _frame_origin(self.headers.get("Host")), waiting, sidebar=listed,
+            next_id=next_id, related=related, qs=view, projects=projects, intents=intents, sort=sort,
+        ), cookie=cookie)
 
     def _post_entry(
         self, entry_id: str, action: str, after: str | None = None, qs: dict | None = None,

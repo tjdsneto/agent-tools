@@ -735,6 +735,7 @@
         <div class="spacer"></div>
       </header>
       <div id="banner" role="alert"></div>
+      <section id="linked-session" class="panels hidden" aria-label="Linked session"></section>
       <div class="panels">
         <section id="panel-open" role="tabpanel" aria-labelledby="tab-open"></section>
         <section id="panel-closed" class="hidden" role="tabpanel" aria-labelledby="tab-closed"></section>
@@ -1792,6 +1793,28 @@
     return res.json();
   }
 
+  const linkedSession = new URLSearchParams(location.search).get("session");
+
+  async function renderLinkedSession() {
+    if (!linkedSession) return;
+    const panel = document.getElementById("linked-session");
+    let body;
+    try {
+      const data = await fetchJson("/api/sessions?id=" + encodeURIComponent(linkedSession));
+      const session = data.sessions[linkedSession];
+      body = session && session.session_id === linkedSession
+        ? rowHtml(session, {
+            statusLabel: [session.project, session.state].filter(Boolean).join(" · "),
+            where: session.state === "ended" ? "archive" : "open",
+          })
+        : '<div class="empty">Session not found in the registry</div>';
+    } catch {
+      body = '<div class="empty">Session details unavailable</div>';
+    }
+    panel.innerHTML = '<div class="section">' + body + '</div>';
+    panel.classList.remove("hidden");
+  }
+
   async function poll() {
     // Skip background polls once revealed. Do not skip the first load: a
     // menu-bar reopen can report document.hidden briefly and would otherwise
@@ -1828,6 +1851,7 @@
         renderProjects();
         updateFresh();
       }
+      await renderLinkedSession();
       reveal();
     } finally {
       polling = false;

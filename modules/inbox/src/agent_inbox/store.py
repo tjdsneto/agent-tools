@@ -98,7 +98,7 @@ def _shape_asker(row: dict) -> dict:
     identity = row.get("asker_identity") or {}
     return {
         **{k: row[k] for k in ("engine", "model", "session_id", "cwd", "project", "script")},
-        **{k: identity.get(k) for k in ("attended", "agent", "agent_project", "item", "run", "ana_session_id")},
+        **{k: identity.get(k) for k in ("attended", "agent", "agent_project", "item", "run", "ana_session_id", "origin_session_id")},
     }
 
 

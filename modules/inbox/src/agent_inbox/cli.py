@@ -177,6 +177,15 @@ def _asker(args: argparse.Namespace) -> dict:
     if not engine and args.script and not args.session_id:
         run_engine = run_meta.get("engine")
         engine = run_engine if isinstance(run_engine, str) else None
+    # A script entry can have a source session without using it to deliver replies.
+    origin_var = {
+        "claude": "CLAUDE_CODE_SESSION_ID",
+        "codex": "CODEX_THREAD_ID",
+        "cursor": "CURSOR_CONVERSATION_ID",
+        "agy": "AGY_CONVERSATION_ID",
+        "dsh": "DSH_SESSION_ID",
+    }.get(engine)
+    origin_session_id = os.environ.get(origin_var) if run_dir and origin_var else None
     return {
         "engine": engine,
         "model": args.model,
@@ -189,6 +198,7 @@ def _asker(args: argparse.Namespace) -> dict:
             "item": args.item if args.item is not None else item,
             "run": Path(run_dir).name if run_dir else None,
             "ana_session_id": os.environ.get("ANA_SESSION_ID"),
+            "origin_session_id": origin_session_id,
         },
     }
 

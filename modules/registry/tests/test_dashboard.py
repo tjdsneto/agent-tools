@@ -330,3 +330,37 @@ def test_board_renders_intent_and_topic(tmp_registry):
     # agent-written titles go through esc()
     assert "esc(intent)" in script and "esc(topic)" in script
     assert "intent-line" in home[: home.index("<script")]
+
+
+def test_linked_session_lookup_includes_live_idle_and_archived_sessions(tmp_registry):
+    from agent_registry import topics
+
+    live = ops.register(agent_type="cursor", session_id="live", directory="/projects/one")
+    ops.update(live.registry_id, status="working")
+    topics.set_intent("cursor", "live", "Prepare release")
+    ops.register(agent_type="cursor", session_id="idle", directory="/projects/two", title="Waiting")
+    ended = ops.register(agent_type="cursor", session_id="ended", directory="/projects/three", title="Finished")
+    ops.unregister(ended.registry_id)
+
+    with make_server("127.0.0.1", 0) as httpd:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{httpd.server_address[1]}"
+        try:
+            with urllib.request.urlopen(f"{url}/api/sessions?id=live&id=idle&id=ended&id=missing") as response:
+                sessions = json.load(response)["sessions"]
+            assert {sid: row["state"] for sid, row in sessions.items()} == {
+                "live": "live", "idle": "idle", "ended": "ended",
+            }
+            assert sessions["live"] == {
+                "session_id": "live", "agent_type": "cursor", "project": "one",
+                "title": "Prepare release", "last_ping": sessions["live"]["last_ping"], "state": "live",
+            }
+            assert sessions["live"]["last_ping"] and sessions["ended"]["last_ping"]
+            assert sessions["idle"]["title"] == "Waiting"
+            with urllib.request.urlopen(f"{url}/?session=ended") as response:
+                board = response.read().decode()
+            assert 'id="linked-session"' in board
+            assert 'new URLSearchParams(location.search).get("session")' in board
+            assert 'fetchJson("/api/sessions?id=" + encodeURIComponent(linkedSession))' in board
+        finally:
+            httpd.shutdown()
