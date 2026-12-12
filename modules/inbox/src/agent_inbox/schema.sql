@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS entries (
     delivery      jsonb NOT NULL DEFAULT '{}'::jsonb,
     topic_path    jsonb,
     asker_identity jsonb,
+    improve       jsonb NOT NULL DEFAULT '{}'::jsonb,
     superseded_by text REFERENCES entries (id)
 );
 

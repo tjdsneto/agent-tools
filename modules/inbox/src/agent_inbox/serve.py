@@ -8,7 +8,7 @@ from typing import Callable
 import psycopg
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, db, reach, store
+from agent_inbox import artifacts, db, improve, reach, store
 from agent_inbox.constants import NOTIFY_CHANNEL
 from agent_inbox.dispatch import dispatch_entry
 
@@ -107,6 +107,7 @@ def sweep(conn: psycopg.Connection) -> None:
         after = ((after_row or {}).get("delivery") or {}).get("reachability")
         if before == "held" and after in ("live", "resumable"):
             freed.append(row["id"])
+    improve.sweep(conn)
     for row in refresh_reach(conn):
         freed.append(row["id"])
     from agent_inbox.notify import push_answerable, push_pending
