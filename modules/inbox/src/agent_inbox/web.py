@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from markdown_it import MarkdownIt
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, db, grouping, store, topic_graph, topics
+from agent_inbox import artifacts, db, grouping, improve, store, topic_graph, topics
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT, NOTIFY_CHANNEL
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.frame import bridged
@@ -255,9 +255,26 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .meta.who > span:last-child {{ flex: 1; min-width: 0; padding-top: 3px; }}
 .meta .nw {{ white-space: nowrap; }}
 .meta.sub {{ margin-bottom: 16px; }}
-.meta.sub form.drop {{ margin: 0 0 0 auto; }}
+.sub-actions {{ margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
+.meta.sub form.drop {{ margin: 0; }}
 .drop .btn {{ position: relative; min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 15px; color: var(--ink); }}
 .drop .btn::after {{ content: ""; position: absolute; inset: -4px 0; }}
+.improve-split {{ position: relative; display: inline-flex; align-items: stretch; }}
+.improve-split .improve-form {{ margin: 0; display: flex; }}
+.improve-split .btn {{ position: relative; min-height: 36px; font-size: 15px; color: var(--ink); }}
+.improve-split .btn::after {{ content: ""; position: absolute; inset: -4px 0; }}
+.improve-split .btn:focus-visible {{ z-index: 1; }}
+.improve-split .improve-main {{ padding: 0 11px 0 14px; border-radius: 18px 0 0 18px; border-right: 0; }}
+.improve-split .improve-toggle {{ min-width: 34px; padding: 0 9px 0 7px; border-radius: 0 18px 18px 0; }}
+.improve-split .improve-toggle svg {{ width: 16px; height: 16px; }}
+.improve-menu {{ position: absolute; top: calc(100% + 8px); right: 0; z-index: 3; min-width: 224px; padding: 6px;
+  border-radius: 14px; background: var(--pop); box-shadow: 0 10px 30px rgb(0 0 0 / .16), 0 2px 6px rgb(0 0 0 / .08); }}
+.improve-choice {{ display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0;
+  border-radius: 10px; background: transparent; color: var(--ink); font-size: 15px; font-weight: 550; text-align: left; cursor: pointer; }}
+.improve-choice:hover {{ background: var(--surf); }}
+.improve-status {{ display: flex; align-items: center; gap: 10px; }}
+.improve-status .spin {{ width: 16px; height: 16px; flex: none; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; animation: spin .7s linear infinite; }}
 .sum {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
 .sum > :first-child {{ margin-top: 0; }} .sum > :last-child {{ margin-bottom: 0; }}
 .md > * {{ max-width: 68ch; }}
@@ -321,7 +338,7 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
 .follow .btn {{ flex: none; min-height: 48px; }}
 .review-saved {{ margin: 8px 0 0; color: var(--mute); font-size: 14px; }}
 dialog.review {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
-  width: min(32rem, calc(100vw - 32px)); }}
+  width: min(32rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); margin: auto; }}
 dialog.review::backdrop {{ background: rgba(0, 0, 0, .45); }}
 dialog.review form {{ display: flex; flex-direction: column; gap: 12px; padding: 20px; }}
 dialog.review h2 {{ margin: 0; font-size: 18px; }}
@@ -494,7 +511,7 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
 }}
 @media (prefers-reduced-motion: reduce) {{
   .btn:active {{ transform: none; }}
-  .btn.busy::after {{ animation: none; border-right-color: currentColor; }}
+  .btn.busy::after, .improve-status .spin {{ animation: none; border-right-color: currentColor; }}
   .landed .ticks .t2, .answered.landed {{ animation: none; }}
   .node .tw {{ transition: none; }}
 }}
@@ -546,11 +563,45 @@ if (filt) {
 addEventListener("beforeunload", () => { leaving = true; es.close(); });
 // Answer and follow-up posts navigate away. Show progress on the clicked button and ignore a second click.
 // Do not disable it: a disabled submitter drops its name and value from the post.
-const reviewDialog = document.querySelector("dialog.review");
+const reviewDialog = document.querySelector("dialog.review:not(.improve-dialog)");
 const openReview = document.querySelector("[data-open-review]");
 if (reviewDialog && openReview) {
   openReview.addEventListener("click", () => reviewDialog.showModal());
   reviewDialog.querySelector("[data-close-review]").addEventListener("click", () => reviewDialog.close());
+}
+const impSplit = document.querySelector(".improve-split");
+const impToggle = impSplit && impSplit.querySelector("[data-improve-menu]");
+const impMenu = impSplit && impSplit.querySelector(".improve-menu");
+const impDialog = document.querySelector("dialog.improve-dialog");
+const openImp = document.querySelector("[data-open-improve]");
+const closeImpMenu = () => {
+  if (!impMenu || !impToggle) return;
+  impMenu.hidden = true;
+  impToggle.setAttribute("aria-expanded", "false");
+};
+if (impToggle && impMenu) {
+  impToggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const next = impMenu.hidden;
+    impMenu.hidden = !next;
+    impToggle.setAttribute("aria-expanded", String(next));
+  });
+  document.addEventListener("click", (e) => {
+    if (!impMenu.hidden && !impSplit.contains(e.target)) closeImpMenu();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !impMenu.hidden) { closeImpMenu(); impToggle.focus(); }
+  });
+}
+if (impDialog && openImp) {
+  openImp.addEventListener("click", () => {
+    closeImpMenu();
+    impDialog.showModal();
+    const ta = impDialog.querySelector("textarea");
+    if (ta) ta.focus();
+  });
+  impDialog.querySelector("[data-close-improve]").addEventListener("click", () => impDialog.close());
+  impDialog.addEventListener("click", (e) => { if (e.target === impDialog) impDialog.close(); });
 }
 const viewerDialog = document.querySelector("dialog.viewer");
 const viewerName = viewerDialog && viewerDialog.querySelector(".viewer-name");
@@ -609,7 +660,7 @@ document.querySelectorAll("form").forEach((form) => {
     // A button that withdraws a live question asks first; a no stops the post.
     if (btn && btn.dataset.confirm && !confirm(btn.dataset.confirm)) { e.preventDefault(); return; }
     const action = (btn && btn.getAttribute("formaction")) || form.getAttribute("action") || "";
-    if (!/\\/e\\/[^/?]+\\/(answer|followup|dismiss|review)/.test(action)) return;
+    if (!/\\/e\\/[^/?]+\\/(answer|followup|dismiss|review|improve)/.test(action)) return;
     if (form.dataset.sending) { e.preventDefault(); return; }
     form.dataset.sending = "1";
     leaving = true;
@@ -767,7 +818,7 @@ if (frame) {
 es.onmessage = () => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || (filt && filt.open) || document.querySelector("dialog[open]")) {
+  if (dirty || (filt && filt.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open]")) {
     document.getElementById("stale").hidden = false;
     catchUp();
     return;
@@ -786,6 +837,11 @@ _FUNNEL = (
 _CHEVRON = (
     '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
     'stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>'
+)
+
+_CHEVRON_DOWN = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M5.5 7.5 10 12l4.5-4.5"/></svg>'
 )
 
 _CHECK = (
@@ -1784,6 +1840,56 @@ _REVIEW_TAG = (
 )
 
 
+def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
+    """Split Improve button, live status notice, and feedback modal for open asks and non-archived posts."""
+    if not improve.improvable(entry):
+        return "", "", ""
+    eid = _esc(entry["id"])
+    imp = entry.get("improve") or {}
+    imp_status = imp.get("status")
+    rounds = imp.get("rounds") or []
+    round_num = imp.get("current_round") or len(rounds) or 1
+    running = imp_status in ("running", "waiting")
+    dis = " disabled" if running else ""
+    split_button = (
+        '<div class="improve-split">'
+        f'<form class="improve-form" method="post" action="/e/{eid}/improve{then}">'
+        f'<button class="btn improve-main" type="submit"{dis}>Improve</button></form>'
+        f'<button class="btn improve-toggle" type="button" aria-haspopup="menu" aria-expanded="false" '
+        f'aria-label="More improve options" data-improve-menu{dis}>{_CHEVRON_DOWN}</button>'
+        '<div class="improve-menu" hidden role="menu">'
+        '<button class="improve-choice" type="button" role="menuitem" data-open-improve>'
+        "Improve with feedback…</button>"
+        "</div></div>"
+    )
+    status_notice = ""
+    if imp_status == "running":
+        status_notice = (
+            f'<p class="notice improve-status" role="status"><span class="spin" aria-hidden="true"></span>'
+            f"Improving… (round {round_num})</p>"
+        )
+    elif imp_status == "waiting":
+        status_notice = (
+            f'<p class="notice improve-status" role="status"><span class="spin" aria-hidden="true"></span>'
+            f"Improving… (round {round_num}) — waiting for the original session to reply.</p>"
+        )
+    elif imp_status == "failed":
+        err = (rounds[-1].get("error") if rounds else None) or "could not rewrite entry"
+        status_notice = (
+            f'<p class="notice err improve-status" role="alert">Improve failed (round {round_num}): {_esc(err)}</p>'
+        )
+    dialog = (
+        f'<dialog class="review improve-dialog"><form method="post" action="/e/{eid}/improve{then}">'
+        "<h2>Improve with feedback</h2>"
+        '<p class="hint">Tell the crafter what is unclear, missing, or too wordy. It will rewrite this entry.</p>'
+        '<textarea class="field" name="feedback" rows="4" placeholder="What is wrong or hard to follow?" '
+        'aria-label="Improve feedback" required></textarea>'
+        '<menu><button class="btn" type="button" data-close-improve>Cancel</button>'
+        '<button class="btn primary" type="submit">Improve</button></menu></form></dialog>'
+    )
+    return split_button, status_notice, dialog
+
+
 def _review_box(entry: dict, then: str) -> str:
     """Revisar opens a modal. The saved review stays on the entry for later skill work."""
     review = entry.get("review") or {}
@@ -1905,12 +2011,16 @@ def _entry_page(
         or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
     )
     drop = _drop_form(entry, then) if _dismissable(entry) and not wide_dismiss else ""
+    improve_split, improve_status, improve_dialog = _improve_box(entry, then)
+    actions_html = f'<div class="sub-actions">{improve_split}{drop}</div>' if (improve_split or drop) else ""
     parts.append(
         _crumbs(entry)
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
-        f'<div class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{drop}</div>'
+        f'<div class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{actions_html}</div>'
     )
+    if improve_status:
+        parts.append(improve_status)
     review_button, review_saved, review_dialog = _review_box(entry, then)
     origin = (frame_origin or _frame_origin()).rstrip("/")
     items = entry.get("artifacts") or []
@@ -1995,6 +2105,7 @@ def _entry_page(
     elif review_button:
         parts.append(f'<div class="pair clarify">{review_button}</div>{review_saved}')
     parts.append(review_dialog)
+    parts.append(improve_dialog)
     parts.append(_viewer_dialog())
     # After the follow-up form, so the thread and its reply box stay together.
     parts.append(_on_topic(related or [], vq))
@@ -2254,7 +2365,7 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and match:
             self._show(match.group(1), 200, None, _query_value(qs, "next"), qs)
             return
-        match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss|review)", path)
+        match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss|review|improve)", path)
         if method == "POST" and match:
             self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"), qs)
             return
@@ -2358,6 +2469,8 @@ class InboxHandler(BaseHTTPRequestHandler):
                         (form.get("note") or [""])[0],
                         form.get("tag") or [],
                     )
+                elif action == "improve":
+                    improve.request_improve(conn, entry_id, feedback=(form.get("feedback") or [""])[0])
                 else:
                     kind = (form.get("clarify") or [""])[0]
                     text = clarify_text(kind, entry_id) if kind else (form.get("text") or [""])[0]

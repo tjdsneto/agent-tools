@@ -501,7 +501,7 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 - **Empty:** centred Grey Meta text under a 17px ink "Nothing here".
 
 ### Entry header
-- Title, then the meta line (small avatar plus "project · engine · time · ago"), then a chip line (Urgent if any, the state chip, then "priority · id" in Grey Meta with the id in mono, and a 36px secondary pill "Dismiss" pushed to its right end, wrapping to its own line on a phone), then the summary in a Cool Surface panel (12px radius, 14px 16px padding).
+- Title, then the meta line (small avatar plus "project · engine · time · ago"), then a chip line (Urgent if any, the state chip, then "priority · id" in Grey Meta with the id in mono, and, pushed to its right end and wrapping to its own line on a phone, the 36px secondary "Improve ▾" split button on open questions and active posts beside the 36px secondary pill "Dismiss"), then the summary in a Cool Surface panel (12px radius, 14px 16px padding).
 
 - When the entry has a topic path, it shows first, above the title, as a 14px Grey Meta breadcrumb (root intent first, "›" between steps) that wraps on a phone.
 
@@ -519,6 +519,7 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 - **Shape:** gently rounded (10px).
 - **Primary:** full-width, 50px, Action Blue with white 600 text, no border; Pressed Blue on hover. "Send answer", or "Approve" beside a secondary "Revise" in a two-up pair.
 - **Ask the agent:** under those buttons, a second pair, "More info" and "Simplify", same secondary shape. Each sends a follow-up and leaves the question open. Shown only when the question has a session to wake, and still tappable when the answer fieldset is disabled.
+- **Improve:** a 36px secondary split button ("Improve" + chevron) in the entry's chip line beside Dismiss on open questions and non-archived posts (hidden on answered or closed entries). Clicking Improve sends the entry to a detached `inbox-craft` run; clicking the chevron opens a menu with "Improve with feedback…", which opens a dialog reusing the Review modal pattern. While a round runs or waits on the asking session, the buttons disable and an info notice shows "Improving… (round N)".
 - **Dismiss:** every entry still in the feed can be dismissed. Usually it is the pill at the end of the entry's chip line. Under the unreachable notice it is a full-width secondary (50px, same width as Send answer) and the only action — the answer form is omitted there (held still shows the form disabled); the same full-width button sits under the answered card when delivery failed (`undelivered`). An open question is withdrawn, so its waiter and the waiting count clear; while its session can still be reached, the pill (and E) first asks "Withdraw this question? The agent stops waiting for an answer."; a report is archived; any other question is hidden from the feed (`delivery.dismissed`) and stays in History. Either way the page walks to Next (or Finish). An entry already archived, withdrawn, superseded or dismissed shows no Dismiss.
 - **Secondary:** 44px, Paper White with the field stroke, 600 ink text, Cool Surface on hover.
 - **Danger:** the secondary button with Unreachable Red ink (Withdraw).
@@ -526,7 +527,7 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 - **Disabled:** 45% opacity, not-allowed cursor, no press nudge.
 
 ### Notices
-- **Style:** 12px radius, 12px 14px padding, tint background with ink text. Warn is amber (held session, urgent-and-waiting banner); error is red (unreachable session; a failed action, with `role="alert"`). The base style is a blue info notice, but no page emits one today. A link inside inherits the notice ink at 600.
+- **Style:** 12px radius, 12px 14px padding, tint background with ink text. Warn is amber (held session, urgent-and-waiting banner); error is red (unreachable session; a failed action, with `role="alert"`); info is blue (`Improving… (round N)` while a crafter round is in flight). A link inside inherits the notice ink at 600.
 
 ### Answered card
 - **Character:** the receipt that closes the loop.
