@@ -3,7 +3,7 @@ import json
 import psycopg
 import pytest
 
-from agent_inbox import db
+from agent_inbox import db, store
 from agent_inbox.errors import StoreError
 
 
@@ -81,3 +81,14 @@ def test_connect_on_a_migrated_database_does_not_queue_behind_a_reader(conn, inb
     reader.close()
     t.join(5)
     assert done and elapsed < 1, f"connect took {elapsed:.1f}s behind an open reader"
+
+
+def test_existing_entry_reads_with_unknown_asker_identity(conn):
+    conn.execute("ALTER TABLE entries DROP COLUMN asker_identity")
+    conn.execute(
+        "INSERT INTO entries (id, kind, priority, title, state) VALUES ('ib-old', 'post', 'low', 't', 'unread')"
+    )
+    db.ensure_schema(conn)
+    asker = store.get_entry(conn, "ib-old")["asker"]
+    for field in ("attended", "agent", "agent_project", "item", "run", "ana_session_id"):
+        assert asker[field] is None

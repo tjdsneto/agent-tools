@@ -94,13 +94,21 @@ def _shape_event(ev: dict) -> dict:
     return out
 
 
+def _shape_asker(row: dict) -> dict:
+    identity = row.get("asker_identity") or {}
+    return {
+        **{k: row[k] for k in ("engine", "model", "session_id", "cwd", "project", "script")},
+        **{k: identity.get(k) for k in ("attended", "agent", "agent_project", "item", "run", "ana_session_id")},
+    }
+
+
 def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None = None) -> dict:
     entry = {
         "id": row["id"],
         "kind": row["kind"],
         "created_at": _iso(row["created_at"]),
         "updated_at": _iso(row["updated_at"]),
-        "asker": {k: row[k] for k in ("engine", "model", "session_id", "cwd", "project", "script")},
+        "asker": _shape_asker(row),
         "priority": row["priority"],
         "mode": row["mode"],
         "title": row["title"],
@@ -162,6 +170,7 @@ def create_entry(
     script: str | None = None,
     mode: str | None = None,
     files: list[dict] | None = None,
+    asker_identity: dict | None = None,
 ) -> dict:
     """Insert a validated request (see validate.validate_request) and return the full entry.
     files are artifacts already read (artifacts.to_items), stored with the entry or not at all."""
@@ -181,6 +190,7 @@ def create_entry(
     params = {
         "kind": kind, "engine": engine, "model": model, "session_id": session_id,
         "cwd": cwd, "project": project_root(cwd), "script": script,
+        "asker_identity": _jsonb(asker_identity),
         "priority": req["priority"], "mode": mode, "title": req["title"],
         "summary": req.get("summary"), "detail": req.get("detail"), "html": req.get("html"),
         "control": _jsonb(req.get("control")), "source": _jsonb(req.get("source")),
@@ -207,10 +217,10 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
     return conn.execute(
         """
         INSERT INTO entries (id, kind, engine, model, session_id, cwd, project, script, priority, mode,
-                             title, summary, detail, html, control, source, expires_at, state, topic_path)
+                             title, summary, detail, html, control, source, expires_at, state, topic_path, asker_identity)
         VALUES (%(id)s, %(kind)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
                 %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
-                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s)
+                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s)
         ON CONFLICT (id) DO NOTHING
         RETURNING id
         """,

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS entries (
     waiter_pid    integer,
     delivery      jsonb NOT NULL DEFAULT '{}'::jsonb,
     topic_path    jsonb,
+    asker_identity jsonb,
     superseded_by text REFERENCES entries (id)
 );
 

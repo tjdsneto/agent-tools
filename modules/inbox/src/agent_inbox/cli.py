@@ -53,6 +53,8 @@ def _add_asker_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--engine", choices=ENGINES)
     p.add_argument("--model")
     p.add_argument("--session-id")
+    p.add_argument("--agent", help="ana agent name (defaults to ANA_AGENT)")
+    p.add_argument("--item", help="ana item ID (defaults to the sole item claimed in this run)")
     p.add_argument("--cwd", default=None, help="asker working directory (default: current)")
 
 
@@ -154,12 +156,40 @@ def _files(args: argparse.Namespace) -> list[dict]:
     return artifacts.to_items(args.attach, args.embed)
 
 
+def _ana_run_metadata(run_dir: str | None) -> dict:
+    if not run_dir:
+        return {}
+    try:
+        data = json.loads((Path(run_dir) / "meta.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _asker(args: argparse.Namespace) -> dict:
+    run_dir = os.environ.get("ANA_RUN_DIR")
+    run_meta = _ana_run_metadata(run_dir)
+    taken = run_meta.get("taken")
+    item = taken[0] if isinstance(taken, list) and len(taken) == 1 and isinstance(taken[0], str) else None
+    attendance = os.environ.get("CLAUDE_CODE_SESSION_ATTENDED")
+    attended = False if run_dir or attendance == "0" else True if attendance == "1" else None
+    engine = args.engine
+    if not engine and args.script and not args.session_id:
+        run_engine = run_meta.get("engine")
+        engine = run_engine if isinstance(run_engine, str) else None
     return {
-        "engine": args.engine,
+        "engine": engine,
         "model": args.model,
         "session_id": args.session_id,
         "cwd": args.cwd or os.getcwd(),
+        "asker_identity": {
+            "attended": attended,
+            "agent": args.agent if args.agent is not None else os.environ.get("ANA_AGENT"),
+            "agent_project": os.environ.get("ANA_PROJECT"),
+            "item": args.item if args.item is not None else item,
+            "run": Path(run_dir).name if run_dir else None,
+            "ana_session_id": os.environ.get("ANA_SESSION_ID"),
+        },
     }
 
 
