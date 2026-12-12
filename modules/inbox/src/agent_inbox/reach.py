@@ -6,10 +6,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from http.client import HTTPException
 from typing import Callable
-from urllib.parse import urlencode
-from urllib.request import urlopen
 
 HELD_PCT = 88
 
@@ -229,11 +226,13 @@ def session_origins(entries: list[dict]) -> dict:
     ids = sorted({sid for entry in entries if (sid := origin_session_id(entry))})
     if not ids:
         return {}
-    query = urlencode({"id": ids}, doseq=True)
     try:
-        with urlopen(f"{REGISTRY_BOARD}/api/sessions?{query}", timeout=0.5) as response:
-            payload = json.load(response)
-    except (HTTPException, OSError, ValueError):
+        result = subprocess.run(
+            ["agt", "registry", "session-origins", "--", *ids],
+            capture_output=True, text=True, timeout=0.5, check=True,
+        )
+        payload = json.loads(result.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
         return {}
     sessions = payload.get("sessions") if isinstance(payload, dict) else None
     return sessions if isinstance(sessions, dict) else {}

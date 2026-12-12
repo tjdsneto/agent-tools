@@ -1,6 +1,7 @@
 import html
 import os
 import re
+import subprocess
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -1396,9 +1397,8 @@ def test_intent_filter_reaches_entries_past_200_rows(conn, http):
 
 
 def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
-    import io
     import json
-    from urllib.parse import parse_qs, urlparse
+    from subprocess import CompletedProcess
 
     req = validate_request({"title": "Question", "control": CHOICE}, "ask")
     interactive = store.create_entry(
@@ -1416,16 +1416,17 @@ def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
     calls = []
     last_ping = (datetime.now(timezone.utc) - timedelta(minutes=12)).isoformat()
 
-    def lookup(url, *, timeout):
-        calls.append(parse_qs(urlparse(url).query)["id"])
+    def lookup(argv, *, timeout, **kwargs):
+        assert argv[:4] == ["agt", "registry", "session-origins", "--"]
+        calls.append(argv[4:])
         rows = {
             sid: {"state": state, "last_ping": last_ping, "title": "Release prep", "project": "agent-tools"}
             for sid, state in (("interactive-session", "live"), ("unattended-session", "idle"),
                                ("legacy-session", "ended"))
         }
-        return io.StringIO(json.dumps({"sessions": rows}))
+        return CompletedProcess(argv, 0, json.dumps({"sessions": rows}))
 
-    monkeypatch.setattr(reach, "urlopen", lookup)
+    monkeypatch.setattr(reach.subprocess, "run", lookup)
     monkeypatch.setattr(reach, "REGISTRY_BOARD", "http://127.0.0.1:8765")
     status, body = _get(http, "/")
     assert status == 200
@@ -1452,15 +1453,17 @@ def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
             assert 'Release prep · agent-tools · <span class="nw">Seen 12 min ago</span>' in detail
 
 
-@pytest.mark.parametrize("error", [TimeoutError, ConnectionRefusedError])
+@pytest.mark.parametrize("error", [subprocess.TimeoutExpired, FileNotFoundError])
 def test_session_lookup_failure_renders_unknown(conn, http, monkeypatch, error):
     entry = _open_ask(conn)
 
-    def lookup(url, *, timeout):
+    def lookup(argv, *, timeout, **kwargs):
         assert timeout == 0.5
+        if error is subprocess.TimeoutExpired:
+            raise error(argv, timeout)
         raise error()
 
-    monkeypatch.setattr(reach, "urlopen", lookup)
+    monkeypatch.setattr(reach.subprocess, "run", lookup)
     for path in ("/", f"/e/{entry['id']}"):
         status, page = _get(http, path)
         assert status == 200

@@ -332,8 +332,8 @@ def test_board_renders_intent_and_topic(tmp_registry):
     assert "intent-line" in home[: home.index("<script")]
 
 
-def test_linked_session_lookup_includes_live_idle_and_archived_sessions(tmp_registry):
-    from agent_registry import topics
+def test_linked_session_lookup_includes_live_idle_and_archived_sessions(tmp_registry, capsys):
+    from agent_registry import cli, topics
 
     live = ops.register(agent_type="cursor", session_id="live", directory="/projects/one")
     ops.update(live.registry_id, status="working")
@@ -361,6 +361,49 @@ def test_linked_session_lookup_includes_live_idle_and_archived_sessions(tmp_regi
                 board = response.read().decode()
             assert 'id="linked-session"' in board
             assert 'new URLSearchParams(location.search).get("session")' in board
-            assert 'fetchJson("/api/sessions?id=" + encodeURIComponent(linkedSession))' in board
+            assert cli.main(["session-origins", "--", "live", "idle", "ended", "missing"]) == 0
+            assert json.loads(capsys.readouterr().out) == {"sessions": sessions}
         finally:
             httpd.shutdown()
+
+
+def test_board_linked_session_uses_matching_status_dot_on_old_daemon():
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    from agent_registry.dashboard import _STATIC_DIR
+
+    script = (_STATIC_DIR / "dashboard.html").read_text()
+    render = _js_function(script, "renderLinkedSession")
+    lookup = _js_function(script, "lookupLinkedSession")
+    dot = _js_function(script, "dotStatus")
+    program = f"""
+        {dot}
+        async {lookup}
+        async {render}
+        let linkedSession = "live";
+        const liveData = {{ active: [{{session_id: "live", status: "working"}}] }};
+        const archiveData = {{ events: [] }};
+        const panel = {{classList: {{remove() {{}}}}}};
+        const document = {{getElementById: () => panel}};
+        const rowHtml = (session, opts) => opts.statusLabel + ":" + dotStatus(session, opts.where);
+        const fetch = async () => ({{ok: false, status: 404}});
+        const fetchJson = async () => ({{events: [{{session: {{session_id: "ended"}}}}]}});
+        (async () => {{
+            await renderLinkedSession();
+            console.log(panel.innerHTML);
+            linkedSession = "ended";
+            await renderLinkedSession();
+            console.log(panel.innerHTML);
+        }})();
+    """
+    result = subprocess.run([node, "-e", program], text=True, capture_output=True, check=True)
+    assert result.stdout.splitlines() == [
+        '<div class="section">live:working</div>',
+        '<div class="section">ended:archive</div>',
+    ]

@@ -832,6 +832,7 @@
   function dotStatus(sess, where) {
     if (where === "archive") return "archive";
     if (where === "stopped") return "stopped";
+    if (where === "linked") return sess.state === "live" ? "working" : "idle";
     if (sess && sess.interrupt_reason === "rate_limit") return "out-of-tokens";
     if (sess.status === "working") return "working";
     if (sess.status === "reviewing") return "reviewing";
@@ -1795,17 +1796,34 @@
 
   const linkedSession = new URLSearchParams(location.search).get("session");
 
+  async function lookupLinkedSession(id) {
+    const active = (liveData.active || []).find((row) => row.session_id === id);
+    if (active) return { ...active, state: active.status === "idle" ? "idle" : "live" };
+    const stale = (liveData.stale || []).find((row) => row.session_id === id);
+    if (stale) return { ...stale, state: "idle" };
+    const archived = (archiveData.events || []).find((event) => event.session?.session_id === id);
+    if (archived) return { ...archived.session, state: "ended" };
+
+    const response = await fetch("/api/sessions?id=" + encodeURIComponent(id));
+    if (response.ok) return (await response.json()).sessions[id];
+    if (response.status !== 404) throw new Error("Session lookup failed");
+    // An older daemon has no targeted route. Only fetch the extended archive
+    // when the regular board data could not resolve the linked session.
+    const history = await fetchJson("/api/archive?limit=" + Number.MAX_SAFE_INTEGER);
+    const event = history.events.find((item) => item.session?.session_id === id);
+    return event ? { ...event.session, state: "ended" } : null;
+  }
+
   async function renderLinkedSession() {
     if (!linkedSession) return;
     const panel = document.getElementById("linked-session");
     let body;
     try {
-      const data = await fetchJson("/api/sessions?id=" + encodeURIComponent(linkedSession));
-      const session = data.sessions[linkedSession];
+      const session = await lookupLinkedSession(linkedSession);
       body = session && session.session_id === linkedSession
         ? rowHtml(session, {
             statusLabel: [session.project, session.state].filter(Boolean).join(" · "),
-            where: session.state === "ended" ? "archive" : "open",
+            where: session.state === "ended" ? "archive" : "linked",
           })
         : '<div class="empty">Session not found in the registry</div>';
     } catch {

@@ -8,31 +8,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from agent_registry import archive, ops, store, topics
+from agent_registry import archive, ops, origins, store
 from agent_registry.constants import DASHBOARD_DEFAULT_PORT, EXIT_IO
-from agent_registry.models import is_stale
 from agent_registry.project import project_key
 from agent_registry.store import CorruptRegistryError
 
 _STATIC_DIR = Path(__file__).parent / "static"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
-def _session_origin(session: dict, state: str) -> dict:
-    engine = session["agent_type"]
-    sid = session["session_id"]
-    title = session.get("title")
-    if not title:
-        intent = topics.current(engine, sid).get("intent") or {}
-        title = intent.get("title")
-    return {
-        "session_id": sid,
-        "agent_type": engine,
-        "project": project_key(session["directory"]) if session.get("directory") else None,
-        "title": title,
-        "last_ping": session.get("last_ping"),
-        "state": state,
-    }
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
@@ -72,28 +54,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def _serve_sessions(self, query: str) -> None:
         wanted = set(parse_qs(query).get("id", []))
-        if not wanted:
-            self._json({"sessions": {}})
-            return
-        found = {}
         try:
-            for session in store.load().sessions:
-                if session.session_id not in wanted:
-                    continue
-                state = "idle" if is_stale(session) or session.status == "idle" else "live"
-                found[session.session_id] = _session_origin(session.to_dict(), state)
-            missing = wanted - found.keys()
-            if missing:
-                for event in archive.list_events(limit=None):
-                    session = event.get("session")
-                    if not isinstance(session, dict) or not session.get("agent_type"):
-                        continue
-                    sid = session.get("session_id")
-                    if sid in missing:
-                        found[sid] = _session_origin(session, "ended")
-                        missing.remove(sid)
-                        if not missing:
-                            break
+            found = origins.lookup(wanted)
         except CorruptRegistryError:
             self._json({"error": "Registry unavailable"}, status=503)
             return
