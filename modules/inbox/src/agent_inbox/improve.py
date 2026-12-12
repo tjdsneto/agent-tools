@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timezone
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import uuid
@@ -28,6 +30,7 @@ TOOLS_LIST = "Read,Bash,Skill"
 MAX_TRANSCRIPT_CHARS = 10_000
 MAX_FIRST_USER_CHARS = 1_000
 MAX_ANA_DOC_CHARS = 6_000
+STARTUP_GRACE_SECONDS = 30.0
 _SAFE_ID = re.compile(r"[A-Za-z0-9_.-]+")
 
 # Crafter processes this serve started. Same zombie-reaping reason as dispatch._children.
@@ -475,17 +478,146 @@ def _events_after(conn: psycopg.Connection, entry_id: str, seq: int) -> list[dic
     ).fetchall()
 
 
+def _starting_expired(starting: dict | None) -> bool:
+    if not isinstance(starting, dict):
+        return True
+    raw = starting.get("started_at")
+    if not isinstance(raw, str) or not raw:
+        return True
+    try:
+        started = datetime.fromisoformat(raw)
+    except ValueError:
+        return True
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - started).total_seconds() >= STARTUP_GRACE_SECONDS
+
+
+def _discard_inflight(inflight: dict) -> None:
+    pid = inflight.get("pid")
+    if isinstance(pid, int):
+        child = _children.pop(pid, None)
+        if child is not None:
+            try:
+                child.terminate()
+            except OSError:
+                pass
+        else:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+    for key in ("msg", "out", "err"):
+        if inflight.get(key):
+            Path(inflight[key]).unlink(missing_ok=True)
+
+
+def _followup_failure_reason(delivery: dict) -> str:
+    results = delivery.get("results") or []
+    last = results[-1] if results else None
+    if isinstance(last, dict):
+        if last.get("error"):
+            return f"follow-up delivery failed: {last['error']}"
+        if last.get("reason"):
+            return f"follow-up delivery {last.get('result') or 'failed'}: {last['reason']}"
+        if last.get("result"):
+            return f"follow-up delivery {last['result']}"
+    return "follow-up could not be delivered to the asking session"
+
+
+def _apply_reaped_events(
+    conn: psycopg.Connection,
+    entry_id: str,
+    imp: dict,
+    cur: dict,
+    err: str | None,
+    default_error: str,
+) -> str:
+    events = _events_after(conn, entry_id, int(cur.get("start_seq") or 0))
+    updates = [e for e in events if e["type"] == "update"]
+    followups = [e for e in events if e["type"] == "followup"]
+    imp.pop("inflight", None)
+    imp.pop("starting", None)
+    if updates:
+        cur["status"] = "done"
+        cur["completed_at"] = store._now_iso()
+        imp["status"] = "done"
+        store.save_improve(conn, entry_id, imp)
+        return "done"
+    if followups:
+        cur["status"] = "waiting"
+        cur["followup_seq"] = followups[-1]["seq"]
+        imp["status"] = "waiting"
+        store.save_improve(conn, entry_id, imp)
+        return "waiting"
+    cur["status"] = "failed"
+    cur["error"] = err or default_error
+    imp["status"] = "failed"
+    store.save_improve(conn, entry_id, imp)
+    return "failed"
+
+
+def _launch_and_attach(
+    conn: psycopg.Connection,
+    entry_id: str,
+    round_num: int,
+    feedback: str | None,
+    launch_token: str,
+) -> tuple[str, str | None]:
+    entry = store.get_entry(conn, entry_id)
+    context = recover_context(entry)
+    brief = build_brief(entry, round_num, feedback, context)
+    try:
+        inflight = start_crafter(entry_id, round_num, brief)
+    except OSError as exc:
+        with conn.transaction():
+            row = store._row(conn, entry_id, lock=True)
+            cur_imp = copy.deepcopy(row.get("improve") or {})
+            if (
+                cur_imp.get("current_round") == round_num
+                and cur_imp.get("status") == "starting"
+                and (cur_imp.get("starting") or {}).get("token") == launch_token
+                and cur_imp.get("rounds")
+            ):
+                cur_imp.pop("starting", None)
+                cur_imp["status"] = "failed"
+                cur_imp["rounds"][-1]["status"] = "failed"
+                cur_imp["rounds"][-1]["error"] = str(exc)
+                store.save_improve(conn, entry_id, cur_imp)
+        return "failed", str(exc)
+
+    with conn.transaction():
+        row = store._row(conn, entry_id, lock=True)
+        cur_imp = copy.deepcopy(row.get("improve") or {})
+        if (
+            cur_imp.get("current_round") == round_num
+            and cur_imp.get("status") == "starting"
+            and (cur_imp.get("starting") or {}).get("token") == launch_token
+            and cur_imp.get("rounds")
+        ):
+            cur_imp.pop("starting", None)
+            cur_imp["status"] = "running"
+            cur_imp["rounds"][-1]["status"] = "running"
+            cur_imp["inflight"] = inflight
+            store.save_improve(conn, entry_id, cur_imp)
+            return "running", None
+        err = ((cur_imp.get("rounds") or [{}])[-1].get("error")) or "crafter startup superseded"
+    _discard_inflight(inflight)
+    return "failed", err
+
+
 def request_improve(conn: psycopg.Connection, entry_id: str, feedback: str | None = None) -> dict[str, Any]:
     """Record a new improve round and start a detached crafter run."""
     advance_entry(conn, entry_id)
     clean_feedback = (feedback or "").strip() or None
+    launch_token = uuid.uuid4().hex
     with conn.transaction():
         row = store._row(conn, entry_id, lock=True)
         entry_check = {"kind": row["kind"], "state": row["state"]}
         if not improvable(entry_check):
             raise ConflictError(store._closed_message(row))
         imp = copy.deepcopy(row.get("improve") or {})
-        if imp.get("status") in ("running", "waiting"):
+        if imp.get("status") in ("starting", "running", "waiting"):
             raise ConflictError(f"{entry_id} is already improving (round {imp.get('current_round') or 1})")
         rounds = list(imp.get("rounds") or [])
         round_num = len(rounds) + 1
@@ -494,114 +626,97 @@ def request_improve(conn: psycopg.Connection, entry_id: str, feedback: str | Non
             "round": round_num,
             "feedback": clean_feedback,
             "at": store._now_iso(),
-            "status": "running",
+            "status": "starting",
             "start_seq": start_seq,
         })
-        imp = {"status": "running", "current_round": round_num, "rounds": rounds}
+        imp = {
+            "status": "starting",
+            "current_round": round_num,
+            "rounds": rounds,
+            "starting": {"token": launch_token, "started_at": store._now_iso()},
+        }
         store.save_improve(conn, entry_id, imp)
 
-    entry = store.get_entry(conn, entry_id)
-    context = recover_context(entry)
-    brief = build_brief(entry, round_num, clean_feedback, context)
-    try:
-        inflight = start_crafter(entry_id, round_num, brief)
-    except OSError as exc:
-        with conn.transaction():
-            row = store._row(conn, entry_id, lock=True)
-            cur_imp = copy.deepcopy(row.get("improve") or {})
-            if cur_imp.get("current_round") == round_num and cur_imp.get("rounds"):
-                cur_imp["status"] = "failed"
-                cur_imp["rounds"][-1]["status"] = "failed"
-                cur_imp["rounds"][-1]["error"] = str(exc)
-                store.save_improve(conn, entry_id, cur_imp)
-        return {"entry": entry_id, "round": round_num, "feedback": clean_feedback, "status": "failed", "error": str(exc)}
-
-    with conn.transaction():
-        row = store._row(conn, entry_id, lock=True)
-        cur_imp = copy.deepcopy(row.get("improve") or {})
-        if cur_imp.get("current_round") == round_num and cur_imp.get("status") == "running":
-            cur_imp["inflight"] = inflight
-            store.save_improve(conn, entry_id, cur_imp)
-    return {"entry": entry_id, "round": round_num, "feedback": clean_feedback, "status": "running"}
+    status, err = _launch_and_attach(conn, entry_id, round_num, clean_feedback, launch_token)
+    out: dict[str, Any] = {"entry": entry_id, "round": round_num, "feedback": clean_feedback, "status": status}
+    if err:
+        out["error"] = err
+    return out
 
 
 def advance_entry(conn: psycopg.Connection, entry_id: str) -> str | None:
     """Advance an active improve round by one step: reap finished runs or resume after a reply."""
-    entry = store.get_entry(conn, entry_id)
-    imp = copy.deepcopy(entry.get("improve") or {})
-    status = imp.get("status")
-    rounds = list(imp.get("rounds") or [])
-    if status not in ("running", "waiting") or not rounds:
-        return None
-    cur = rounds[-1]
+    restart: tuple[int, str | None, str] | None = None
+    with conn.transaction():
+        row = store._row(conn, entry_id, lock=True)
+        imp = copy.deepcopy(row.get("improve") or {})
+        status = imp.get("status")
+        rounds = list(imp.get("rounds") or [])
+        if status not in ("starting", "running", "waiting") or not rounds:
+            return None
+        cur = rounds[-1]
 
-    if status == "running":
-        inflight = imp.get("inflight")
-        if inflight and pid_alive(inflight["pid"]):
-            return "running"
-        err = _crafter_error(inflight)
-        events = _events_after(conn, entry_id, int(cur.get("start_seq") or 0))
-        updates = [e for e in events if e["type"] == "update"]
-        followups = [e for e in events if e["type"] == "followup"]
-        imp.pop("inflight", None)
-        if updates:
-            cur["status"] = "done"
-            cur["completed_at"] = store._now_iso()
-            imp["status"] = "done"
+        if status == "starting":
+            if not _starting_expired(imp.get("starting")):
+                return "starting"
+            return _apply_reaped_events(conn, entry_id, imp, cur, None, "crafter failed to start")
+
+        if status == "running":
+            inflight = imp.get("inflight")
+            if inflight and pid_alive(inflight["pid"]):
+                return "running"
+            err = _crafter_error(inflight)
+            return _apply_reaped_events(
+                conn, entry_id, imp, cur, err, "crafter exited without updating or asking"
+            )
+
+        # status == "waiting": wait for a reply after followup_seq
+        if not improvable(row):
+            cur["status"] = "failed"
+            cur["error"] = f"entry became {row['state']} while waiting"
+            imp["status"] = "failed"
             store.save_improve(conn, entry_id, imp)
-            return "done"
-        if followups:
-            cur["status"] = "waiting"
-            cur["followup_seq"] = followups[-1]["seq"]
-            imp["status"] = "waiting"
-            store.save_improve(conn, entry_id, imp)
+            return "failed"
+        followup_seq = int(cur.get("followup_seq") or 0)
+        replies = [e for e in _events_after(conn, entry_id, followup_seq) if e["type"] == "reply"]
+        if not replies:
+            delivery = row.get("delivery") or {}
+            failed_seqs = set(delivery.get("failed_seqs") or [])
+            delivered_seq = int(delivery.get("delivered_seq") or 0)
+            has_session = bool(row.get("session_id"))
+            if followup_seq in failed_seqs:
+                cur["status"] = "failed"
+                cur["error"] = _followup_failure_reason(delivery)
+                imp["status"] = "failed"
+                store.save_improve(conn, entry_id, imp)
+                return "failed"
+            if has_session and delivered_seq < followup_seq and delivery.get("reachability") == "unreachable":
+                cur["status"] = "failed"
+                cur["error"] = "asking session is unreachable"
+                imp["status"] = "failed"
+                store.save_improve(conn, entry_id, imp)
+                return "failed"
             return "waiting"
-        cur["status"] = "failed"
-        cur["error"] = err or "crafter exited without updating or asking"
-        imp["status"] = "failed"
+
+        round_num = int(cur["round"])
+        launch_token = uuid.uuid4().hex
+        cur["reply_seq"] = replies[-1]["seq"]
+        cur["status"] = "starting"
+        cur["start_seq"] = store.max_event_seq(conn, entry_id)
+        imp["status"] = "starting"
+        imp["starting"] = {"token": launch_token, "started_at": store._now_iso()}
         store.save_improve(conn, entry_id, imp)
-        return "failed"
+        restart = (round_num, cur.get("feedback"), launch_token)
 
-    # status == "waiting": wait for a reply after followup_seq
-    if not improvable(entry):
-        cur["status"] = "failed"
-        cur["error"] = f"entry became {entry['state']} while waiting"
-        imp["status"] = "failed"
-        store.save_improve(conn, entry_id, imp)
-        return "failed"
-    followup_seq = int(cur.get("followup_seq") or 0)
-    replies = [e for e in _events_after(conn, entry_id, followup_seq) if e["type"] == "reply"]
-    if not replies:
-        return "waiting"
-
-    round_num = int(cur["round"])
-    cur["reply_seq"] = replies[-1]["seq"]
-    cur["status"] = "running"
-    cur["start_seq"] = store.max_event_seq(conn, entry_id)
-    imp["status"] = "running"
-    store.save_improve(conn, entry_id, imp)
-
-    refreshed = store.get_entry(conn, entry_id)
-    context = recover_context(refreshed)
-    brief = build_brief(refreshed, round_num, cur.get("feedback"), context)
-    try:
-        inflight = start_crafter(entry_id, round_num, brief)
-    except OSError as exc:
-        cur["status"] = "failed"
-        cur["error"] = str(exc)
-        imp["status"] = "failed"
-        store.save_improve(conn, entry_id, imp)
-        return "failed"
-
-    imp["inflight"] = inflight
-    store.save_improve(conn, entry_id, imp)
-    return "restarted"
+    round_num, feedback, launch_token = restart
+    launch_status, _ = _launch_and_attach(conn, entry_id, round_num, feedback, launch_token)
+    return "restarted" if launch_status == "running" else "failed"
 
 
 def sweep(conn: psycopg.Connection) -> None:
-    """Advance every entry currently running or waiting on an improve round."""
+    """Advance every entry currently starting, running, or waiting on an improve round."""
     rows = conn.execute(
-        "SELECT id FROM entries WHERE improve->>'status' IN ('running', 'waiting') ORDER BY updated_at"
+        "SELECT id FROM entries WHERE improve->>'status' IN ('starting', 'running', 'waiting') ORDER BY updated_at"
     ).fetchall()
     for row in rows:
         try:

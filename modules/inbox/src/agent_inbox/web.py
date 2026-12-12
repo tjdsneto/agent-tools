@@ -1849,7 +1849,7 @@ def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
     imp_status = imp.get("status")
     rounds = imp.get("rounds") or []
     round_num = imp.get("current_round") or len(rounds) or 1
-    running = imp_status in ("running", "waiting")
+    running = imp_status in ("starting", "running", "waiting")
     dis = " disabled" if running else ""
     split_button = (
         '<div class="improve-split">'
@@ -1863,7 +1863,7 @@ def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
         "</div></div>"
     )
     status_notice = ""
-    if imp_status == "running":
+    if imp_status in ("starting", "running"):
         status_notice = (
             f'<p class="notice improve-status" role="status"><span class="spin" aria-hidden="true"></span>'
             f"Improving… (round {round_num})</p>"

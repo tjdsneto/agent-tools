@@ -400,3 +400,125 @@ def test_start_crafter_runs_real_subprocess_and_agt_update(conn, monkeypatch, tm
     assert got["improve"]["status"] == "done"
     assert list(tmp_path.glob("agent-inbox/improve-*")) == []
 
+
+def test_sweep_during_startup_does_not_fail_or_duplicate(conn, http, monkeypatch):
+    from agent_inbox import db
+
+    ask = store.create_entry(
+        conn, "ask", validate_request({"title": "Slow context?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    launched = _stub_launch(monkeypatch, alive=True)
+    saw_mid_sweep: list[str] = []
+    real_recover = improve.recover_context
+
+    def racing_recover(entry: dict) -> dict:
+        with db.connect() as conn2:
+            improve.sweep(conn2)
+            mid = store.get_entry(conn2, ask["id"])
+            saw_mid_sweep.append(mid["improve"]["status"])
+            with pytest.raises(ConflictError):
+                improve.request_improve(conn2, ask["id"])
+            _, page = _get(http, f"/e/{ask['id']}")
+            assert "Improving… (round 1)" in page
+        return real_recover(entry)
+
+    monkeypatch.setattr("agent_inbox.improve.recover_context", racing_recover)
+    res = improve.request_improve(conn, ask["id"])
+    assert res["status"] == "running"
+    assert saw_mid_sweep == ["starting"]
+    assert len(launched) == 1
+    got = store.get_entry(conn, ask["id"])
+    assert got["improve"]["status"] == "running"
+    assert got["improve"]["inflight"]["pid"] == 90001
+    assert "starting" not in got["improve"]
+
+    # Same startup guard applies when restarting a waiting round after a reply.
+    store.add_followup(conn, ask["id"], "Missing detail?", via="cli")
+    monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
+    assert improve.advance_entry(conn, ask["id"]) == "waiting"
+    store.add_reply(conn, ask["id"], "Here it is.")
+    monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: True)
+    saw_mid_sweep.clear()
+    assert improve.advance_entry(conn, ask["id"]) == "restarted"
+    assert saw_mid_sweep == ["starting"]
+    assert len(launched) == 2
+    assert store.get_entry(conn, ask["id"])["improve"]["status"] == "running"
+
+
+def test_expired_starting_round_fails_so_user_can_retry(conn, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    ask = store.create_entry(
+        conn, "ask", validate_request({"title": "Stuck starter?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    stale_at = (datetime.now(timezone.utc) - timedelta(seconds=improve.STARTUP_GRACE_SECONDS + 5)).isoformat()
+    store.save_improve(conn, ask["id"], {
+        "status": "starting",
+        "current_round": 1,
+        "starting": {"token": "dead", "started_at": stale_at},
+        "rounds": [{"round": 1, "feedback": None, "at": stale_at, "status": "starting", "start_seq": 0}],
+    })
+    improve.sweep(conn)
+    got = store.get_entry(conn, ask["id"])
+    assert got["improve"]["status"] == "failed"
+    assert "failed to start" in got["improve"]["rounds"][0]["error"]
+
+
+def test_waiting_round_fails_when_followup_delivery_fails_or_unreachable(conn, http, monkeypatch):
+    ask1 = store.create_entry(
+        conn, "ask", validate_request({"title": "Dead session?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-dead",
+    )
+    _stub_launch(monkeypatch, alive=True)
+    _post(http, f"/e/{ask1['id']}/improve")
+    f1 = store.add_followup(conn, ask1["id"], "Need context?", via="cli")
+    monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
+    assert improve.advance_entry(conn, ask1["id"]) == "waiting"
+
+    # Held does not fail yet (waiting for window reset).
+    conn.execute(
+        "UPDATE entries SET delivery = %s WHERE id = %s",
+        (store._jsonb({"reachability": "held", "delivered_seq": 0}), ask1["id"]),
+    )
+    assert improve.advance_entry(conn, ask1["id"]) == "waiting"
+
+    # Once dispatch records followup_seq in failed_seqs, the waiting round fails and frees retry.
+    conn.execute(
+        "UPDATE entries SET delivery = %s WHERE id = %s",
+        (
+            store._jsonb({
+                "delivered_seq": 0,
+                "failed_seqs": [f1["seq"]],
+                "results": [{"result": "held", "reason": "mode mismatch"}],
+            }),
+            ask1["id"],
+        ),
+    )
+    assert improve.advance_entry(conn, ask1["id"]) == "failed"
+    got1 = store.get_entry(conn, ask1["id"])
+    assert got1["improve"]["status"] == "failed"
+    assert "mode mismatch" in got1["improve"]["rounds"][0]["error"]
+    _, page1 = _get(http, f"/e/{ask1['id']}")
+    assert "Improve failed (round 1)" in page1
+    assert '<button class="btn improve-main" type="submit">Improve</button>' in page1
+
+    # Unreachable session before follow-up delivery also fails the waiting round.
+    ask2 = store.create_entry(
+        conn, "ask", validate_request({"title": "Gone session?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-gone",
+    )
+    monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: True)
+    _post(http, f"/e/{ask2['id']}/improve")
+    store.add_followup(conn, ask2["id"], "Still there?", via="cli")
+    monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
+    assert improve.advance_entry(conn, ask2["id"]) == "waiting"
+    conn.execute(
+        "UPDATE entries SET delivery = %s WHERE id = %s",
+        (store._jsonb({"reachability": "unreachable", "delivered_seq": 0}), ask2["id"]),
+    )
+    assert improve.advance_entry(conn, ask2["id"]) == "failed"
+    got2 = store.get_entry(conn, ask2["id"])
+    assert "unreachable" in got2["improve"]["rounds"][0]["error"]
+
