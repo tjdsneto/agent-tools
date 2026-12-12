@@ -311,6 +311,8 @@ def resolve_session(
         "directory": directory,
         "alive": alive,
         "source": source,
+        "title": sess.title if sess else None,
+        "summary": sess.summary if sess else None,
         "limit": usage.codex_rate_limit(session_id, codex_sessions) if agent_type == "codex" else None,
     }
 

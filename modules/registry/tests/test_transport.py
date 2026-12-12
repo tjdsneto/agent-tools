@@ -119,13 +119,14 @@ def test_read_claude_address_matches_uuid(tmp_path):
 def test_resolve_prefers_registry_row(tmp_registry, tmp_path):
     lifecycle.ensure(
         "claude", "uuid-1", "/proj",
-        peer_name="from-row", socket="/row.sock", pid=4, peer_status="idle",
+        peer_name="from-row", socket="/row.sock", pid=4, peer_status="idle", title="Queue safety",
     )
     _write_session(tmp_path, 4, "uuid-1", name="from-file")
     view = resolve_session("uuid-1", sessions_dir=tmp_path, alive_check=lambda pid: pid == 4)
     assert view["peer_name"] == "from-row"
     assert view["alive"] is True
     assert view["source"] == "registry"
+    assert view["title"] == "Queue safety"
 
 
 def test_resolve_falls_back_when_row_has_no_address(tmp_registry, tmp_path):
