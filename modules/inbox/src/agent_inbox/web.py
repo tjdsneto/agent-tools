@@ -205,6 +205,10 @@ select {{ min-height: 44px; padding: 0 12px; border: 1px solid var(--field); bor
 .btn.danger {{ color: var(--red-i); }}
 form.dismiss {{ margin: 0 0 20px; }}
 form.dismiss .btn {{ width: 100%; min-height: 50px; }}
+.dismiss-actions {{ display: flex; align-items: start; gap: 8px; }}
+.dismiss-actions .dismiss {{ flex: 1; }}
+.dismiss-actions .improve-split .btn {{ min-height: 50px; }}
+.dismiss-actions .improve-menu {{ left: 0; right: auto; }}
 .btn:disabled, fieldset:disabled .btn {{ opacity: .45; cursor: not-allowed; transform: none; }}
 .btn.busy {{ pointer-events: none; }}
 .btn.busy::after {{ content: ""; width: 16px; height: 16px; margin-left: 8px; flex: none; border: 2px solid currentColor;
@@ -2012,7 +2016,9 @@ def _entry_page(
     )
     drop = _drop_form(entry, then) if _dismissable(entry) and not wide_dismiss else ""
     improve_split, improve_status, improve_dialog = _improve_box(entry, then)
-    actions_html = f'<div class="sub-actions">{improve_split}{drop}</div>' if (improve_split or drop) else ""
+    actions_html = ""
+    if not wide_dismiss and (improve_split or drop):
+        actions_html = f'<div class="sub-actions">{improve_split}{drop}</div>'
     parts.append(
         _crumbs(entry)
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
@@ -2061,9 +2067,9 @@ def _entry_page(
     if entry["kind"] == "ask" and entry["state"] == "open":
         delivery = entry.get("delivery") or {}
         parts.append(_closed_notice(delivery))
-        # Unreachable: dismiss only — no disabled answer form competing with the way out.
+        # Keep Improve alongside the wide Dismiss when there is no answer form.
         if delivery.get("reachability") == "unreachable":
-            parts.append(_dismiss_form(entry["id"], then))
+            parts.append(f'<div class="dismiss-actions">{improve_split}{_dismiss_form(entry["id"], then)}</div>')
         else:
             # Held keeps the form visible but disabled so he can wait; live/resumable answer normally.
             closed = " disabled" if delivery.get("reachability") in CLOSED_REACH else ""

@@ -65,7 +65,7 @@ async function checkViewport(name, width, height, mobile) {
 	const base = await evaluate(`(() => {
 		const main = document.querySelector('.improve-main');
 		const toggle = document.querySelector('.improve-toggle');
-		const drop = document.querySelector('.drop .btn');
+		const drop = document.querySelector('.drop .btn, .dismiss .btn');
 		const mr = main?.getBoundingClientRect();
 		const tr = toggle?.getBoundingClientRect();
 		const dr = drop?.getBoundingClientRect();
