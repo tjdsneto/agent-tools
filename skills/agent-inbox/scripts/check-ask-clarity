@@ -7,8 +7,15 @@ check-ask-clarity path.json
 
 This is not a density contest. It flags habits that bury the introduction or pad
 the page with scratchpad: mechanism dumps, options restated under the radios, a
-summary that is already a wall of text, a visual topic with no picture, a
-file-pointer-only detail, and a prose A/B whose arms are missing from the page.
+summary that is already a wall of text, a missing or thin context layer, a visual
+topic with no picture, a file-pointer-only detail, and a prose A/B whose arms are
+missing from the page.
+
+The context layer is the reintroduction for a reader who remembers nothing: the
+entry's `context` field, or, until the inbox accepts that field, a `## Context`
+section at the top of `detail` (any heading level; Context, Contexto, Background,
+Remember the context, Relembrar o contexto). The check sees that the layer is there
+and long enough, not that it explains well.
 
 A pass means none of those habits showed up, not that the ask reads well.
 """
@@ -21,6 +28,7 @@ import sys
 
 LIMITS = {
     "summary_words": 70,  # two or three sentences that introduce the topic
+    "context_missing": 0,  # no context layer, or one under CONTEXT_MIN_WORDS words
     "mechanism_hits": 0,  # field dumps, branch/worktree paths, config keys as content
     "options_restated": 0,  # detail re-lists control option ids (radios already show them)
     "visual_without_picture": 0,  # UI/banner/layout topic with no html and no --attached
@@ -71,6 +79,22 @@ ARM_HEADING = re.compile(
     r"(?m)^(?:#{1,6}\s+|\*\*|)\s*(?:arm\s+)?([A-D]|Option\s+[1-4])\b",
 )
 
+CONTEXT_MIN_WORDS = 30
+_CONTEXT_LABELS = (
+    r"(?:context|contexto|background|remember\s+the\s+context|relembrar\s+o\s+contexto)"
+)
+CONTEXT_ATX_HEADING = re.compile(
+    rf"^\s*(?P<hashes>#{{1,6}})\s+{_CONTEXT_LABELS}\s*:?(?:\s+#+\s*)?$",
+    re.I,
+)
+CONTEXT_BOLD_HEADING = re.compile(
+    rf"^\s*\*\*\s*{_CONTEXT_LABELS}\s*:?\s*\*\*\s*:?\s*$",
+    re.I,
+)
+ATX_HEADING = re.compile(r"^\s*(?P<hashes>#{1,6})\s+\S")
+BOLD_HEADING = re.compile(r"^\s*\*\*[^*]+\*\*\s*$")
+CODE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+
 OPTIONS_HEADING = re.compile(r"(?m)^\s*Options?\s*:\s*$")
 OPTION_LINE = re.compile(r"(?m)^\s*[-*+]\s*`?([a-z][\w-]*)`?\s*[\(:]")
 
@@ -97,6 +121,60 @@ def options_restated(detail: str, control: dict | None) -> int:
     if len(ids & listed) >= 2:
         return 1
     return 0
+
+
+def context_layer(entry: dict) -> str:
+    """The entry's context layer: its `context` field, else a context section opening `detail`."""
+    field = entry.get("context")
+    if isinstance(field, str) and field.strip():
+        return field
+    lines = (entry.get("detail") or "").splitlines()
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if not lines:
+        return ""
+
+    first = lines[0]
+    atx_match = CONTEXT_ATX_HEADING.match(first)
+    if atx_match:
+        open_level: int | None = len(atx_match.group("hashes"))
+    elif CONTEXT_BOLD_HEADING.match(first):
+        open_level = None
+    else:
+        return ""
+
+    body = []
+    fence_char = ""
+    fence_len = 0
+    for line in lines[1:]:
+        fence_match = CODE_FENCE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if not fence_char:
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
+                fence_char = ""
+                fence_len = 0
+            body.append(line)
+            continue
+
+        if not fence_char:
+            heading_match = ATX_HEADING.match(line)
+            if heading_match:
+                level = len(heading_match.group("hashes"))
+                if open_level is None or level <= open_level:
+                    break
+            elif open_level is None and BOLD_HEADING.match(line):
+                break
+
+        body.append(line)
+    return "\n".join(body)
+
+
+def context_missing(entry: dict) -> int:
+    """1 when the entry has no context layer, or one too thin to reintroduce the topic."""
+    return 1 if words(context_layer(entry)) < CONTEXT_MIN_WORDS else 0
 
 
 def looks_visual(title: str, summary: str, detail: str) -> bool:
@@ -151,6 +229,7 @@ def measure(entry: dict, attached: bool = False) -> dict:
         visual_gap = 1
     return {
         "summary_words": words(summary),
+        "context_missing": context_missing(entry),
         "mechanism_hits": mechanism_hits(body),
         "options_restated": options_restated(detail, control if isinstance(control, dict) else None),
         "visual_without_picture": visual_gap,

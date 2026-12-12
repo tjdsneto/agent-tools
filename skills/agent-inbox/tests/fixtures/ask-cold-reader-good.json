@@ -1,0 +1,20 @@
+{
+  "title": "Add one table so a crashed worker's video can be picked up again?",
+  "summary": "In am-videos, the worker is the program that builds a video (a production) one step at a time. Today, if the worker crashes between two steps, nothing records which worker owned that production, so no other worker can safely pick it up. The worker asks to add one small table that records it; nothing that exists is changed or deleted.",
+  "detail": "## Context\n\nA production runs as a chain of steps. Each step has a lease: a short lock that says which worker is running that step. The lease is cleared when the step ends, so between two steps nothing says who owns the production, and a crash there loses track of it. Reusing the step lease for the whole production would tie the whole production to the life of one step.\n\nThe new table records, for each production, which worker owns it, when it took it, and when that claim expires. Before a worker takes a production, it checks this table. The picture above shows the leases today and the new record.\n\n## Why approve\n\nIt only adds: one new table. The queue behaviour you approved earlier stays as it is.\n\n## How it ships\n\nThe worker builds the change and tests it on a throwaway test database, never the real one. You deploy it: wait until no production is running, apply the migration, then switch the worker and the API to the new version. To roll back, restore the old worker and API. The unused table can stay.",
+  "html": "<style>.r{display:flex;gap:12px;flex-wrap:wrap}.c{flex:1;min-width:240px}</style><div class=r><div class=c><h4>Today</h4><p>step 1 [lease] → gap → step 2 [lease]</p><p>A crash in the gap: nobody owns the production.</p></div><div class=c><h4>With the table</h4><p>production → owner, taken at, expires at</p><p>step 1 [lease] → step 2 [lease], owner kept between them.</p></div></div>",
+  "control": {
+    "type": "choice",
+    "options": [
+      {
+        "id": "approve",
+        "label": "Approve the new table",
+        "recommended": true
+      },
+      {
+        "id": "hold",
+        "label": "Hold the redesign"
+      }
+    ]
+  }
+}

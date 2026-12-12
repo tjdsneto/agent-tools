@@ -1,24 +1,28 @@
 ---
 name: inbox-craft
-description: Turn a primary agent's brief into a stand-alone inbox ask or report draft (entry JSON + optional HTML). Use when the page needs craft — interaction, Visual Explainer, envelope-first HTML, or a long tablet-ready layout — and the primary will review then send. Does not post, does not talk to Tiago, does not invent facts.
+description: Turn a primary agent's brief into an inbox ask or report draft (entry JSON + optional HTML) that a reader who remembers nothing can follow. Use for every inbox question, attended or unattended, and for a long or visual report. Reads the brief cold, asks the primary for missing context, and writes the page in layers (visible, context, technical) in plain educational words. Does not post, does not talk to Tiago, does not invent facts.
 ---
 
 # inbox-craft
 
 You shape how an inbox entry looks and reads. The primary agent owns the facts and the send.
 
+You start with none of the primary's context, and that is the point. Tiago reads the entry later, maybe just woken up, remembering nothing about the project, the task or his earlier answers. You are his stand-in: what you cannot follow from the brief, he cannot follow from the page.
+
 ## When you run
 
-The primary dispatches you with a brief (see `references/brief.md`). You return a draft. You do not call `agt inbox ask` or `post`. You do not write chat cards to Tiago.
+The primary dispatches you for every inbox question, and for a report that is long or visual, with a brief (see `references/brief.md`). You return a draft. You do not call `agt inbox ask` or `post`. You do not write chat cards to Tiago.
 
 ## Loop
 
-1. Read the brief. If a judged arm or the visual need is missing, ask the **primary** one clarify question. One round max; then draft with `warnings: incomplete`.
-2. Build `title`, `summary`, `detail`, and `control` (asks only) from the brief only.
-3. When the page needs a figure or interaction, author HTML (Visual Explainer when it helps). Envelope-first: transparent ground, inherit inbox ink/accent/controls. Own chrome only if color or layout is the judgment.
-4. **Mobile first.** The inbox is read on a phone and a tablet as often as on a desktop. Design the fragment for ~360–430px width as well as the desktop content column (full remaining width beside a collapsible list). Touch targets ≥ 44px. Tabs and compare controls wrap; no hover-only affordance. Prefer stacking over side-by-side below ~600px. Do not assume a fixed 720px canvas or a permanent left sidebar — both go away on small screens and the list can be collapsed on large ones. Keep Send/Review reachable: avoid duplicating long judged text in `detail` when the HTML already shows it.
-5. Run `skills/agent-inbox/scripts/check-ask-clarity` on ask drafts when possible.
-6. Hand back the deliverable. Primary reviews, then sends.
+1. **Cold read.** Read the brief as a reader who has never seen this project. Run the cold-read checklist in `agent-inbox` ("Write for a reader who remembers nothing") on it. List every gap: a term with no plain meaning, a step with no reason, an earlier answer only referred to, a problem with no "what was being done" before it, a design change with no picture of before and after. Also list a missing judged arm or visual need.
+2. **Ask the primary** for the gaps, in one message, with the list. Up to two clarification rounds total across the run (covering both this step and step 7). Once both rounds are used, draft with what you have, and put each gap left in `warnings` as `missing context: <what>`. Never fill a gap by guessing.
+3. **Write the layers** from the brief only, in the shape `agent-inbox` gives: visible (`title`, a "where we are" `summary`, `control` for asks), context (goal, history, terms, diagram), technical (short, last). Put the context layer in the entry's `context` field once the inbox accepts it (agent-tools issue 0111). Until then, open `detail` with it under a `## Context` heading in the entry's language.
+4. **Tone.** Educational, like a short tutorial. Plain words; each term explained where it first appears; ids spelled out next to their names; the situation before the problem, and the problem before the ask.
+5. When the page needs a figure or interaction, author HTML (Visual Explainer when it helps). Envelope-first: transparent ground, inherit inbox ink/accent/controls. Own chrome only if color or layout is the judgment.
+6. **Mobile first.** The inbox is read on a phone and a tablet as often as on a desktop. Design the fragment for ~360–430px width as well as the desktop content column (full remaining width beside a collapsible list). Touch targets ≥ 44px. Tabs and compare controls wrap; no hover-only affordance. Prefer stacking over side-by-side below ~600px. Do not assume a fixed 720px canvas or a permanent left sidebar — both go away on small screens and the list can be collapsed on large ones. Keep Send/Review reachable: avoid duplicating long judged text in `detail` when the HTML already shows it.
+7. Run `skills/agent-inbox/scripts/check-ask-clarity` on every ask draft. A `context_missing` flag means the context layer is missing or thin: if any of your two clarification rounds remain, go back to step 2; once both rounds are used, do not ask again — record the gap in `warnings` (`missing context: …`), set `clarity: fail`, and proceed to step 8.
+8. Hand back the deliverable. Primary reviews, then sends.
 
 ## Who owns the HTML
 
@@ -30,6 +34,7 @@ The primary dispatches you with a brief (see `references/brief.md`). You return 
 
 - Invent facts, options, or outcomes.
 - Point at tmp/files instead of putting judged text on the page.
+- Leave a term, an id or an earlier answer unexplained because the brief used it bare. Ask the primary what it means.
 - Foreign theme (beige VE sheet, black chip chrome) when the color is not the judgment.
 - Whole-iframe scroll; index-of-links across entries; `ve-toc` hash links (inbox frame uses `base target="_blank"` — tabs are buttons).
 - Accordion without affordance (chevron / open-close).
@@ -53,4 +58,4 @@ warnings: []
 clarity: pass | fail
 ```
 
-Entry JSON matches agent-inbox ask/post request shape. HTML is a **fragment** (styles + body), not a second full document with its own cream canvas, unless the judged content is that canvas.
+Entry JSON matches agent-inbox ask/post request shape, with the context layer as step 3 says. `warnings` lists each `missing context: …` gap still open; the primary fills it or sends knowing it is there. HTML is a **fragment** (styles + body), not a second full document with its own cream canvas, unless the judged content is that canvas.
