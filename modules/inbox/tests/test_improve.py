@@ -549,3 +549,111 @@ def test_pending_followup_times_out(conn, monkeypatch):
     monkeypatch.setattr(improve, "REPLY_TIMEOUT_SECONDS", 0)
     assert improve.advance_entry(conn, eid) == "failed"
     assert "did not reply" in store.get_entry(conn, eid)["improve"]["rounds"][-1]["error"]
+
+
+def test_running_attempt_times_out_and_ignores_late_result(conn, monkeypatch, tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import Mock
+
+    entry = store.create_entry(
+        conn, "ask", validate_request({"title": "Original?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    eid = entry["id"]
+    outputs = [tmp_path / "first", tmp_path / "retry"]
+    launched = _stub_launch(monkeypatch)
+    stub_start = improve.start_crafter
+
+    def start(entry_id, round_num, brief):
+        attempt = stub_start(entry_id, round_num, brief)
+        return {**attempt, "out": str(outputs[round_num - 1])}
+
+    monkeypatch.setattr(improve, "start_crafter", start)
+    improve.request_improve(conn, eid)
+    saved = store.get_entry(conn, eid)["improve"]
+    overdue = datetime.now(timezone.utc) - timedelta(seconds=improve.CRAFTER_TIMEOUT_SECONDS + 1)
+    saved["inflight"]["started_at"] = overdue.isoformat()
+    store.save_improve(conn, eid, saved)
+    child = Mock()
+    monkeypatch.setitem(improve._children, saved["inflight"]["pid"], (child, str(outputs[0])))
+
+    improve.sweep(conn)
+    child.kill.assert_called_once_with()
+    failed = store.get_entry(conn, eid)["improve"]
+    assert failed["status"] == "failed"
+    assert "timed out" in failed["rounds"][-1]["error"]
+    assert "inflight" not in failed
+    assert improve.request_improve(conn, eid)["round"] == 2
+    assert len(launched) == 2
+
+    outputs[0].write_text(json.dumps({"result": json.dumps({"update": {"title": "Late?"}})}))
+    assert improve.advance_entry(conn, eid) == "running"
+    outputs[1].write_text(json.dumps({"result": json.dumps({"update": {"title": "Current?"}})}))
+    monkeypatch.setattr(improve, "pid_alive", lambda pid: False)
+    assert improve.advance_entry(conn, eid) == "done"
+    assert store.get_entry(conn, eid)["title"] == "Current?"
+
+
+def test_choice_change_makes_inflight_followup_stale(conn, monkeypatch):
+    entry = store.create_entry(
+        conn, "ask", validate_request({"title": "Vague?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    eid = entry["id"]
+    _stub_launch(monkeypatch, alive=False)
+    improve.request_improve(conn, eid)
+    edited = {"type": "choice", "options": [{"id": "take", "label": "Take"}, {"id": "wait", "label": "Wait"}]}
+    store.revise(conn, eid, edited)
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "Can you clarify?"})
+
+    assert improve.advance_entry(conn, eid) == "failed"
+    saved = store.get_entry(conn, eid)
+    assert not saved["thread"]
+    assert "entry changed" in saved["improve"]["rounds"][-1]["error"]
+    assert improve.request_improve(conn, eid)["round"] == 2
+
+
+@pytest.mark.parametrize("reach_at_launch, reach_at_result", [
+    ("unreachable", "unreachable"),
+    ("unreachable", "live"),
+    ("live", "unreachable"),
+])
+def test_unreachable_author_cannot_get_crafter_followup(conn, monkeypatch, reach_at_launch, reach_at_result):
+    entry = store.create_entry(
+        conn, "ask", validate_request({"title": "Vague?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    eid = entry["id"]
+    launched = _stub_launch(monkeypatch, alive=False)
+
+    def set_reachability(value):
+        conn.execute(
+            "UPDATE entries SET delivery = %s WHERE id = %s",
+            (store._jsonb({"reachability": value}), eid),
+        )
+
+    set_reachability(reach_at_launch)
+    improve.request_improve(conn, eid)
+    brief = launched[0]["brief"]
+    assert ('{"followup":' in brief) == (reach_at_launch == "live")
+    if reach_at_launch == "unreachable":
+        assert "state any unfillable gap plainly" in brief
+    assert "agt inbox followup" not in brief
+    assert "agt inbox update" not in brief
+    set_reachability(reach_at_result)
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "Can you clarify?"})
+
+    assert improve.advance_entry(conn, eid) == "failed"
+    saved = store.get_entry(conn, eid)
+    assert not saved["thread"]
+    assert "unavailable author" in saved["improve"]["rounds"][-1]["error"]
+
+    set_reachability("unreachable")
+    improve.request_improve(conn, eid)
+    rewrite = {"title": "Clearer title", "detail": "The dates still need confirmation."}
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"update": rewrite})
+    assert improve.advance_entry(conn, eid) == "done"
+    saved = store.get_entry(conn, eid)
+    assert saved["detail"] == rewrite["detail"]
+    assert saved["control"] == entry["control"]
+    assert not saved["thread"]

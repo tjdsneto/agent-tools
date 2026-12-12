@@ -6,7 +6,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -24,16 +23,18 @@ MAX_HISTORY_ITEMS = 8
 MAX_HISTORY_CHARS = 2_000
 MAX_RESULT_CHARS = 14 * 1024 * 1024
 STARTUP_GRACE_SECONDS = 30.0
+CRAFTER_TIMEOUT_SECONDS = 5 * 60
 REPLY_TIMEOUT_SECONDS = 24 * 60 * 60
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 # Crafter processes this serve started. Same zombie-reaping reason as dispatch._children.
-_children: dict[int, subprocess.Popen] = {}
+_children: dict[int, tuple[subprocess.Popen, str]] = {}
 
 
 def pid_alive(pid: int) -> bool:
-    child = _children.get(pid)
-    if child is not None:
+    launch = _children.get(pid)
+    if launch is not None:
+        child, _ = launch
         if child.poll() is None:
             return True
         _children.pop(pid, None)
@@ -54,15 +55,12 @@ def improvable(entry: dict) -> bool:
 
 def can_ask_original(entry: dict) -> bool:
     """Whether the original asking session or ana agent can receive a follow-up."""
+    if (entry.get("delivery") or {}).get("reachability") == "unreachable":
+        return False
     asker = entry.get("asker") or {}
     if asker.get("session_id"):
         return True
     return entry["kind"] == "ask" and bool(asker.get("agent")) and bool(asker.get("item"))
-
-
-def _repo_root() -> Path | None:
-    root = Path(__file__).resolve().parents[4]
-    return root if (root / "skills" / "inbox-craft" / "SKILL.md").is_file() else None
 
 
 def _find_ana_root(asker: dict) -> Path | None:
@@ -159,16 +157,15 @@ def recover_context(entry: dict) -> dict[str, Any]:
 def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict[str, Any]) -> str:
     """Build the self-contained improve brief for the detached crafter run."""
     eid = entry["id"]
-    root = _repo_root()
-    craft = _read_bounded(root / "skills" / "inbox-craft" / "SKILL.md", 16_000) if root else ""
     prior_rounds = (entry.get("improve") or {}).get("rounds") or []
     reply_seq = prior_rounds[-1].get("reply_seq") if prior_rounds else None
     can_ask = can_ask_original(entry) and not reply_seq
 
     lines: list[str] = [
         f"You are running inbox-craft in IMPROVE MODE for inbox entry `{eid}` ({entry['kind']}).",
-        "Use the inbox-craft guidance below. The output rules at the end govern this run.",
-        craft,
+        "Read the entry as if you know nothing about the project or its prior decisions. Explain each term on first use.",
+        "Keep visuals readable on phones and desktops. Use an HTML fragment that inherits the inbox theme.",
+        "Work from the supplied material. You have no tools; return the structured response described below.",
         "",
         f"## Improve round: {round_num}",
     ]
@@ -305,8 +302,9 @@ def start_crafter(entry_id: str, round_num: int, brief: str) -> dict[str, Any]:
     except OSError:
         shutil.rmtree(directory)
         raise
-    _children[proc.pid] = proc
-    return {"round": round_num, "pid": proc.pid, "out": str(out), "directory": str(directory)}
+    result_path = str(out)
+    _children[proc.pid] = (proc, result_path)
+    return {"round": round_num, "pid": proc.pid, "out": result_path, "directory": str(directory)}
 
 
 def _cleanup(inflight: dict) -> None:
@@ -357,19 +355,16 @@ def _expired(raw: str | None, seconds: float) -> bool:
 
 
 def _discard_inflight(inflight: dict) -> None:
+    # A persisted PID can belong to a different process after the server restarts.
     pid = inflight.get("pid")
-    if isinstance(pid, int):
-        child = _children.pop(pid, None)
-        if child is not None:
-            try:
-                child.terminate()
-            except OSError:
-                pass
-        else:
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except OSError:
-                pass
+    launch = _children.get(pid)
+    if launch is not None and launch[1] == inflight.get("out"):
+        child, _ = _children.pop(pid)
+        try:
+            child.kill()
+            child.wait(timeout=0.1)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     _cleanup(inflight)
 
 
@@ -400,13 +395,13 @@ def _finish(conn, entry_id: str, imp: dict, status: str, error: str | None = Non
 def _apply_result(conn, entry_id: str, row: dict, imp: dict, cur: dict, result: dict) -> str:
     if not improvable(row):
         return _finish(conn, entry_id, imp, "failed", f"entry became {row['state']}")
+    # Apply the same revision guard before either response can change the entry.
+    events = _events_after(conn, entry_id, int(cur.get("start_seq") or 0))
+    if any(event["type"] == "revise" or (
+        event["type"] == "update" and (event["body"] or {}).get("fields")
+    ) for event in events):
+        return _finish(conn, entry_id, imp, "failed", "entry changed during the rewrite. Try Improve again.")
     if set(result) == {"update"}:
-        # Reject a stale rewrite after a human edited the text or the decision.
-        events = _events_after(conn, entry_id, int(cur.get("start_seq") or 0))
-        if any(event["type"] == "revise" or (
-            event["type"] == "update" and (event["body"] or {}).get("fields")
-        ) for event in events):
-            return _finish(conn, entry_id, imp, "failed", "entry changed during the rewrite. Try Improve again.")
         try:
             update = store.update_entry(conn, entry_id, result["update"])
         except ValidationError:
@@ -416,18 +411,19 @@ def _apply_result(conn, entry_id: str, row: dict, imp: dict, cur: dict, result: 
         return _finish(conn, entry_id, imp, "done")
     text = result.get("followup")
     if set(result) == {"followup"} and isinstance(text, str) and text.strip() and not cur.get("reply_seq"):
-        if can_ask_original(store.get_entry(conn, entry_id)):
-            token = uuid.uuid4().hex
-            followup = store.add_followup(
-                conn, entry_id,
-                f'{text.strip()[:MAX_HISTORY_CHARS]}\n\n'
-                f'Reply with `agt inbox reply {entry_id} --reply-token {token} --text "…"`.',
-                reply_token=token,
-            )
-            cur["followup_seq"] = followup["seq"]
-            cur["reply_token"] = token
-            cur["waiting_at"] = store._now_iso()
-            return _finish(conn, entry_id, imp, "waiting")
+        if not imp["inflight"].get("allow_followup", True) or not can_ask_original(store.get_entry(conn, entry_id)):
+            return _finish(conn, entry_id, imp, "failed", "crafter requested facts from an unavailable author")
+        token = uuid.uuid4().hex
+        followup = store.add_followup(
+            conn, entry_id,
+            f'{text.strip()[:MAX_HISTORY_CHARS]}\n\n'
+            f'Reply with `agt inbox reply {entry_id} --reply-token {token} --text "…"`.',
+            reply_token=token,
+        )
+        cur["followup_seq"] = followup["seq"]
+        cur["reply_token"] = token
+        cur["waiting_at"] = store._now_iso()
+        return _finish(conn, entry_id, imp, "waiting")
     return _finish(conn, entry_id, imp, "failed", "crafter exited without a valid rewrite or follow-up")
 
 
@@ -442,7 +438,10 @@ def _launch_and_attach(
     try:
         context = recover_context(entry)
         brief = build_brief(entry, round_num, feedback, context)
+        started_at = store._now_iso()
         inflight = start_crafter(entry_id, round_num, brief)
+        inflight["started_at"] = started_at
+        inflight["allow_followup"] = can_ask_original(entry)
     except OSError as exc:
         with conn.transaction():
             row = store._row(conn, entry_id, lock=True)
@@ -537,6 +536,12 @@ def advance_entry(conn: psycopg.Connection, entry_id: str) -> str | None:
 
         if status == "running":
             inflight = imp.get("inflight")
+            if inflight and _expired(
+                inflight.get("started_at") or cur.get("waiting_at") or cur.get("at"),
+                CRAFTER_TIMEOUT_SECONDS,
+            ):
+                _discard_inflight(inflight)
+                return _finish(conn, entry_id, imp, "failed", "crafter timed out. Try Improve again.")
             if inflight and pid_alive(inflight["pid"]):
                 return "running"
             result = _read_result(inflight) if inflight else {}
