@@ -243,6 +243,7 @@ def test_ana_asker_identity(conn, monkeypatch, capsys, tmp_path, command, explic
     monkeypatch.setenv("ANA_AGENT", "worker")
     monkeypatch.setenv("ANA_PROJECT", "sample-project")
     monkeypatch.setenv("ANA_SESSION_ID", "ana-session")
+    monkeypatch.setenv("CODEX_THREAD_ID", "codex-thread")
     flags = ["--agent", "reviewer", "--item", "0043"] if explicit else []
     stdin(monkeypatch, {"title": "t", **({"control": CHOICE} if command == "ask" else {})})
     assert main([command, "--script", "autopilot", *flags]) == EXIT_OK
@@ -255,6 +256,7 @@ def test_ana_asker_identity(conn, monkeypatch, capsys, tmp_path, command, explic
     assert asker["agent_project"] == "sample-project"
     assert asker["run"] == "sample-run"
     assert asker["ana_session_id"] == "ana-session"
+    assert asker["origin_session_id"] == "codex-thread"
     assert asker["session_id"] is None
     if command == "ask":
         monkeypatch.setattr(dispatch, "start_wake", lambda *args: pytest.fail("unexpected wake"))

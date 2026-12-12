@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from agent_registry import archive, ops
+from agent_registry import archive, ops, origins, store
 from agent_registry.constants import DASHBOARD_DEFAULT_PORT, EXIT_IO
 from agent_registry.project import project_key
 from agent_registry.store import CorruptRegistryError
@@ -37,6 +37,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._serve_html()
         elif path == "/api/live":
             self._serve_live()
+        elif path == "/api/sessions":
+            self._serve_sessions(parsed.query)
         elif path == "/api/archive":
             self._serve_archive(parsed.query)
         else:
@@ -49,6 +51,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._json(
                 {"active": [], "stale": [], "attention": [], "corrupt": True}
             )
+
+    def _serve_sessions(self, query: str) -> None:
+        wanted = set(parse_qs(query).get("id", []))
+        try:
+            found = origins.lookup(wanted)
+        except CorruptRegistryError:
+            self._json({"error": "Registry unavailable"}, status=503)
+            return
+        self._json({"sessions": found})
 
     def _serve_html(self) -> None:
         html_path = _STATIC_DIR / "dashboard.html"

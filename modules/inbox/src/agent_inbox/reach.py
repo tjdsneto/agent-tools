@@ -209,3 +209,30 @@ def for_entry(entry: dict) -> Reach:
     return classify(
         view, budget=budget, last=last, deepseek_available=deepseek_ok
     )
+
+
+REGISTRY_BOARD = "http://127.0.0.1:8765"
+
+
+def origin_session_id(entry: dict) -> str | None:
+    asker = entry.get("asker") or {}
+    return asker.get("session_id") or asker.get("origin_session_id") or (
+        asker.get("ana_session_id") if asker.get("agent") else None
+    )
+
+
+def session_origins(entries: list[dict]) -> dict:
+    """Resolve the distinct sessions on one page without using delivery routing."""
+    ids = sorted({sid for entry in entries if (sid := origin_session_id(entry))})
+    if not ids:
+        return {}
+    try:
+        result = subprocess.run(
+            ["agt", "registry", "session-origins", "--", *ids],
+            capture_output=True, text=True, timeout=0.5, check=True,
+        )
+        payload = json.loads(result.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return {}
+    sessions = payload.get("sessions") if isinstance(payload, dict) else None
+    return sessions if isinstance(sessions, dict) else {}

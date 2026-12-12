@@ -10,7 +10,7 @@ from pathlib import Path
 # directory on sys.path[0], so the import needs `src/`, which contains the package.
 if __name__ == "__main__" and __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent_registry import applog, archive, client, doctor, launch, process_parent, topic_cli
+from agent_registry import applog, archive, client, doctor, launch, origins, process_parent, topic_cli
 from agent_registry.constants import (
     DASHBOARD_DEFAULT_PORT,
     EXIT_IO,
@@ -18,6 +18,7 @@ from agent_registry.constants import (
     EXIT_USAGE,
     WAKE_ENV,
 )
+from agent_registry.store import CorruptRegistryError
 from agent_registry.format import format_archive_list, format_list
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -167,6 +168,9 @@ def main(argv: list[str] | None = None) -> int:
     p_resolve = sub.add_parser("resolve")
     p_resolve.add_argument("session_id")
 
+    p_origins = sub.add_parser("session-origins")
+    p_origins.add_argument("session_ids", nargs="+")
+
     p_wake = sub.add_parser("wake")
     p_wake.add_argument("session_id")
     p_wake.add_argument("--message", required=True, help="path to the continue-prompt file")
@@ -213,6 +217,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "poll":
             return _poll(args)
 
+        if args.cmd == "session-origins":
+            print(json.dumps({"sessions": origins.lookup(set(args.session_ids))}))
+            return EXIT_OK
+
         op, params = _build_command(args)
         result = client.call(op, params)
         error = result.get("error")
@@ -222,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
         data = result.get("data")
         _print_result(args, data)
         return code
-    except OSError as e:
+    except (OSError, CorruptRegistryError) as e:
         return _fail(e, EXIT_IO)
 
 

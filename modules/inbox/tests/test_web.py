@@ -1,6 +1,7 @@
 import html
 import os
 import re
+import subprocess
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -10,7 +11,7 @@ from urllib.parse import urlencode
 import pytest
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, serve, store, topics
+from agent_inbox import artifacts, reach, serve, store, topics
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
 
@@ -482,7 +483,8 @@ def test_entry_dismiss_clears_unreachable_and_undelivered(conn, http):
     )
     next_post = store.create_entry(conn, "post", validate_request({"title": "After"}, "post"), script="cron")
     _, page = _get(http, f"/e/{open_q['id']}")
-    assert "Dismiss clears it from the inbox." in page
+    assert "Unreachable" not in page
+    assert "Dismiss clears it from the inbox." not in page
     assert f'action="/e/{open_q["id"]}/dismiss?next={next_post["id"]}"' in page
     assert f'action="/e/{open_q["id"]}/answer' not in page  # unreachable: dismiss only, no answer form
     assert 'class="dismiss"' in page
@@ -1392,3 +1394,78 @@ def test_intent_filter_reaches_entries_past_200_rows(conn, http):
     assert f'<option value="{OTHER["id"]}">' in feed
     _, narrowed = _get(http, f"/?intent={OTHER['id']}")
     assert late in narrowed
+
+
+def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
+    import json
+    from subprocess import CompletedProcess
+
+    req = validate_request({"title": "Question", "control": CHOICE}, "ask")
+    interactive = store.create_entry(
+        conn, "ask", req, engine="claude", session_id="interactive-session",
+        asker_identity={"attended": True},
+    )
+    unattended = store.create_entry(
+        conn, "ask", req, engine="codex", script="autopilot",
+        asker_identity={"attended": False, "agent": "worker", "item": "0006", "ana_session_id": "unattended-session"},
+    )
+    legacy = store.create_entry(conn, "ask", req, engine="cursor", session_id="legacy-session")
+    script = store.create_entry(conn, "ask", req, script="nightly")
+    store.create_entry(conn, "post", validate_request({"title": "Update"}, "post"),
+                       engine="claude", session_id="interactive-session")
+    calls = []
+    last_ping = (datetime.now(timezone.utc) - timedelta(minutes=12)).isoformat()
+
+    def lookup(argv, *, timeout, **kwargs):
+        assert argv[:4] == ["agt", "registry", "session-origins", "--"]
+        calls.append(argv[4:])
+        rows = {
+            sid: {"state": state, "last_ping": last_ping, "title": "Release prep", "project": "agent-tools"}
+            for sid, state in (("interactive-session", "live"), ("unattended-session", "idle"),
+                               ("legacy-session", "ended"))
+        }
+        return CompletedProcess(argv, 0, json.dumps({"sessions": rows}))
+
+    monkeypatch.setattr(reach.subprocess, "run", lookup)
+    monkeypatch.setattr(reach, "REGISTRY_BOARD", "http://127.0.0.1:8765")
+    status, body = _get(http, "/")
+    assert status == 200
+    assert calls == [["interactive-session", "legacy-session", "unattended-session"]]
+    assert body.count('class="origin-pill"') == 5
+    for entry, state, attendance, text, sid in (
+        (interactive, "live", "Interactive", "<span>claude</span><span>interact</span>", "interactive-session"),
+        (unattended, "idle", "Unattended", "<span>codex</span><span>unattend</span><span>worker · 0006</span>", "unattended-session"),
+        (legacy, "ended", "Attendance unknown", "<span>cursor</span><span>legacy-s</span>", "legacy-session"),
+        (script, None, "Attendance unknown", "<span>nightly</span>", None),
+    ):
+        row = re.search(rf'<li class="item">(?:(?!</li>).)*href="/e/{entry["id"]}".*?</li>', body)[0]
+        status, page = _get(http, f"/e/{entry['id']}")
+        assert status == 200
+        detail = page.split('class="entry-origin"', 1)[1].split("</div>", 1)[0]
+        for markup in (row, detail):
+            assert f'aria-label="{attendance}"' in markup and text in markup
+            if sid:
+                assert f'href="http://127.0.0.1:8765/?session={sid}"' in markup
+                assert f'data-state="{state}"' in markup
+            else:
+                assert "data-state=" not in markup and "?session=" not in markup
+        if sid:
+            assert 'Release prep · agent-tools · <span class="nw">Seen 12 min ago</span>' in detail
+
+
+@pytest.mark.parametrize("error", [subprocess.TimeoutExpired, FileNotFoundError])
+def test_session_lookup_failure_renders_unknown(conn, http, monkeypatch, error):
+    entry = _open_ask(conn)
+
+    def lookup(argv, *, timeout, **kwargs):
+        assert timeout == 0.5
+        if error is subprocess.TimeoutExpired:
+            raise error(argv, timeout)
+        raise error()
+
+    monkeypatch.setattr(reach.subprocess, "run", lookup)
+    for path in ("/", f"/e/{entry['id']}"):
+        status, page = _get(http, path)
+        assert status == 200
+        assert 'data-state="unknown">Unknown' in page
+    assert "Last seen unknown" in page
