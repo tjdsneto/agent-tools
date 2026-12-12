@@ -55,19 +55,19 @@ async def _send(to: str, text: str, buttons: list[list[str]], edit_message: int 
     for _, data in buttons:
         if not data.startswith(PREFIX) or len(data.encode()) > 64:
             return {"ok": False, "error": f"bad callback data {data!r}"}
-    formatted, parse_mode, _ = _telegram_format(text)
     bot = _telegram_bot(pconfig.token, pconfig.extra)
     chat_id = int(chat) if chat.lstrip("-").isdigit() else chat
     if edit_message is not None:
         try:
             await bot.edit_message_text(
-                chat_id=chat_id, message_id=edit_message, text=formatted, parse_mode=parse_mode,
+                chat_id=chat_id, message_id=edit_message, text=text, parse_mode="HTML",
                 reply_markup=None, disable_web_page_preview=True)
         except BadRequest as exc:
             # A prior edit can have succeeded before the inbox recorded it.
             if "message is not modified" not in str(exc).lower():
                 raise
         return {"ok": True}
+    formatted, parse_mode, _ = _telegram_format(text)
     markup = (
         InlineKeyboardMarkup([[InlineKeyboardButton(label, callback_data=data)] for label, data in buttons])
         if buttons else None

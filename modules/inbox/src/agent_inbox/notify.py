@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from datetime import datetime
+from html import escape
 from zoneinfo import ZoneInfo
 
 from psycopg.types.json import Jsonb
@@ -40,19 +41,25 @@ def buttons(entry: dict) -> list[list[str]] | None:
 
 
 def card(entry: dict, *, ui: str, tappable: bool = False, settled: bool = False) -> str:
-    """Telegram card. hermes send renders Markdown, so the title is bold and the UI is a short link.
+    """Telegram card. Sends use Hermes Markdown; settled edits use explicit Telegram HTML.
 
     A tappable card goes out with buttons(), so a choice drops its numbered list.
     """
     project = os.path.basename((entry.get("asker") or {}).get("project") or "")
-    head = f"*{entry['title']}*"
+    title = entry["title"]
+    head = f"<b>{escape(title, quote=False)}</b>" if settled else f"*{title}*"
     if entry.get("priority") == "urgent":
         head = "🚨 Urgent: " + head
-    lines = [head, " · ".join(([f"from {project}"] if project else []) + [entry["id"]])]
+    attribution = " · ".join(([f"from {project}"] if project else []) + [entry["id"]])
+    if settled:
+        link = f'<a href="{escape(ui)}">Open details</a>'
+        return "\n".join([head, escape(attribution, quote=False), link])
+
+    lines = [head, attribution]
     control = entry.get("control") or {}
     ctype = control.get("type")
     options = control.get("options") or []
-    if settled or (ctype == "choice" and tappable):
+    if ctype == "choice" and tappable:
         pass
     elif ctype in ("choice", "multi"):
         for i, opt in enumerate(options, start=1):
@@ -272,8 +279,10 @@ def settle_cards(conn) -> None:
                 outcome = f"Answered via {answer['via']}: {preview}"
             else:
                 outcome = row["state"].capitalize()
+            outcome = escape(outcome, quote=False)
             text = f"{reference['text']}\n\n{outcome}"
-            if len(text) > TELEGRAM_TEXT_LIMIT:
+            # Count before HTML parsing as a conservative bound, including non-BMP characters.
+            if len(text.encode("utf-16-le")) // 2 > TELEGRAM_TEXT_LIMIT:
                 # Retain the details link when a long title leaves too little room.
                 link = reference["text"].rsplit("\n", 1)[-1]
                 text = f"{row['id']}\n{link}\n\n{outcome}"

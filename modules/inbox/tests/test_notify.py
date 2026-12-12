@@ -1,3 +1,10 @@
+import asyncio
+import importlib.util
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
 
 from datetime import datetime
@@ -157,6 +164,7 @@ def test_a_failed_button_send_falls_back_to_text(conn, monkeypatch):
     ("web", "Answered via web: a"),
     ("chat", "Answered via chat: a"),
     ("cli", "Answered via cli: a"),
+    ("literal text", "Answered via web: explain &lt;b&gt; &amp; **Markdown**"),
     ("long text", "Answered via web: " + "x" * 511 + "…"),
     ("long title and text", "Answered via web: " + "x" * 511 + "…"),
     ("withdrawn", "Withdrawn"),
@@ -182,7 +190,7 @@ def test_settled_urgent_card(conn, monkeypatch, transition, outcome):
     monkeypatch.setattr(notify, "hermes_send", lambda to, text: notes.append(text))
     long_answer = transition in ("long text", "long title and text")
     title = "x" * 3800 if transition == "long title and text" else "Which split?"
-    control = {"type": "text"} if long_answer else _choice_entry()["control"]
+    control = {"type": "text"} if long_answer or transition == "literal text" else _choice_entry()["control"]
     raw = validate_request({
         "title": title, "priority": "urgent", "control": control,
     }, "ask")
@@ -205,6 +213,8 @@ def test_settled_urgent_card(conn, monkeypatch, transition, outcome):
     elif transition == "expired":
         conn.execute("UPDATE entries SET expires_at = now() WHERE id = %s", (eid,))
         assert serve.expire_due(conn) == 1
+    elif transition == "literal text":
+        store.answer(conn, eid, "explain <b> & **Markdown**", via="web")
     elif long_answer:
         value = "x" * 5000
         store.answer(conn, eid, value, via="web")
@@ -216,8 +226,41 @@ def test_settled_urgent_card(conn, monkeypatch, transition, outcome):
     serve.sweep(conn)
     serve.sweep(conn)
     if outcome:
-        header = "" if transition == "long title and text" else f"🚨 Urgent: *{title}*\n"
-        assert edits == [("-123", 42, f"{header}{eid}\n[Open details](https://x/e/{eid})\n\n{outcome}")]
+        header = "" if transition == "long title and text" else f"🚨 Urgent: <b>{title}</b>\n"
+        assert edits == [("-123", 42, f"{header}{eid}\n<a href=\"https://x/e/{eid}\">Open details</a>\n\n{outcome}")]
         assert notes == []
     else:
         assert edits == []
+
+
+def test_telegram_card_edit_uses_explicit_html(monkeypatch):
+    def unexpected_formatter(text):
+        pytest.fail(f"Settled card went through Hermes formatting: {text}")
+
+    edit = AsyncMock()
+    config = SimpleNamespace(platforms={"telegram": SimpleNamespace(token="fixture", extra={})})
+    for name, module in {
+        "hermes_cli.send_cmd": SimpleNamespace(_load_hermes_env=lambda: None),
+        "gateway.config": SimpleNamespace(
+            Platform=SimpleNamespace(TELEGRAM="telegram"), load_gateway_config=lambda: config,
+        ),
+        "plugins.platforms.telegram.standalone": SimpleNamespace(
+            _telegram_bot=lambda *_: SimpleNamespace(edit_message_text=edit),
+            _telegram_format=unexpected_formatter,
+        ),
+        "telegram": SimpleNamespace(InlineKeyboardButton=None, InlineKeyboardMarkup=None),
+        "telegram.error": SimpleNamespace(BadRequest=type("BadRequest", (Exception,), {})),
+    }.items():
+        monkeypatch.setitem(sys.modules, name, module)
+
+    path = Path(__file__).resolve().parents[1] / "hermes-plugin/inbox-buttons/__init__.py"
+    spec = importlib.util.spec_from_file_location("inbox_buttons", path)
+    plugin = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plugin)
+
+    text = '<a href="https://x/e/ib-demo">Open details</a>\n\nAnswered via web: explain &lt;b&gt;'
+    assert asyncio.run(plugin._send("telegram:-123", text, [], edit_message=42)) == {"ok": True}
+    edit.assert_awaited_once_with(
+        chat_id=-123, message_id=42, text=text, parse_mode="HTML",
+        reply_markup=None, disable_web_page_preview=True,
+    )
