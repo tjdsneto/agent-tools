@@ -120,11 +120,21 @@ def sweep(conn: psycopg.Connection) -> None:
 def purge_html(conn: psycopg.Connection) -> int:
     rows = conn.execute(
         """
-        UPDATE entries SET html = NULL
-        WHERE html IS NOT NULL
-          AND state IN ('delivered', 'expired', 'withdrawn', 'superseded', 'undelivered', 'archived')
-          AND updated_at < now() - interval '90 days'
-        RETURNING id
+        WITH eligible AS (
+            SELECT id FROM entries
+            WHERE state IN ('delivered', 'expired', 'withdrawn', 'superseded', 'undelivered', 'archived')
+              AND updated_at < now() - interval '90 days'
+        ), current_pages AS (
+            UPDATE entries SET html = NULL
+            WHERE id IN (SELECT id FROM eligible) AND html IS NOT NULL
+            RETURNING id
+        ), revisions AS (
+            UPDATE events SET body = body #- '{old,html}'
+            WHERE entry_id IN (SELECT id FROM eligible)
+              AND type = 'update' AND (body->'old') ? 'html'
+            RETURNING entry_id
+        )
+        SELECT id FROM current_pages UNION SELECT entry_id FROM revisions
         """
     ).fetchall()
     return len(rows)
