@@ -464,9 +464,6 @@ Softly rounded rectangles for anything you type into or press (10px), slightly s
 
 ## Components
 
-### Inbox icon
-A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it reads on both tab themes. The source is `src/agent_inbox/icons/favicon.svg`. The same directory holds the 16 px ICO fallback and the 180 px Apple touch PNG, which adds a pale blue background for the home screen.
-
 ### Bar
 - **Character:** a quiet header that names where you are and how much is waiting.
 - **Style:** Paper White, sticky, bottom hairline, two rows: a 56px row with "Inbox" (bar title) on the feed, or the back link on an entry, then the project picker on the left, and "N waiting" in Grey Meta (hidden at zero) with the page's tools on the right; then the view pills (Tabs, below). An entry page from 1100px fits all of it on one 56px row: back link and picker, pills, then the tools. The tools keep their width and the left side takes the rest, so the title and Back never wrap; a long project name ellipsizes in the picker instead. Everything that sticks below the bar (day and group headings, the entry pane and its drawer) uses its height, `--bar-h`. On an entry page below 640px the waiting count and the List label give way, so the project picker keeps room for a name beside Back, Filters, List and Next; on a phone (below 480px) the picker gives way too, and the list beside the entry still follows the picked project.
