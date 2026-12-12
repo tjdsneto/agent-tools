@@ -6,6 +6,7 @@ import subprocess
 import sys
 from datetime import datetime
 from html import escape
+from time import time
 from zoneinfo import ZoneInfo
 
 from psycopg.types.json import Jsonb
@@ -16,6 +17,7 @@ LOCAL = ZoneInfo("America/Sao_Paulo")
 PUSHED = "urgent"
 TELEGRAM_TEXT_LIMIT = 4096
 ANSWER_PREVIEW_LIMIT = 512
+CARD_EDIT_RETRY_DELAYS = (60, 300)
 
 
 def buttons(entry: dict) -> list[list[str]] | None:
@@ -95,12 +97,12 @@ def _hermes_card_command(args: list[str], text: str) -> dict:
             ["hermes", "inbox-card", *args],
             input=text, text=True, capture_output=True, timeout=60,
         )
-        if proc.returncode == 0:
-            # Hermes may print startup messages before the plugin's JSON response.
-            result = json.loads(proc.stdout.strip().splitlines()[-1])
-            if isinstance(result, dict):
-                return result
-        print(f"inbox-card failed: {proc.stdout.strip() or proc.stderr.strip()}", file=sys.stderr)
+        if proc.returncode != 0:
+            print(f"inbox-card failed: {proc.stdout.strip() or proc.stderr.strip()}", file=sys.stderr)
+        # Hermes may print startup messages before the plugin's JSON response.
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        if isinstance(result, dict) and (proc.returncode == 0 or result.get("ok") is False):
+            return result
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as exc:
         print(f"inbox-card failed: {exc}", file=sys.stderr)
     return {}
@@ -113,11 +115,10 @@ def hermes_card(to: str, text: str, pairs: list[list[str]]) -> dict | None:
     return None
 
 
-def hermes_edit_card(chat_id: str, message_id: int, text: str) -> bool:
-    result = _hermes_card_command(
+def hermes_edit_card(chat_id: str, message_id: int, text: str) -> dict:
+    return _hermes_card_command(
         ["--to", f"telegram:{chat_id}", "--edit-message", str(message_id)], text,
     )
-    return bool(result.get("ok"))
 
 
 def notify_mac(title: str, body: str) -> None:
@@ -265,11 +266,15 @@ def settle_cards(conn) -> None:
         """
         SELECT id, state, answer, telegram_card FROM entries
         WHERE telegram_card IS NOT NULL AND NOT (telegram_card ? 'settled')
+          AND NOT (telegram_card ? 'edit_failed')
           AND state IN ('answered', 'delivered', 'undelivered', 'withdrawn', 'superseded', 'expired')
         """
     ).fetchall()
     for row in rows:
         reference = row["telegram_card"]
+        if reference.get("edit_retry_at", 0) > time():
+            continue
+        update = {"settled": True}
         answer = row["answer"]
         if not answer or answer["via"] != "telegram":
             if answer:
@@ -286,11 +291,19 @@ def settle_cards(conn) -> None:
                 # Retain the details link when a long title leaves too little room.
                 link = reference["text"].rsplit("\n", 1)[-1]
                 text = f"{row['id']}\n{link}\n\n{outcome}"
-            if not hermes_edit_card(reference["chat_id"], reference["message_id"], text):
-                continue
+            result = hermes_edit_card(reference["chat_id"], reference["message_id"], text)
+            if not result.get("ok"):
+                attempts = reference.get("edit_attempts", 0)
+                if result.get("terminal") or attempts >= len(CARD_EDIT_RETRY_DELAYS):
+                    update = {"edit_failed": True}
+                else:
+                    update = {
+                        "edit_attempts": attempts + 1,
+                        "edit_retry_at": time() + CARD_EDIT_RETRY_DELAYS[attempts],
+                    }
         conn.execute(
             "UPDATE entries SET telegram_card = telegram_card || %s WHERE id = %s",
-            (Jsonb({"settled": True}), row["id"]),
+            (Jsonb(update), row["id"]),
         )
 
 

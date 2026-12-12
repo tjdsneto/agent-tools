@@ -184,7 +184,7 @@ def test_settled_urgent_card(conn, monkeypatch, transition, outcome):
     def edit_card(chat, message, text):
         assert len(text) <= 4096
         edits.append((chat, message, text))
-        return True
+        return {"ok": True}
 
     monkeypatch.setattr(notify, "hermes_edit_card", edit_card)
     monkeypatch.setattr(notify, "hermes_send", lambda to, text: notes.append(text))
@@ -264,3 +264,46 @@ def test_telegram_card_edit_uses_explicit_html(monkeypatch):
         chat_id=-123, message_id=42, text=text, parse_mode="HTML",
         reply_markup=None, disable_web_page_preview=True,
     )
+
+    edit.side_effect = sys.modules["telegram.error"].BadRequest("Message to edit not found")
+    assert asyncio.run(plugin._send("telegram:-123", text, [], edit_message=42)) == {
+        "ok": False, "terminal": True, "error": "Message to edit not found",
+    }
+
+
+@pytest.mark.parametrize("failure", ["deleted", "timeout", "recovers"])
+def test_failed_card_edit_stops_or_backs_off(conn, monkeypatch, failure):
+    from agent_inbox import notify
+
+    monkeypatch.setattr(notify, "hermes_card", lambda *_: {"chat_id": "-123", "message_id": 42})
+    monkeypatch.setattr(notify, "notify_mac", lambda *_: None)
+    monkeypatch.setenv("AGENT_INBOX_TELEGRAM_TO", "telegram")
+    now = 1000.0
+    monkeypatch.setattr(notify, "time", lambda: now)
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(args[0])
+        if failure == "deleted":
+            return SimpleNamespace(
+                returncode=1, stdout='startup\n{"ok": false, "terminal": true, "error": "Message to edit not found"}\n',
+                stderr="",
+            )
+        if failure == "recovers" and len(calls) == 2:
+            return SimpleNamespace(returncode=0, stdout='{"ok": true}', stderr="")
+        raise notify.subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+    monkeypatch.setattr(notify.subprocess, "run", run)
+    raw = validate_request({"title": "Which split?", "priority": "urgent", "control": {"type": "text"}}, "ask")
+    eid = store.create_entry(conn, "ask", raw, script="test")["id"]
+    notify.push_pending(conn, ui="https://x")
+    store.withdraw(conn, eid)
+
+    for offset in (0, 1, 59, 60, 359, 360, 10000):
+        now = 1000 + offset
+        notify.settle_cards(conn)
+        expected = 1 + (failure != "deleted" and offset >= 60) + (failure == "timeout" and offset >= 360)
+        assert len(calls) == expected
+    saved = conn.execute("SELECT telegram_card FROM entries WHERE id = %s", (eid,)).fetchone()["telegram_card"]
+    assert saved.get("edit_failed", False) is (failure != "recovers")
+    assert saved.get("settled", False) is (failure == "recovers")

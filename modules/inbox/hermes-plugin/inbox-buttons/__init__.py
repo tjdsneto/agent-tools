@@ -64,7 +64,10 @@ async def _send(to: str, text: str, buttons: list[list[str]], edit_message: int 
                 reply_markup=None, disable_web_page_preview=True)
         except BadRequest as exc:
             # A prior edit can have succeeded before the inbox recorded it.
-            if "message is not modified" not in str(exc).lower():
+            reason = str(exc).lower()
+            if "message to edit not found" in reason or "message can't be edited" in reason:
+                return {"ok": False, "terminal": True, "error": str(exc)}
+            if "message is not modified" not in reason:
                 raise
         return {"ok": True}
     formatted, parse_mode, _ = _telegram_format(text)
