@@ -184,3 +184,48 @@ def test_thin_context_is_flagged():
     data = json.loads(fixture("ask-cold-reader-bad.json"))
     data["detail"] = "## Context\n\nSee the issue.\n\n## Proposal\n\n" + " ".join(["word"] * 60)
     assert "context_missing" in over(run(data))
+
+
+def test_context_section_keeps_nested_subheadings():
+    data = json.loads(fixture("ask-cold-reader-bad.json"))
+    data["detail"] = (
+        "## Context\n\n### Goal\n\n"
+        + " ".join(["word"] * 34)
+        + "\n\n## Proposal\n\nKeep the proposal."
+    )
+    assert "context_missing" not in over(run(data))
+
+
+def test_context_section_stops_at_parent_heading():
+    data = json.loads(fixture("ask-cold-reader-bad.json"))
+    data["detail"] = (
+        "### Context\n\n#### Goal\n\nShort note.\n\n## Proposal\n\n"
+        + " ".join(["word"] * 60)
+    )
+    assert "context_missing" in over(run(data))
+
+
+def test_context_section_ignores_hash_inside_code_fence():
+    data = json.loads(fixture("ask-cold-reader-bad.json"))
+    data["detail"] = (
+        "## Context\n\n```sh\n# shell comment\necho ok\n```\n\n"
+        + CONTEXT
+        + "\n\n## Proposal\n\nProceed."
+    )
+    assert "context_missing" not in over(run(data))
+
+
+def test_non_context_heading_starting_with_label_is_flagged():
+    for heading in ("## Context missing", "## Background notes", "**Context missing**"):
+        data = json.loads(fixture("ask-cold-reader-bad.json"))
+        data["detail"] = f"{heading}\n\n" + " ".join(["word"] * 34)
+        assert "context_missing" in over(run(data)), heading
+
+
+def test_bold_context_heading_stops_at_peer_bold_heading():
+    data = json.loads(fixture("ask-cold-reader-bad.json"))
+    data["detail"] = "**Context**\n\nToo short.\n\n**Proposal**\n\n" + " ".join(["word"] * 60)
+    assert "context_missing" in over(run(data))
+
+    data["detail"] = "**Context**\n\n" + CONTEXT + "\n\n**Proposal**\n\nProceed."
+    assert "context_missing" not in over(run(data))

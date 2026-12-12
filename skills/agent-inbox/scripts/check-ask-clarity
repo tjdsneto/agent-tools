@@ -80,11 +80,20 @@ ARM_HEADING = re.compile(
 )
 
 CONTEXT_MIN_WORDS = 30
-CONTEXT_HEADING = re.compile(
-    r"^\s*(?:#{1,6}\s+|\*\*)\s*(?:context|contexto|background|remember\s+the\s+context|relembrar\s+o\s+contexto)\b",
+_CONTEXT_LABELS = (
+    r"(?:context|contexto|background|remember\s+the\s+context|relembrar\s+o\s+contexto)"
+)
+CONTEXT_ATX_HEADING = re.compile(
+    rf"^\s*(?P<hashes>#{{1,6}})\s+{_CONTEXT_LABELS}\s*:?(?:\s+#+\s*)?$",
     re.I,
 )
-ANY_HEADING = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*]+\*\*\s*$)")
+CONTEXT_BOLD_HEADING = re.compile(
+    rf"^\s*\*\*\s*{_CONTEXT_LABELS}\s*:?\s*\*\*\s*:?\s*$",
+    re.I,
+)
+ATX_HEADING = re.compile(r"^\s*(?P<hashes>#{1,6})\s+\S")
+BOLD_HEADING = re.compile(r"^\s*\*\*[^*]+\*\*\s*$")
+CODE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 
 OPTIONS_HEADING = re.compile(r"(?m)^\s*Options?\s*:\s*$")
 OPTION_LINE = re.compile(r"(?m)^\s*[-*+]\s*`?([a-z][\w-]*)`?\s*[\(:]")
@@ -122,12 +131,43 @@ def context_layer(entry: dict) -> str:
     lines = (entry.get("detail") or "").splitlines()
     while lines and not lines[0].strip():
         lines.pop(0)
-    if not lines or not CONTEXT_HEADING.match(lines[0]):
+    if not lines:
         return ""
+
+    first = lines[0]
+    atx_match = CONTEXT_ATX_HEADING.match(first)
+    if atx_match:
+        open_level: int | None = len(atx_match.group("hashes"))
+    elif CONTEXT_BOLD_HEADING.match(first):
+        open_level = None
+    else:
+        return ""
+
     body = []
+    fence_char = ""
+    fence_len = 0
     for line in lines[1:]:
-        if ANY_HEADING.match(line):
-            break
+        fence_match = CODE_FENCE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if not fence_char:
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
+                fence_char = ""
+                fence_len = 0
+            body.append(line)
+            continue
+
+        if not fence_char:
+            heading_match = ATX_HEADING.match(line)
+            if heading_match:
+                level = len(heading_match.group("hashes"))
+                if open_level is None or level <= open_level:
+                    break
+            elif open_level is None and BOLD_HEADING.match(line):
+                break
+
         body.append(line)
     return "\n".join(body)
 
