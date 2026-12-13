@@ -364,6 +364,14 @@ summary = "Multi-harness skill inventory, groupings, and dry-run uninstall via m
 skills = ["skill-manager"]
 works_in = "C Cu Cx"
 
+[[tool]]
+name = "park"
+group = "wrap-up"
+summary = "Parks a session thread for later and recalls it by topic or time: a small parking lot plus a graveyard for stale ideas, in one JSON file in the park home folder."
+cli = ["agt park", "park"]
+skills = ["parked-ideas"]
+works_in = "C Cu Cx Ag Dsh"
+
 # --- Skills: which engines' skill dirs install.sh links each into.
 
 [skill.session-awareness]
@@ -445,4 +453,7 @@ engines = ["claude", "cursor", "agy", "dsh"]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.add-harness]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.parked-ideas]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]

@@ -61,6 +61,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | closing-session-sweep | Recaps the session (intent, topics, what finished) and lists loose ends before stopping. | — | `closing-session-sweep` | C Cu |
 | end-session | Ends the Claude Code process, on an explicit request only. | — | `end-session` | C |
 | session hooks | Titles the session and plays a sound when a turn ends; deregisters from the waker on exit. | `agt sessions autorename`, `agt sessions stop-sound`, `agt waker-deregister` | — | C |
+| park | Parks a session thread for later and recalls it by topic or time: a small parking lot plus a graveyard for stale ideas, in one JSON file in the park home folder. | `agt park`, `park` | `parked-ideas` | C Cu Cx Ag Dsh |
 
 ### Learn — improve the tools from how sessions went
 
