@@ -157,7 +157,7 @@ def test_improve_records_round_and_prevents_concurrent_run(conn, http, monkeypat
     assert len(store.get_entry(conn, ask["id"])["improve"]["rounds"]) == 1
 
 
-def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch):
+def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch, tmp_path):
     ask = store.create_entry(
         conn, "ask",
         validate_request({
@@ -179,8 +179,22 @@ def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch):
         "transcript_path": "/private/raw.jsonl",
     })
     monkeypatch.setattr(improve.topics, "path_for", lambda **kwargs: [{"title": "Queue safety"}])
+    skill = tmp_path / "SKILL.md"
+    skill.write_text(
+        improve._CRAFT_SKILL.read_text().replace(
+            "Never leave it unchanged", "Name the affected queue first. Never leave it unchanged",
+        ) + "\n## Unrelated instructions\nUnrelated guidance sentinel.\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(improve, "_CRAFT_SKILL", skill)
     _post(http, f"/e/{ask['id']}/improve", "feedback=add+a+diagram")
     brief = launched[0]["brief"]
+    assert "Name the affected queue first." in brief
+    assert "Unrelated guidance sentinel." not in brief
+    assert "## Deliverable" not in brief
+    assert '{"update":' in brief
+    assert "Follow-up is available this attempt." in brief
+    assert "The inbox validates and applies the update" in brief
     assert "Approve split?" in brief
     assert "Why is the current lease broken?" in brief
     assert "Because step 1 clears it." in brief
@@ -295,7 +309,8 @@ def test_followup_waits_for_reply_then_restarts_and_finishes_round(conn, http, m
     _post(http, f"/e/{ask['id']}/improve")
     assert len(launched) == 3
     assert launched[2]["round"] == 2
-    assert "STILL NOT GOOD ENOUGH" in launched[2]["brief"]
+    assert "Improve round: 2" in launched[2]["brief"]
+    assert "Go further toward simplification" in launched[2]["brief"]
 
 
 def test_ana_ask_followup_and_script_ask_no_followup(conn, http, monkeypatch):
@@ -311,10 +326,10 @@ def test_ana_ask_followup_and_script_ask_no_followup(conn, http, monkeypatch):
     launched = _stub_launch(monkeypatch, alive=True)
 
     _post(http, f"/e/{script_ask['id']}/improve")
-    assert '{"followup":' not in launched[0]["brief"]
+    assert "Follow-up is unavailable this attempt." in launched[0]["brief"]
 
     _post(http, f"/e/{ana_ask['id']}/improve")
-    assert '{"followup":' in launched[1]["brief"]
+    assert "Follow-up is available this attempt." in launched[1]["brief"]
     monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "Missing item context?"})
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
     assert improve.advance_entry(conn, ana_ask["id"]) == "waiting"
@@ -667,7 +682,7 @@ def test_unreachable_author_cannot_get_crafter_followup(conn, monkeypatch, reach
     set_reachability(reach_at_launch)
     improve.request_improve(conn, eid)
     brief = launched[0]["brief"]
-    assert ('{"followup":' in brief) == (reach_at_launch == "live")
+    assert ("Follow-up is available this attempt." in brief) == (reach_at_launch == "live")
     if reach_at_launch == "unreachable":
         assert "state any unfillable gap plainly" in brief
     assert "agt inbox followup" not in brief
