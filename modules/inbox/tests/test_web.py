@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import pytest
 from psycopg.types.json import Jsonb
@@ -75,16 +76,16 @@ def test_inbox_serves_icon(http, path, media_type, signature):
         client.close()
 
 
-def test_feed_pins_open_questions_above_unread_info(conn, http):
+def test_to_answer_and_updates_separate_questions_from_reports(conn, http):
     q = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     info = store.create_entry(conn, "post", validate_request({"title": "I"}, "post"), script="cron")
     old = store.create_entry(conn, "post", validate_request({"title": "Old"}, "post"), script="cron")
     store.archive(conn, old["id"])
     status, body = _get(http, "/")
     assert status == 200
-    assert body.index(f'href="/e/{q["id"]}"') < body.index(f'href="/e/{info["id"]}"')
-    assert old["id"] not in body
-    assert q["id"] in body and info["id"] in body
+    assert q["id"] in body and info["id"] not in body and old["id"] not in body
+    _, updates = _get(http, "/?kind=post")
+    assert info["id"] in updates and q["id"] not in updates and old["id"] not in updates
     # Live reload, except once a field was touched: then the page offers it.
     assert "if (dirty ||" in body and "location.reload()" in body
     # Leaving the page stops the stream, so a read mark cannot cancel the navigation.
@@ -362,8 +363,9 @@ def test_entry_page_lists_the_feed_beside_it_and_marks_the_current_one(conn, htt
     assert 'aria-label="Views"' not in pane
     bar = body[body.index('<header class="bar">'):body.index("</header>")]
     assert 'aria-label="Views"' in bar and 'class="filt"' in bar
-    assert f'href="/e/{b["id"]}" aria-current="page">Active</a>' in bar
-    assert f'href="/e/{b["id"]}?kind=ask&state=open"' in bar
+    assert f'href="/e/{b["id"]}" aria-current="page" aria-label="To answer, 2 questions">To answer <span class="n">2</span></a>' in bar
+    assert f'href="/e/{b["id"]}?kind=post">Updates</a>' in bar
+    assert f'href="/e/{b["id"]}?history=1">Done</a>' in bar
     assert 'href="/topics"' in bar
     # The filter panel narrows the list beside this entry, so it stays here; Group by only shapes the feed.
     assert f'<form method="get" action="/e/{b["id"]}">' in bar
@@ -375,7 +377,7 @@ def test_entry_pane_pills_narrow_the_list_on_this_entry(conn, http):
     post = store.create_entry(conn, "post", validate_request({"title": "A report"}, "post"), script="cron")
     _, body = _get(http, f"/e/{ask['id']}?kind=post")
     bar = body[body.index('<header class="bar">'):body.index("</header>")]
-    assert f'href="/e/{ask["id"]}?kind=post" aria-current="page">Info</a>' in bar
+    assert f'href="/e/{ask["id"]}?kind=post" aria-current="page" aria-label="Updates, 1 unread">Updates <span class="n">1</span></a>' in bar
     pane = body[body.index('class="pane"'):body.index("<main>")]
     assert post["id"] in pane
     # The open entry stays in the pane even when the filter would drop it, and its rows keep the view.
@@ -411,12 +413,12 @@ def test_an_answered_entry_still_marks_itself_in_the_pane(conn, http):
     assert f'href="/e/{e["id"]}" aria-current="page"' in pane
 
 
-def test_a_read_report_leaves_the_default_view_for_history(conn, http):
+def test_a_read_report_leaves_updates_for_done(conn, http):
     fresh = store.create_entry(conn, "post", validate_request({"title": "Fresh"}, "post"), script="cron")
     seen = store.create_entry(conn, "post", validate_request({"title": "Seen"}, "post"), script="cron")
     store.mark_read(conn, seen["id"])
-    _, feed = _get(http, "/")
-    assert fresh["id"] in feed and seen["id"] not in feed
+    _, updates = _get(http, "/?kind=post")
+    assert fresh["id"] in updates and seen["id"] not in updates
     _, history = _get(http, "/?history=1")
     assert seen["id"] in history
     _, info = _get(http, "/?kind=post&state=read")
@@ -432,43 +434,45 @@ def test_an_answered_script_ask_says_it_waits_for_the_script(conn, http):
 
 def test_filters_narrow_the_current_tab_and_count_what_they_change(conn, http):
     _, plain = _get(http, "/")
-    assert '<a href="/" aria-current="page">Active</a>' in plain
+    assert '<a href="/" aria-current="page">To answer</a>' in plain
     assert 'class="filt"' in plain and 'aria-label="Filters"' in plain
     _, info = _get(http, "/?kind=post&engine=codex")
-    assert '<a href="/?kind=post" aria-current="page">Info</a>' in info
+    assert '<a href="/?kind=post" aria-current="page">Updates</a>' in info
     assert '<option value="post" selected>Report</option>' in info
     assert 'class="filt on"' in info and 'aria-label="Filters, 1 on"' in info
     assert '<a class="btn" href="/?kind=post">Clear</a>' in info
-    # A tab's own state is not a filter; a different one is.
+    # Old Needs answer URL lands on To answer with no filter badge; another state counts as a filter.
     _, needs = _get(http, "/?kind=ask&state=open")
-    assert '<a href="/?kind=ask&state=open" aria-current="page"><span class="lg">Needs answer</span><span class="sm">To answer</span></a>' in needs and 'class="filt"' in needs
+    assert '<a href="/" aria-current="page">To answer</a>' in needs and 'class="filt"' in needs
     _, other = _get(http, "/?kind=ask&state=expired")
-    assert 'aria-current="page"><span class="lg">Needs answer</span><span class="sm">To answer</span></a>' in other and 'Filters, 1 on' in other
+    assert '<a href="/" aria-current="page">To answer</a>' in other and 'Filters, 1 on' in other
+    _, done = _get(http, "/?history=1")
+    assert '<a href="/?history=1" aria-current="page">Done</a>' in done and 'class="filt"' in done
 
 
 def test_next_walks_the_feed_and_survives_reading_and_answering(conn, http):
     first = store.create_entry(conn, "post", validate_request({"title": "First"}, "post"), script="cron")
     second = store.create_entry(conn, "post", validate_request({"title": "Second"}, "post"), script="cron")
     third = store.create_entry(conn, "post", validate_request({"title": "Third"}, "post"), script="cron")
-    _, feed = _get(http, "/")
+    _, feed = _get(http, "/?kind=post")
     order = [e["id"] for e in (first, second, third)]
     order.sort(key=feed.index)
     top, middle, last = order
     # Opening the middle report marks it read, but Next still goes to the row below it, not the top.
-    _, page = _get(http, f"/e/{middle}")
-    assert f'<a class="step" href="/e/{last}" rel="next" title="Next (J)">' in page
-    _, page = _get(http, f"/e/{last}")
-    # The last one finishes: back to the inbox.
-    assert '<a class="step" href="/" title="Finish (J)">Finish' in page
+    _, page = _get(http, f"/e/{middle}?kind=post")
+    assert f'<a class="step" href="/e/{last}?kind=post" rel="next" title="Next (J)">' in page
+    _, page = _get(http, f"/e/{last}?kind=post")
+    # The last one finishes: back to Updates.
+    assert '<a class="step" href="/?kind=post" title="Finish (J)">Finish' in page
     # An answered question has left the feed; the answer form carries Next and the post lands there.
     q = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    q2 = store.create_entry(conn, "ask", validate_request({"title": "Q2", "control": CHOICE}, "ask"), engine="claude", session_id="s-2")
     conn.execute("UPDATE entries SET delivery = delivery || '{\"reachability\": \"live\"}' WHERE id = %s", (q["id"],))
     _, page = _get(http, f"/e/{q['id']}")
-    assert f'action="/e/{q["id"]}/answer?next={top}"' in page
-    status, location, _ = _post(http, f"/e/{q['id']}/answer?next={top}", "value=a")
-    assert status == 303 and location == f"/e/{top}"
+    assert f'action="/e/{q["id"]}/answer?next={q2["id"]}"' in page
+    status, location, _ = _post(http, f"/e/{q['id']}/answer?next={q2['id']}", "value=a")
+    assert status == 303 and location == f"/e/{q2['id']}"
     _, page = _get(http, location)
-    # Middle and last already left Active (read); top is the last unread, so Next is Finish.
     assert '<a class="step" href="/" title="Finish (J)">Finish' in page
 
 
@@ -481,17 +485,20 @@ def test_entry_dismiss_clears_unreachable_and_undelivered(conn, http):
         "UPDATE entries SET delivery = delivery || '{\"reachability\": \"unreachable\"}' WHERE id = %s",
         (open_q["id"],),
     )
-    next_post = store.create_entry(conn, "post", validate_request({"title": "After"}, "post"), script="cron")
+    next_ask = store.create_entry(
+        conn, "ask", validate_request({"title": "After", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-after",
+    )
     _, page = _get(http, f"/e/{open_q['id']}")
     assert "Unreachable" not in page
     assert "Dismiss clears it from the inbox." not in page
-    assert f'action="/e/{open_q["id"]}/dismiss?next={next_post["id"]}"' in page
+    assert f'action="/e/{open_q["id"]}/dismiss?next={next_ask["id"]}"' in page
     assert f'action="/e/{open_q["id"]}/answer' not in page  # unreachable: dismiss only, no answer form
     assert 'class="dismiss"' in page
     # E presses the full-width Dismiss too. The session is gone, so it does not ask first.
     assert '<button class="btn" type="submit" data-dismiss title="Dismiss (E)">Dismiss</button>' in page
-    status, location, _ = _post(http, f"/e/{open_q['id']}/dismiss?next={next_post['id']}", "")
-    assert status == 303 and location == f"/e/{next_post['id']}"
+    status, location, _ = _post(http, f"/e/{open_q['id']}/dismiss?next={next_ask['id']}", "")
+    assert status == 303 and location == f"/e/{next_ask['id']}"
     assert store.get_entry(conn, open_q["id"])["state"] == "withdrawn"
 
     failed = store.create_entry(
@@ -583,10 +590,10 @@ def test_filters_pick_a_type(conn, http):
     # The project is the bar's picker, not a field of the filter panel.
     panel = page[page.index('<details class="filt'):page.index("</details>")]
     assert 'name="project"' not in panel and "Any project" not in panel
-    # In History, Type narrows the tab instead of switching to Info.
+    # In Done, Type narrows the tab instead of switching to Updates.
     store.mark_read(conn, here["id"])
     _, page = _get(http, "/?history=1&kind=post")
-    assert 'aria-current="page">History</a>' in page and here["id"] in page and "Filters, 1 on" in page
+    assert 'aria-current="page">Done</a>' in page and here["id"] in page and "Filters, 1 on" in page
 
 
 def _fetch(http, path, cookie=None):
@@ -617,7 +624,7 @@ AGENT_TOOLS = "ib_project=%2Fx%2Fagent-tools"
 def test_project_picker_defaults_to_all_projects(conn, http):
     here, there = _two_projects(conn)
     status, headers, page = _fetch(http, "/")
-    assert status == 200 and "set-cookie" not in headers
+    assert status == 200 and "ib_project=" not in headers.get("set-cookie", "")
     picker = _picker(page)
     # All projects first and picked, then every project with an entry, most recently active first.
     assert picker.index('<option value="all" selected>All projects</option>') \
@@ -626,13 +633,15 @@ def test_project_picker_defaults_to_all_projects(conn, http):
     assert '<form class="proj" method="get" action="/">' in picker
     # The picker sits in the bar, beside the title.
     assert '<div class="lead"><h1>Inbox</h1><form class="proj"' in page
-    assert here["id"] in page and there["id"] in page
+    assert there["id"] in page and here["id"] not in page
+    _, _, updates = _fetch(http, "/?kind=post")
+    assert here["id"] in updates and there["id"] not in updates
 
 
 def test_picking_a_project_remembers_it_and_scopes_every_tab(conn, http):
     here, there = _two_projects(conn)
-    store.create_entry(conn, "ask", validate_request({"title": "Mine", "control": CHOICE}, "ask"),
-                       engine="claude", session_id="s-2", cwd="/x/agent-tools")
+    mine = store.create_entry(conn, "ask", validate_request({"title": "Mine", "control": CHOICE}, "ask"),
+                              engine="claude", session_id="s-2", cwd="/x/agent-tools")
     # The pick is remembered, then dropped from the address; the tab's filters stay.
     status, headers, _ = _fetch(http, "/?kind=post&project=/x/agent-tools")
     assert status == 303 and headers["location"] == "/?kind=post"
@@ -646,7 +655,7 @@ def test_picking_a_project_remembers_it_and_scopes_every_tab(conn, http):
         # The pick is not a filter: the filter button keeps no badge for it.
         assert '<details class="filt"><summary aria-label="Filters" title="Filters">' in page, path
     _, _, feed = _fetch(http, "/", AGENT_TOOLS)
-    assert here["id"] in feed
+    assert mine["id"] in feed and here["id"] not in feed
     store.mark_read(conn, here["id"])
     _, _, history = _fetch(http, "/?history=1", AGENT_TOOLS)
     assert here["id"] in history and there["id"] not in history
@@ -661,13 +670,17 @@ def test_all_projects_forgets_the_pick(conn, http):
     assert status == 303 and headers["location"] == "/"
     assert headers["set-cookie"].startswith("ib_project=; Path=/; Max-Age=0")
     _, _, page = _fetch(http, "/")
-    assert here["id"] in page and there["id"] in page
+    assert there["id"] in page
+    _, _, updates = _fetch(http, "/?kind=post")
+    assert here["id"] in updates
 
 
 def test_a_remembered_project_with_no_entries_is_all_projects(conn, http):
     here, there = _two_projects(conn)
     _, _, page = _fetch(http, "/", "ib_project=%2Fx%2Fgone")
-    assert here["id"] in page and there["id"] in page
+    assert there["id"] in page
+    _, _, updates = _fetch(http, "/?kind=post", "ib_project=%2Fx%2Fgone")
+    assert here["id"] in updates
     assert '<option value="all" selected>All projects</option>' in page and "/x/gone" not in page
 
 
@@ -681,7 +694,8 @@ def test_a_picked_project_with_nothing_active_is_caught_up(conn, http):
 
 
 def test_a_project_path_with_a_space_or_semicolon_round_trips(conn, http):
-    odd = store.create_entry(conn, "post", validate_request({"title": "Odd"}, "post"), script="cron", cwd="/x/my proj;a")
+    odd = store.create_entry(conn, "ask", validate_request({"title": "Odd", "control": CHOICE}, "ask"),
+                             engine="claude", session_id="s-odd", cwd="/x/my proj;a")
     _, there = _two_projects(conn)
     status, headers, _ = _fetch(http, "/?" + urlencode({"project": "/x/my proj;a"}))
     cookie = headers["set-cookie"].split(";")[0]
@@ -704,14 +718,20 @@ def test_counts_follow_the_picked_project(conn, http):
     store.create_entry(conn, "ask", validate_request({"title": "Loud", "control": CHOICE, "priority": "urgent"}, "ask"),
                        engine="codex", session_id="s-3", cwd="/x/am-videos")
     _, _, page = _fetch(http, "/")
-    assert "2 waiting" in page and "Urgent and waiting: 1 from codex" in page
+    bar = page[page.index('<header class="bar">'):page.index("</header>")]
+    assert "waiting" not in bar
+    assert 'aria-label="To answer, 2 questions">To answer <span class="n">2</span></a>' in bar
+    assert 'aria-label="Updates, 1 unread">Updates <span class="n">1</span></a>' in bar
+    assert "Urgent and waiting: 1 from codex" in page
     _, _, page = _fetch(http, "/", AGENT_TOOLS)
-    # agent-tools has no open question and nothing urgent.
-    assert "waiting</span>" not in page and "Urgent and waiting" not in page
+    # agent-tools has no open question and one unread report.
+    assert "To answer <span" not in page and "Urgent and waiting" not in page
+    assert 'aria-label="Updates, 1 unread">Updates <span class="n">1</span></a>' in page
     _, _, page = _fetch(http, "/", "ib_project=%2Fx%2Fam-videos")
-    assert "2 waiting" in page and "Urgent and waiting: 1 from codex" in page
+    assert 'aria-label="To answer, 2 questions">To answer <span class="n">2</span></a>' in page
+    assert "Updates <span" not in page and "Urgent and waiting: 1 from codex" in page
     _, _, topics_page = _fetch(http, "/topics", AGENT_TOOLS)
-    assert "waiting</span>" not in topics_page
+    assert "To answer <span" not in topics_page and "waiting" not in topics_page
 
 
 def test_an_entry_from_another_project_keeps_its_place_in_a_scoped_list(conn, http):
@@ -719,14 +739,14 @@ def test_an_entry_from_another_project_keeps_its_place_in_a_scoped_list(conn, ht
     linked = store.create_entry(conn, "post", validate_request({"title": "Linked"}, "post"), script="cron", cwd="/x/am-videos")
     sibling = store.create_entry(conn, "post", validate_request({"title": "Sibling"}, "post"), script="cron", cwd="/x/am-videos")
     # Opened by a link (a push, Topics, On this topic) while agent-tools is picked.
-    status, _, page = _fetch(http, f"/e/{linked['id']}", AGENT_TOOLS)
+    status, _, page = _fetch(http, f"/e/{linked['id']}?kind=post", AGENT_TOOLS)
     assert status == 200 and "Linked" in page
     start = page.index('aria-label="Inbox entries"')
     pane = page[start:page.index("</nav>", start)]
     # The open entry heads the list, marked current; the rest is the picked project only.
-    assert pane.index(f'href="/e/{linked["id"]}" aria-current="page"') < pane.index(f'href="/e/{mine["id"]}"')
+    assert pane.index(f'href="/e/{linked["id"]}?kind=post" aria-current="page"') < pane.index(f'href="/e/{mine["id"]}?kind=post"')
     assert sibling["id"] not in pane
-    assert f'<a class="step" href="/e/{mine["id"]}" rel="next" title="Next (J)">' in page
+    assert f'<a class="step" href="/e/{mine["id"]}?kind=post" rel="next" title="Next (J)">' in page
     # The pick is unchanged.
     assert '<option value="/x/agent-tools" selected>agent-tools</option>' in page
 
@@ -735,14 +755,14 @@ def test_entry_page_lists_and_walks_the_picked_project(conn, http):
     first = store.create_entry(conn, "post", validate_request({"title": "First"}, "post"), script="cron", cwd="/x/agent-tools")
     other = store.create_entry(conn, "post", validate_request({"title": "Other"}, "post"), script="cron", cwd="/x/am-videos")
     last = store.create_entry(conn, "post", validate_request({"title": "Last"}, "post"), script="cron", cwd="/x/agent-tools")
-    _, _, feed = _fetch(http, "/", AGENT_TOOLS)
+    _, _, feed = _fetch(http, "/?kind=post", AGENT_TOOLS)
     top, below = sorted((first["id"], last["id"]), key=feed.index)
-    status, _, page = _fetch(http, f"/e/{top}", AGENT_TOOLS)
+    status, _, page = _fetch(http, f"/e/{top}?kind=post", AGENT_TOOLS)
     assert status == 200
     pane = page[page.index('aria-label="Inbox entries"'):page.index("</nav>", page.index('aria-label="Inbox entries"'))]
     assert below in pane and other["id"] not in pane
     # Next skips the other project's report.
-    assert f'<a class="step" href="/e/{below}" rel="next" title="Next (J)">' in page
+    assert f'<a class="step" href="/e/{below}?kind=post" rel="next" title="Next (J)">' in page
     assert f'<form class="proj on" method="get" action="/e/{top}">' in page
     # A link to an entry that names a project remembers it and drops it from the address.
     status, headers, _ = _fetch(http, f"/e/{top}?project=/x/am-videos")
@@ -778,7 +798,8 @@ def test_rows_mark_questions_and_reports_apart(conn, http):
     store.create_entry(conn, "post", validate_request({"title": "R"}, "post"), script="cron")
     _, feed = _get(http, "/")
     assert 'role="img" aria-label="Question"' in feed and '<i class="kb q">' in feed
-    assert 'role="img" aria-label="Report"' in feed and '<i class="kb r">' in feed
+    _, updates = _get(http, "/?kind=post")
+    assert 'role="img" aria-label="Report"' in updates and '<i class="kb r">' in updates
 
 
 ROOT = {"id": "tp-root", "title": "Topic awareness", "kind": "intent"}
@@ -847,14 +868,14 @@ def test_group_by_is_remembered_in_a_cookie(conn, http, fake_registry):
     assert '<section class="grp"><h2 title="Topic awareness · agent-tools">Topic awareness · agent-tools</h2>' in body
     assert '<option value="intent" selected>Intent</option>' in body
     _, cookie, remembered = _get_resp(http, "/", headers={"Cookie": "ib_group=intent"})
-    assert cookie is None and 'class="grp"' in remembered
+    assert "ib_group=" not in (cookie or "") and 'class="grp"' in remembered
     # Group by is a view, not a filter: it doesn't light the filter badge.
     assert 'aria-label="Filters"' in remembered
     _, cookie, plain = _get_resp(http, "/?group=none", headers={"Cookie": "ib_group=intent"})
     assert cookie.startswith("ib_group=none;") and 'class="grp"' not in plain
     # A bad value, in the URL or the cookie, is today's feed.
     _, cookie, odd = _get_resp(http, "/?group=sideways", headers={"Cookie": "ib_group=sideways"})
-    assert cookie is None and 'class="grp"' not in odd and '<option value="none" selected>None</option>' in odd
+    assert "ib_group=" not in (cookie or "") and 'class="grp"' not in odd and '<option value="none" selected>None</option>' in odd
 
 
 def test_a_refused_batch_still_offers_the_intent_filter(conn, http, fake_registry):
@@ -904,8 +925,8 @@ def test_group_by_ignores_a_garbage_cookie_value_beside_others(conn, http, fake_
 
 def test_group_by_tree_nests_forks_and_ends_with_no_topic(conn, http, fake_registry):
     fork_q = _with_path(conn, fake_registry, [ROOT, PLAN, FORK], title="Fork question")
-    root_r = _with_path(conn, fake_registry, [ROOT, PLAN], title="Root report", kind="post")
-    loose = _with_path(conn, fake_registry, None, title="Loose report", kind="post")
+    root_r = _with_path(conn, fake_registry, [ROOT, PLAN], title="Root question")
+    loose = _with_path(conn, fake_registry, None, title="Loose question")
     _, _, body = _get_resp(http, "/?group=tree")
     root_at = body.index('<h2 title="Topic awareness · agent-tools">')
     sub_at = body.index('<section class="grp sub"><h3 title="Manual check">Manual check</h3>')
@@ -917,7 +938,7 @@ def test_the_intent_filter_lists_intents_in_view_and_narrows(conn, http, fake_re
     _, empty = _get(http, "/")
     assert 'name="intent"' not in empty
     mine = _with_path(conn, fake_registry, [ROOT, PLAN], title="Mine")
-    theirs = _with_path(conn, fake_registry, [OTHER], title="Theirs", kind="post")
+    theirs = _with_path(conn, fake_registry, [OTHER], title="Theirs")
     _, body = _get(http, "/")
     assert (
         '<select name="intent"><option value="">Any intent</option>'
@@ -1129,7 +1150,7 @@ def test_the_entry_list_applies_the_intent_filter(conn, http, fake_registry):
     other = {"id": "tp-other", "title": "Another intent", "kind": "intent"}
     a = _with_path(conn, fake_registry, [ROOT, PLAN], title="On plan", kind="post")
     b = _with_path(conn, fake_registry, [other], title="Elsewhere", kind="post")
-    _, page = _get(http, f"/e/{a['id']}?intent={ROOT['id']}")
+    _, page = _get(http, f"/e/{a['id']}?kind=post&intent={ROOT['id']}")
     pane = page[page.index('id="inbox-pane"'):page.index("<main>")]
     assert a["id"] in pane and b["id"] not in pane
     # The intent picker still offers both, as the feed's does.
@@ -1137,9 +1158,9 @@ def test_the_entry_list_applies_the_intent_filter(conn, http, fake_registry):
 
 
 def test_sort_orders_the_feed_and_next_follows_it(conn, http):
-    old = store.create_entry(conn, "post", validate_request({"title": "Old"}, "post"), script="cron")
-    mid = store.create_entry(conn, "post", validate_request({"title": "Mid", "priority": "urgent"}, "post"), script="cron")
-    new = store.create_entry(conn, "post", validate_request({"title": "New"}, "post"), script="cron")
+    old = store.create_entry(conn, "ask", validate_request({"title": "Old", "control": CHOICE}, "ask"), engine="claude", session_id="s-old")
+    mid = store.create_entry(conn, "ask", validate_request({"title": "Mid", "priority": "urgent", "control": CHOICE}, "ask"), engine="claude", session_id="s-mid")
+    new = store.create_entry(conn, "ask", validate_request({"title": "New", "control": CHOICE}, "ask"), engine="claude", session_id="s-new")
     for hours, e in ((3, old), (2, mid), (1, new)):
         conn.execute("UPDATE entries SET created_at = now() - make_interval(hours => %s), updated_at = now() - make_interval(hours => %s) WHERE id = %s", (hours, hours, e["id"]))
     conn.execute("UPDATE entries SET updated_at = now() WHERE id = %s", (old["id"],))
@@ -1167,7 +1188,8 @@ def test_sort_orders_the_feed_and_next_follows_it(conn, http):
     # Next walks the list in the same order.
     _, page = _get(http, f"/e/{new['id']}", headers={"Cookie": "ib_sort=newest"})
     assert f'<a class="step" href="/e/{mid["id"]}" rel="next"' in page
-    # An unknown value falls back to the feed's own order (new was read just now, so it left Active).
+    # An unknown value falls back to the feed's own order (new was answered just now, so it left To answer).
+    store.answer(conn, new["id"], "a", via="web")
     _, body = _get(http, "/?sort=bogus")
     assert body.index(f'href="/e/{mid["id"]}') < body.index(f'href="/e/{old["id"]}') and new["id"] not in body
 
@@ -1311,14 +1333,13 @@ def _seed_entries(conn, count: int, *, kind: str, state: str, prefix: str, start
     return [r[0] for r in rows]
 
 
-def test_active_feed_lists_newer_open_question_and_unread_post_past_200_done_rows(conn, http):
+def test_to_answer_lists_open_question_past_200_done_rows(conn, http):
     done_ids = _seed_entries(conn, 205, kind="ask", state="delivered", prefix="d", start_hours_ago=500)
     post = store.create_entry(conn, "post", validate_request({"title": "Fresh report"}, "post"), script="cron")
     ask = store.create_entry(conn, "ask", validate_request({"title": "Fresh question", "control": CHOICE}, "ask"), engine="claude", session_id="s-q")
     status, body = _get(http, "/")
     assert status == 200
-    assert ask["id"] in body and post["id"] in body
-    assert body.index(f'href="/e/{ask["id"]}"') < body.index(f'href="/e/{post["id"]}"')
+    assert ask["id"] in body and post["id"] not in body
     assert done_ids[0] not in body and done_ids[-1] not in body
 
 
@@ -1387,8 +1408,8 @@ def test_show_more_appears_past_page_size_and_loads_next_page(conn, http, monkey
 
 
 def test_intent_filter_reaches_entries_past_200_rows(conn, http):
-    _seed_entries(conn, 205, kind="post", state="unread", prefix="i", start_hours_ago=500, topic_path=[ROOT])
-    late = _seed_entries(conn, 1, kind="post", state="unread", prefix="z", start_hours_ago=10, topic_path=[OTHER])[0]
+    _seed_entries(conn, 205, kind="ask", state="open", prefix="i", start_hours_ago=500, topic_path=[ROOT])
+    late = _seed_entries(conn, 1, kind="ask", state="open", prefix="z", start_hours_ago=10, topic_path=[OTHER])[0]
     _, feed = _get(http, "/")
     assert f'<option value="{ROOT["id"]}">' in feed
     assert f'<option value="{OTHER["id"]}">' in feed
@@ -1411,7 +1432,7 @@ def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
     )
     legacy = store.create_entry(conn, "ask", req, engine="cursor", session_id="legacy-session")
     script = store.create_entry(conn, "ask", req, script="nightly")
-    store.create_entry(conn, "post", validate_request({"title": "Update"}, "post"),
+    store.create_entry(conn, "ask", validate_request({"title": "Follow-up", "control": CHOICE}, "ask"),
                        engine="claude", session_id="interactive-session")
     calls = []
     last_ping = (datetime.now(timezone.utc) - timedelta(minutes=12)).isoformat()
@@ -1469,3 +1490,76 @@ def test_session_lookup_failure_renders_unknown(conn, http, monkeypatch, error):
         assert status == 200
         assert 'data-state="unknown">Unknown' in page
     assert "Last seen unknown" in page
+
+
+def test_tabs_order_and_old_urls_land_on_matching_tab(conn, http):
+    _, body = _get(http, "/")
+    nav = body[body.index('<nav class="tabs"'):body.index("</nav>", body.index('<nav class="tabs"'))]
+    labels = re.findall(r"<a [^>]*>(.*?)</a>", nav)
+    assert labels == ["To answer", "Updates", "Done", "Topics"]
+    assert (
+        '<a href="/" aria-current="page">To answer</a>'
+        '<a href="/?kind=post">Updates</a>'
+        '<a href="/?history=1">Done</a>'
+        '<a href="/topics">Topics</a>'
+    ) in nav
+    for path, current in (
+        ("/", '<a href="/" aria-current="page">To answer</a>'),
+        ("/?kind=ask&state=open", '<a href="/" aria-current="page">To answer</a>'),
+        ("/?kind=post", '<a href="/?kind=post" aria-current="page">Updates</a>'),
+        ("/?history=1", '<a href="/?history=1" aria-current="page">Done</a>'),
+        ("/topics", '<a href="/topics" aria-current="page">Topics</a>'),
+    ):
+        status, page = _get(http, path)
+        assert status == 200 and current in page, path
+
+
+def test_tab_counts_exclude_held_and_unreachable_and_omit_waiting(conn, http):
+    live = store.create_entry(conn, "ask", validate_request({"title": "Live", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    resumable = store.create_entry(conn, "ask", validate_request({"title": "Resumable", "control": CHOICE}, "ask"), engine="cursor", session_id="s-2")
+    store.create_entry(conn, "ask", validate_request({"title": "Script", "control": CHOICE}, "ask"), script="autopilot")
+    held = store.create_entry(conn, "ask", validate_request({"title": "Held", "control": CHOICE}, "ask"), engine="claude", session_id="s-3")
+    gone = store.create_entry(conn, "ask", validate_request({"title": "Gone", "control": CHOICE}, "ask"), engine="claude", session_id="s-4")
+    conn.execute("UPDATE entries SET delivery = '{\"reachability\": \"live\"}'::jsonb WHERE id = %s", (live["id"],))
+    conn.execute("UPDATE entries SET delivery = '{\"reachability\": \"resumable\"}'::jsonb WHERE id = %s", (resumable["id"],))
+    conn.execute("UPDATE entries SET delivery = '{\"reachability\": \"held\"}'::jsonb WHERE id = %s", (held["id"],))
+    conn.execute("UPDATE entries SET delivery = '{\"reachability\": \"unreachable\"}'::jsonb WHERE id = %s", (gone["id"],))
+    store.create_entry(conn, "post", validate_request({"title": "Unread 1"}, "post"), script="cron")
+    store.create_entry(conn, "post", validate_request({"title": "Unread 2"}, "post"), script="cron")
+    read_post = store.create_entry(conn, "post", validate_request({"title": "Read"}, "post"), script="cron")
+    store.mark_read(conn, read_post["id"])
+
+    _, page = _get(http, "/")
+    bar = page[page.index('<header class="bar">'):page.index("</header>")]
+    assert "waiting" not in bar
+    assert 'aria-label="To answer, 3 questions">To answer <span class="n">3</span></a>' in bar
+    assert 'aria-label="Updates, 2 unread">Updates <span class="n">2</span></a>' in bar
+
+
+def test_bar_new_since_cookie_and_empty_case(conn, http):
+    old = store.create_entry(conn, "ask", validate_request({"title": "Old", "control": CHOICE}, "ask"),
+                             engine="claude", session_id="s-old", cwd="/x/agent-tools")
+    conn.execute("UPDATE entries SET created_at = now() - interval '3 hours' WHERE id = %s", (old["id"],))
+
+    # First visit sets ib_seen and omits the new-since indicator.
+    status, headers, first = _fetch(http, "/")
+    assert status == 200 and 'class="since"' not in first
+    seen_cookie = next(c for c in headers["set-cookie"].split(", ") if c.startswith("ib_seen=")).split(";")[0]
+
+    # Empty case: no entries newer than ib_seen.
+    _, _, empty = _fetch(http, "/", seen_cookie)
+    assert 'class="since"' not in empty
+
+    # With entries newer than a prior visit cookie (one fresh post and one fresh ask = 2 new).
+    store.create_entry(conn, "post", validate_request({"title": "Fresh post"}, "post"), script="cron", cwd="/x/am-videos")
+    store.create_entry(conn, "ask", validate_request({"title": "Fresh ask", "control": CHOICE}, "ask"),
+                       engine="claude", session_id="s-fresh", cwd="/x/am-videos")
+    since_dt = (datetime.now(timezone.utc) - timedelta(hours=2)).replace(microsecond=0)
+    expected_hhmm = since_dt.astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%H:%M")
+    cookie_2h = f"ib_seen={since_dt.strftime('%Y-%m-%dT%H:%M:%S.000000Z')}"
+    _, _, page = _fetch(http, "/", cookie_2h)
+    assert f'<span class="since" role="status">2 new<span class="lg"> since {expected_hhmm}</span></span>' in page
+
+    # Scoped to the picked project: agent-tools has no entry newer than 2h ago.
+    _, _, scoped = _fetch(http, "/", f"{cookie_2h}; {AGENT_TOOLS}")
+    assert 'class="since"' not in scoped

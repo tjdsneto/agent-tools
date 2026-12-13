@@ -30,6 +30,7 @@ GROUP_LABELS = (("none", "None"), ("intent", "Intent"), ("tree", "Topic tree"))
 GROUP_COOKIE = "ib_group"
 GROUP_MAX_AGE = 365 * 24 * 3600
 FINISHED_COOKIE = "ib_finished"
+SEEN_COOKIE = "ib_seen"
 # needs is the feed's own order: open questions, then unread reports, then the rest. The others name store.ORDERS.
 SORT_LABELS = (
     ("needs", "Needs you first"), ("newest", "Newest"), ("oldest", "Oldest"),
@@ -89,8 +90,8 @@ input, textarea, select, button {{ font: inherit; color: inherit; caret-color: v
 .bar {{ position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); }}
 /* The top bar: back or title and the tools on the first row, the view pills on the second. Wide split pages fit both on one row.
    --bar-h is its height, for everything that sticks below it. */
-:root {{ --bar-h: 109px; }}
-.bar-in {{ max-width: 720px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 56px auto;
+:root {{ --bar-h: 109px; --col: 1040px; }}
+.bar-in {{ max-width: var(--col); margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 56px auto;
   grid-template-areas: "lead tools" "tabs tabs"; align-items: center; column-gap: 12px;
   padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }}
 .bar-in > .lead {{ grid-area: lead; display: flex; align-items: center; gap: 12px; min-width: 0; }}
@@ -117,8 +118,10 @@ input, textarea, select, button {{ font: inherit; color: inherit; caret-color: v
   border-radius: 10px; font-weight: 550; text-decoration: none; }}
 .back svg {{ width: 20px; height: 20px; }}
 .back:hover {{ background: var(--surf); }}
-.count {{ color: var(--mute); font-size: 15px; font-variant-numeric: tabular-nums; }}
-main {{ max-width: 720px; margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }}
+.since {{ display: inline-flex; align-items: center; gap: 6px; color: var(--blue-i); font-size: 14px; font-weight: 550;
+  white-space: nowrap; font-variant-numeric: tabular-nums; }}
+.since::before {{ content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }}
+main {{ max-width: var(--col); margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }}
 .pane-toggle {{ display: none; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 0; border-radius: 18px;
   background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600; cursor: pointer; }}
 .split .pane-toggle {{ display: inline-flex; }}
@@ -158,17 +161,18 @@ main {{ max-width: 720px; margin: 0 auto; padding: 20px max(16px, env(safe-area-
   .av6 {{ background: #46162f; color: #fbcfe8; }}
 }}
 .id {{ font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }}
-.tabs {{ display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px; scrollbar-width: none; }}
-.tabs a {{ flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 18px;
-  background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 550; text-decoration: none; }}
+.tabs {{ display: flex; justify-content: safe center; gap: 8px; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px; scrollbar-width: none; }}
+.tabs a {{ flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: 18px;
+  background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 550; text-decoration: none; white-space: nowrap; }}
 .tabs a:hover {{ background: var(--line); }}
 .tabs a[aria-current="page"] {{ background: var(--accent); color: #fff; }}
+.tabs .n {{ font-size: 13px; font-weight: 600; color: var(--mute); font-variant-numeric: tabular-nums; }}
+.tabs a[aria-current="page"] .n {{ color: var(--accent); background: #fff; border-radius: 10px; padding: 0 6px; line-height: 20px; }}
 .tabs a {{ position: relative; }}
 .tabs a::after {{ content: ""; position: absolute; inset: -4px 0; }}
 .tabs {{ padding-block: 4px; margin-top: -4px; mask-image: linear-gradient(to left, transparent, #000 16px);
   -webkit-mask-image: linear-gradient(to left, transparent, #000 16px); }}
-.tabs .sm {{ display: none; }}
-@media (max-width: 479px) {{ .tabs {{ gap: 4px; }} .tabs a {{ padding: 0 10px; }} .tabs .lg {{ display: none; }} .tabs .sm {{ display: inline; }} }}
+@media (max-width: 479px) {{ .tabs {{ gap: 4px; }} .tabs a {{ gap: 5px; padding: 0 10px; }} .bar .since .lg {{ display: none; }} }}
 @media (max-width: 379px) {{ .tabs a {{ padding: 0 8px; }} }}
 .bar .tabs {{ grid-area: tabs; margin: 0 -16px; padding: 4px 16px 12px; }}
 .tools {{ display: flex; align-items: center; gap: 12px; }}
@@ -454,12 +458,13 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
 /* Entry view: use the full viewport. Markdown keeps a reading measure; the agent frame can use the column. */
 .pane-resize {{ display: none; }}
 @media (min-width: 1100px) {{
-  .split {{ --bar-h: 57px; }}
-  .split .bar-in {{ max-width: none; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 56px;
+  :root {{ --bar-h: 57px; }}
+  .bar-in {{ grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 56px;
     grid-template-areas: "lead tabs tools"; column-gap: 16px; }}
-  .split .bar .tabs {{ margin: 0; padding: 4px 0; mask-image: none; -webkit-mask-image: none; }}
-  /* One row shares its width with the tabs: a shorter picker keeps all five clear at 1100px. */
-  .split .proj select {{ max-width: 180px; }}
+  .split .bar-in {{ max-width: none; }}
+  .bar .tabs {{ margin: 0; padding: 4px 0; mask-image: none; -webkit-mask-image: none; }}
+  /* One row shares its width with the tabs: a shorter picker keeps all view pills clear at 1100px. */
+  .proj select {{ max-width: 180px; }}
   .split-body {{ display: grid; grid-template-columns: var(--pane-w, 300px) minmax(0, 1fr); max-width: none; margin: 0; min-height: calc(100vh - var(--bar-h)); }}
   .split.pane-collapsed .split-body {{ grid-template-columns: minmax(0, 1fr); }}
   .pane {{ display: block; position: sticky; top: var(--bar-h); height: calc(100vh - var(--bar-h)); overflow-y: auto; border-right: 1px solid var(--line); }}
@@ -503,7 +508,7 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
    List label give way, so the picker keeps room for a name. Below 480px (a phone) the picker gives way too.
    It is on the feed's bar, and the entry's list still follows the project it picked. */
 @media (max-width: 639px) {{
-  .split .bar .count, .split .pane-toggle .lg {{ display: none; }}
+  .split .bar .since, .split .pane-toggle .lg {{ display: none; }}
   .split .pane-toggle {{ padding: 0 9px; }}
 }}
 @media (max-width: 479px) {{
@@ -1132,6 +1137,21 @@ def _finished_choice(qs: dict, cookie_header: str | None) -> tuple[bool, str | N
     return _cookie(cookie_header, FINISHED_COOKIE) == "1", None
 
 
+def _seen_choice(cookie_header: str | None) -> tuple[datetime | None, str]:
+    """The visitor's last-seen timestamp from ib_seen, and the Set-Cookie recording this visit."""
+    raw = _cookie(cookie_header, SEEN_COOKIE)
+    since: datetime | None = None
+    if raw:
+        try:
+            parsed = datetime.fromisoformat(raw)
+            since = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        except ValueError:
+            since = None
+    now = datetime.now(timezone.utc)
+    cookie = f"{SEEN_COOKIE}={now.strftime('%Y-%m-%dT%H:%M:%S.%fZ')}; Path=/; Max-Age={GROUP_MAX_AGE}; SameSite=Lax"
+    return since, cookie
+
+
 def _feed_spec(qs: dict, sort: str = "needs") -> dict:
     """Translate query-string view filters and sort choice into store.list_entries arguments."""
     if sort not in SORTS:
@@ -1152,6 +1172,8 @@ def _feed_spec(qs: dict, sort: str = "needs") -> dict:
             states = [] if state in HIDDEN_STATES else [state]
         else:
             states = list(ACTIVE_STATES)
+            if not kind:
+                kind = "ask"
         order = sort
     base = {
         "kind": kind,
@@ -1419,9 +1441,18 @@ def _avatar(row: dict, small: bool = False, kind: bool = False) -> str:
     )
 
 
-def _bar(left: str, count: int | None, tools: str = "", tabs: str = "", picker: str = "") -> str:
-    """The top bar: left (title or Back) with the project picker, the view pills, and the waiting count with the page's tools."""
-    right = f'<span class="count">{count} waiting</span>' if count else ""
+def _bar(
+    left: str,
+    since: tuple[int, str] | None = None,
+    tools: str = "",
+    tabs: str = "",
+    picker: str = "",
+) -> str:
+    """The top bar: left (title or Back) with the project picker, the view pills, and new-since count with tools."""
+    right = (
+        f'<span class="since" role="status">{since[0]} new<span class="lg"> since {_esc(since[1])}</span></span>'
+        if since and since[0] > 0 else ""
+    )
     return (
         f'<header class="bar"><div class="bar-in"><div class="lead">{left}{picker}</div>{tabs}'
         f'<div class="tools">{right}{tools}</div></div></header>'
@@ -1504,17 +1535,19 @@ def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool =
     )
 
 
-TABS = (("Active", "/", {}), ('<span class="lg">Needs answer</span><span class="sm">To answer</span>', "/?kind=ask&state=open", {"kind": "ask", "state": "open"}),
-        ("Info", "/?kind=post", {"kind": "post"}), ("History", "/?history=1", {"history": "1"}), ("Topics", "/topics", {}))
+TABS = (
+    ("To answer", "/", {}),
+    ("Updates", "/?kind=post", {"kind": "post"}),
+    ("Done", "/?history=1", {"history": "1"}),
+    ("Topics", "/topics", {}),
+)
 
 
 def _tab(current: dict) -> tuple[str, dict]:
-    """The tab a view belongs to. History holds any kind; otherwise the kind picks Info or Needs answer."""
+    """The tab a view belongs to. Done holds any kind; kind=post picks Updates; everything else is To answer."""
     if current.get("history"):
-        pick = 3
-    elif current.get("kind") == "post":
         pick = 2
-    elif current.get("kind") == "ask":
+    elif current.get("kind") == "post":
         pick = 1
     else:
         pick = 0
@@ -1529,13 +1562,22 @@ def _tab_href(href: str, base: str) -> str:
     return base + (f"?{query}" if query else "")
 
 
-def _tabs(home: str, base: str = "/") -> str:
-    """The view tabs, with the one at home marked current."""
+def _tabs(home: str, base: str = "/", counts: tuple[int, int] = (0, 0)) -> str:
+    """The view tabs, with the one at home marked current and answerable/unread counts on To answer and Updates."""
     mark = ' aria-current="page"'
-    tabs = "".join(
-        f'<a href="{_tab_href(href, base)}"{mark if href == home else ""}>{label}</a>' for label, href, _ in TABS
-    )
-    return f'<nav class="tabs" aria-label="Views">{tabs}</nav>'
+    to_answer, updates = counts
+    tabs = []
+    for label, href, _ in TABS:
+        count = to_answer if href == "/" else (updates if href == "/?kind=post" else 0)
+        badge = f' <span class="n">{count}</span>' if count else ""
+        if href == "/" and count:
+            aria = f' aria-label="To answer, {count} question{"" if count == 1 else "s"}"'
+        elif href == "/?kind=post" and count:
+            aria = f' aria-label="Updates, {count} unread"'
+        else:
+            aria = ""
+        tabs.append(f'<a href="{_tab_href(href, base)}"{mark if href == home else ""}{aria}>{label}{badge}</a>')
+    return f'<nav class="tabs" aria-label="Views">{"".join(tabs)}</nav>'
 
 
 def _group_select(group: str) -> str:
@@ -1554,7 +1596,7 @@ def _sort_select(sort: str) -> str:
 
 def _nav(
     qs: dict, intents: list[tuple[str, str]] = (), group: str = "none",
-    sort: str = "needs", base: str = "/",
+    sort: str = "needs", base: str = "/", counts: tuple[int, int] = (0, 0),
 ) -> tuple[str, str]:
     """The view tabs, and the filter button and panel that sit in the header bar.
 
@@ -1566,7 +1608,18 @@ def _nav(
     # The filter panel narrows the current tab: it keeps the tab's history, and counts
     # only what differs from the tab. Group by is a view, so it is never counted.
     hidden = '<input type="hidden" name="history" value="1">' if current.get("history") else ""
-    on = sum(1 for key in ("kind", "engine", "state", "intent") if _query_value(qs, key) != want.get(key))
+    on = sum(
+        1 for key in ("kind", "engine", "state", "intent")
+        if (
+            (_query_value(qs, key) or "ask") != "ask"
+            if key == "kind" and home == "/" and not current.get("history")
+            else (
+                _query_value(qs, key) not in (None, "open")
+                if key == "state" and home == "/" and not current.get("history") and _query_value(qs, "kind") in (None, "ask")
+                else _query_value(qs, key) != want.get(key)
+            )
+        )
+    )
     intent = _query_value(qs, "intent")
     if intent and intent not in {value for value, _ in intents}:
         intents = [(intent, intent), *intents]
@@ -1596,15 +1649,12 @@ def _nav(
         + f'<div class="pair">{clear}<button class="btn go" type="submit">Apply</button></div>'
         "</form></details>"
     )
-    return _tabs(home, base), filters
-
-
-def _waiting(rows: list[dict]) -> int:
-    return sum(1 for row in rows if row["kind"] == "ask" and row["state"] == "open")
+    return _tabs(home, base, counts), filters
 
 
 def _feed_page(
-    rows: list[dict], qs: dict, error: str | None = None, banner: str = "", waiting: int | None = None,
+    rows: list[dict], qs: dict, error: str | None = None, banner: str = "",
+    counts: tuple[int, int] = (0, 0), since: tuple[int, str] | None = None,
     projects: list[str] = (), intents: list[tuple[str, str]] = (), group: str = "none", sort: str = "needs",
     next_cursor: str | None = None,
 ) -> str:
@@ -1638,14 +1688,13 @@ def _feed_page(
             body = '<p class="empty"><b>Nothing here</b>Nothing matches this view.</p>'
         else:
             body = (
-                '<p class="empty"><b>All caught up</b>New questions and reports land here. '
-                'Answered questions and read reports are in <a href="/?history=1">History</a>.</p>'
+                '<p class="empty"><b>All caught up</b>New questions land here. '
+                'Answered questions and read reports are in <a href="/?history=1">Done</a>.</p>'
             )
-    count = _waiting(rows) if waiting is None else waiting
-    tabs, filters = _nav(qs, intents, group, sort)
+    tabs, filters = _nav(qs, intents, group, sort, counts=counts)
     return (
         _HEAD.format(title="Inbox", body="")
-        + _bar("<h1>Inbox</h1>", count, filters, tabs, _project_picker(qs, projects))
+        + _bar("<h1>Inbox</h1>", since, filters, tabs, _project_picker(qs, projects))
         + "<main>"
         + line
         + err
@@ -1916,7 +1965,7 @@ def _step(next_id: str | None, vq: str = "") -> str:
 
 
 def _entry_page(
-    entry: dict, error: str | None = None, frame_origin: str | None = None, waiting: int | None = None,
+    entry: dict, error: str | None = None, frame_origin: str | None = None, counts: tuple[int, int] = (0, 0),
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
     qs: dict | None = None, projects: list[str] = (), intents: list[tuple[str, str]] = (), sort: str = "needs",
 ) -> str:
@@ -1941,10 +1990,10 @@ def _entry_page(
     kind = "Report" if entry["kind"] == "post" else ("Question" if entry.get("priority") == "urgent" else "Normal priority")
     body = ' class="split"' if sidebar is not None else ""
     base = f"/e/{quote(entry['id'])}"
-    tabs, filters = _nav(qs or {}, intents, sort=sort, base=base)
+    tabs, filters = _nav(qs or {}, intents, sort=sort, base=base, counts=counts)
     tools = filters + ((_PANE_TOGGLE + _step(next_id, vq)) if sidebar is not None else _step(next_id, vq))
     picker = _project_picker(qs or {}, projects, base)
-    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), waiting, tools, tabs, picker)]
+    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
     if sidebar is not None:
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
@@ -2182,7 +2231,10 @@ def _tree_node(view: topic_graph.View, seen: set[str]) -> str:
     )
 
 
-def _topics_page(views: list[topic_graph.View] | None, finished: bool, waiting: int | None = None) -> str:
+def _topics_page(
+    views: list[topic_graph.View] | None, finished: bool,
+    counts: tuple[int, int] = (0, 0), since: tuple[int, str] | None = None,
+) -> str:
     """The Topics tab: every intent and what's under it, as an outline. views is None when the registry didn't answer."""
     if views is None:
         body = '<p class="notice warn">The agent registry didn\'t answer, so the topics can\'t be shown. Reload to try again.</p>'
@@ -2199,7 +2251,7 @@ def _topics_page(views: list[topic_graph.View] | None, finished: bool, waiting: 
             body = f'<p class="empty"><b>{empty}</p>' + body
     return (
         _HEAD.format(title="Topics", body="")
-        + _bar("<h1>Inbox</h1>", waiting, tabs=_tabs("/topics"))
+        + _bar("<h1>Inbox</h1>", since, tabs=_tabs("/topics", counts=counts))
         + "<main>"
         + body
         + "</main>"
@@ -2207,15 +2259,44 @@ def _topics_page(views: list[topic_graph.View] | None, finished: bool, waiting: 
     )
 
 
-def open_count(conn, project: str | None = None) -> int:
-    """Open questions: every project's, or only project's when it names one."""
+def tab_counts(conn, project: str | None = None) -> tuple[int, int]:
+    """Counts for To answer (open questions answerable now) and Updates (unread posts)."""
+    where_proj = " AND project = %s" if project else ""
+    params = (project,) if project else ()
+    row = conn.execute(
+        f"""
+        SELECT
+            count(*) FILTER (
+                WHERE kind = 'ask' AND state = 'open'
+                  AND COALESCE(delivery->>'reachability', '') NOT IN ('held', 'unreachable')
+            ) AS to_answer,
+            count(*) FILTER (WHERE kind = 'post' AND state = 'unread') AS updates
+        FROM entries
+        WHERE state IN ('open', 'unread'){where_proj}
+        """,
+        params,
+    ).fetchone()
+    return (row["to_answer"], row["updates"]) if row else (0, 0)
+
+
+def new_since_count(conn, since: datetime | None, project: str | None = None) -> int:
+    """Active entries created after `since`, scoped to `project` when picked."""
+    if since is None:
+        return 0
+    where_proj = " AND project = %s" if project else ""
+    params: list = [since, list(ACTIVE_STATES)]
     if project:
-        row = conn.execute(
-            "SELECT count(*) AS n FROM entries WHERE kind = 'ask' AND state = 'open' AND project = %s", (project,),
-        ).fetchone()
-    else:
-        row = conn.execute("SELECT count(*) AS n FROM entries WHERE kind = 'ask' AND state = 'open'").fetchone()
-    return row["n"]
+        params.append(project)
+    row = conn.execute(
+        f"""
+        SELECT count(*) AS n FROM entries
+        WHERE created_at > %s
+          AND state = ANY(%s)
+          AND delivery->>'dismissed' IS DISTINCT FROM 'true'{where_proj}
+        """,
+        params,
+    ).fetchone()
+    return row["n"] if row else 0
 
 
 def dismiss(conn, entry_id: str) -> None:
@@ -2290,31 +2371,39 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/":
             group, group_cookie = _group_choice(qs, self.headers.get("Cookie"))
             sort, sort_cookie = _sort_choice(qs, self.headers.get("Cookie"))
+            after = _query_value(qs, "after")
+            since, seen_cookie = _seen_choice(self.headers.get("Cookie"))
             with db.connect() as conn:
                 from agent_inbox.notify import urgent_counts
                 projects = store.list_projects(conn)
                 project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
                 qs = _scoped(qs, project)
-                rows, next_cursor = load_feed_page(conn, qs, sort, after=_query_value(qs, "after"))
+                rows, next_cursor = load_feed_page(conn, qs, sort, after=after)
                 # The intent filter offers the intents in the view before it narrows it.
                 intents = load_feed_intents(conn, qs, sort)
-                banner, waiting = urgent_counts(conn, project), open_count(conn, project)
+                banner, counts = urgent_counts(conn, project), tab_counts(conn, project)
+                new_n = new_since_count(conn, since, project)
+                since_info = (new_n, _hour(since)) if (since and new_n > 0) else None
+            cookies = [c for c in (group_cookie, sort_cookie, None if after else seen_cookie) if c]
             self._html(200, _feed_page(
-                rows, qs, banner=banner, waiting=waiting, projects=projects, intents=intents,
+                rows, qs, banner=banner, counts=counts, since=since_info, projects=projects, intents=intents,
                 group=group, sort=sort, next_cursor=next_cursor,
-            ), cookie=[c for c in (group_cookie, sort_cookie) if c])
+            ), cookie=cookies)
             return
         if method == "GET" and path == "/topics":
             finished, cookie = _finished_choice(qs, self.headers.get("Cookie"))
+            since, _ = _seen_choice(self.headers.get("Cookie"))
             # The registry call runs before the store connection opens, so a slow registry never holds one.
             tree = topics.graph()
             with db.connect() as conn:
                 views = None
                 if tree is not None:
                     views = topic_graph.build(tree, store.entry_states(conn, topic_graph.asked_entries(tree)))
-                # The outline is every project's; the count, like every tab's, is the picked project's.
+                # The outline is every project's; the counts, like every tab's, are the picked project's.
                 project, _ = _project_choice({}, self.headers.get("Cookie"), store.list_projects(conn))
-                self._html(200, _topics_page(views, finished, waiting=open_count(conn, project)), cookie=cookie)
+                new_n = new_since_count(conn, since, project)
+                since_info = (new_n, _hour(since)) if (since and new_n > 0) else None
+                self._html(200, _topics_page(views, finished, counts=tab_counts(conn, project), since=since_info), cookie=cookie)
             return
         art = re.fullmatch(r"/e/([^/]+)/a/([^/]+)", path)
         if method == "GET" and art:
@@ -2396,9 +2485,9 @@ class InboxHandler(BaseHTTPRequestHandler):
                 next_id = after
             else:
                 next_id = default_next
-            waiting, related = open_count(conn, project), store.same_topic(conn, entry)
+            counts, related = tab_counts(conn, project), store.same_topic(conn, entry)
         self._html(status, _entry_page(
-            entry, error, _frame_origin(self.headers.get("Host")), waiting, sidebar=listed,
+            entry, error, _frame_origin(self.headers.get("Host")), counts, sidebar=listed,
             next_id=next_id, related=related, qs=view, projects=projects, intents=intents, sort=sort,
         ), cookie=cookie)
 
@@ -2481,7 +2570,7 @@ class InboxHandler(BaseHTTPRequestHandler):
                 rows, next_cursor = load_feed_page(conn, view, sort)
                 self._html(409, _feed_page(
                     rows, view, message, banner=urgent_counts(conn, project),
-                    waiting=open_count(conn, project), projects=projects,
+                    counts=tab_counts(conn, project), projects=projects,
                     intents=load_feed_intents(conn, view, sort), group=group, sort=sort,
                     next_cursor=next_cursor,
                 ))
