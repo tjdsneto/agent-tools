@@ -4,7 +4,7 @@ One folder per harness. Every folder is mounted by the same entry point, `instal
 
 | Folder | Harness | Manifest | Hooks | Installed to |
 |---|---|---|---|---|
-| `.claude-plugin/` | Claude Code | `plugin.json` | `hooks/hooks.json` (SessionStart, UserPromptSubmit, PreToolUse, Stop, SessionEnd) | `~/.claude/settings.json` (`enabledPlugins`, `extraKnownMarketplaces`) + `~/.claude/plugins/known_marketplaces.json` |
+| `.claude-plugin/` | Claude Code | `plugin.json` | `hooks/hooks.json` (SessionStart, UserPromptSubmit, PreToolUse, Stop, SessionEnd) | `~/.claude/settings.json` (`enabledPlugins`, `extraKnownMarketplaces`) + `~/.claude/plugins/known_marketplaces.json`, then `claude plugin install agent-registry@agent-registry --scope user` |
 | `.codex-plugin/` | Codex | `plugin.json` | `hooks.json` (SessionStart, UserPromptSubmit, Stop, SessionEnd) | `~/.codex/config.toml` (marketplace + enabled plugin) + `~/.codex/hooks.json` |
 | `cursor/` | Cursor | — | `hooks.json` (sessionStart, beforeSubmitPrompt, stop, sessionEnd, subagentStart, subagentStop) | merged into `~/.cursor/hooks.json` |
 | `antigravity/` | Antigravity (`agy`) | `plugin.json` (declares `./skills/`) | root `hooks.json`, one named hook `agent-registry` (SessionStart, PreInvocation, Stop) | `agy plugin install` → `~/.gemini/config/plugins/agent-registry` |
@@ -22,11 +22,12 @@ Claude Code's marketplace manifest sits one level up, at `../.claude-plugin/mark
 modules/registry/plugin/install
 ```
 
-That one script writes every target above. It is idempotent: it replaces the managed entries and keeps unrelated config (other Cursor events, other Antigravity named hooks such as `impeccable`, unrelated dsh patches).
+That one script writes every target above. The repo's `install.sh` runs it with the other module hook installers. It is idempotent: it replaces the managed entries and keeps unrelated config (other Cursor events, other Antigravity named hooks such as `impeccable`, unrelated dsh patches).
 
 Details worth knowing:
 
 - **Claude / Codex / Cursor** hooks can point into the repo directly, so the repo is the live source.
+- **Claude Code**: on a fresh HOME the settings keys alone leave the plugin out of `claude plugin list` (checked on Claude Code 2.1.337). So the script runs `claude plugin install agent-registry@agent-registry --scope user` when `claude` is on `PATH`, and prints that command otherwise. The marketplace is a directory, so the plugin loads in place from this checkout and a repeat install reports "already installed". A failed install warns and the script goes on.
 - **Antigravity** copies the plugin into `~/.gemini/config/plugins/`, so `antigravity/build.py stage` renders an absolute `registry-hook` path and copies the shared skill in. `agy plugin install` refuses a symlink that leaves the plugin folder. A later install replaces the copy.
 - **DeepSeek** mounts the Cordis package, so the overlay must name the **entry file** (`dsh/index.js`) — a directory fails `ERR_UNSUPPORTED_DIR_IMPORT`.
 
