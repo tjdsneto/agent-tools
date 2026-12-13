@@ -204,11 +204,14 @@ def test_ask_and_post_print_the_entry_link(inbox_db, monkeypatch, capsys):
     assert posted["url"] == f"https://inbox.example:8444/e/{posted['entry']}"
 
 
-def test_the_link_falls_back_to_localhost_without_installed_origin(monkeypatch, tmp_path):
+def test_the_link_falls_back_to_localhost_without_tailscale(monkeypatch):
     from agent_inbox import links
-
     monkeypatch.delenv("INBOX_UI_ORIGIN", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
+
+    def no_tailscale(*args, **kwargs):
+        raise OSError("no tailscale")
+
+    monkeypatch.setattr(links.subprocess, "run", no_tailscale)
     assert links.entry_url("ib-abcd") == "http://127.0.0.1:8797/e/ib-abcd"
 
 

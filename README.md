@@ -11,8 +11,6 @@ cd ~/projects/agent-tools && ./install.sh
 
 macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, builds the Python modules' virtualenvs, and loads the launchd agents.
 
-To enable tailnet access to the inbox after installation, run `./install.sh --serve-inbox` from the checkout that installed the inbox, on a signed-in Tailscale node with HTTPS enabled. It configures HTTPS ports 8444 (inbox) and 8445 (sandboxed previews) and reloads the inbox LaunchAgent. The base installer uses loopback origins on a fresh install and retains existing tailnet origins on reinstall.
-
 ## The tools
 
 **Works in** lists the engines whose agents can use the tool: **C** Claude Code, **Cu** Cursor, **Cx** Codex, **H** Hermes, **Ag** Antigravity (`agy`), **Dsh** DeepSeek Harness. A tool's skill tells agents when and how to use it. Bringing the Claude-only ones to Cursor is [#11](https://github.com/tjdsneto/agent-tools/issues/11).
