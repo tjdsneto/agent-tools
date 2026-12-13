@@ -124,6 +124,7 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "waiter_pid": row["waiter_pid"],
         "delivery": row.get("delivery") or {},
         "topic_path": row.get("topic_path"),
+        "blocker": row.get("blocker"),
     }
     if row["kind"] == "post":
         entry["class"] = row.get("post_class", "report")
@@ -198,6 +199,7 @@ def create_entry(
         "summary": req.get("summary"), "detail": req.get("detail"), "html": req.get("html"),
         "control": _jsonb(req.get("control")), "source": _jsonb(req.get("source")),
         "expires_at": req.get("expires_at"), "state": state, "topic_path": _jsonb(path),
+        "blocker": req.get("blocker"),
     }
     for _ in range(ID_ATTEMPTS):
         params["id"] = new_id()
@@ -220,10 +222,11 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
     return conn.execute(
         """
         INSERT INTO entries (id, kind, post_class, engine, model, session_id, cwd, project, script, priority, mode,
-                             title, summary, detail, html, control, source, expires_at, state, topic_path, asker_identity)
+                             title, summary, detail, html, control, source, expires_at, state, topic_path, asker_identity,
+                             blocker)
         VALUES (%(id)s, %(kind)s, %(post_class)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
                 %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
-                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s)
+                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s)
         ON CONFLICT (id) DO NOTHING
         RETURNING id
         """,
@@ -457,10 +460,13 @@ def _entries_where(
     intent: str | None = None,
     exclude_dismissed: bool = False,
     exclude_activity: bool = False,
+    blocker: str | None = None,
 ) -> tuple[list[str], list[Any]] | None:
     where: list[str] = []
     params: list[Any] = []
-    for col, val in (("kind", kind), ("project", project), ("engine", engine), ("session_id", session_id)):
+    for col, val in (
+        ("kind", kind), ("project", project), ("engine", engine), ("session_id", session_id), ("blocker", blocker),
+    ):
         if val is not None:
             where.append(f"{col} = %s")
             params.append(val)
@@ -490,6 +496,7 @@ def list_entries(
     intent: str | None = None,
     exclude_dismissed: bool = False,
     exclude_activity: bool = False,
+    blocker: str | None = None,
     limit: int | None = 50,
     newest: bool = False,
     order: str | None = None,
@@ -504,7 +511,7 @@ def list_entries(
     built = _entries_where(
         kind=kind, states=states, project=project, engine=engine,
         session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
-        exclude_activity=exclude_activity,
+        exclude_activity=exclude_activity, blocker=blocker,
     )
     if built is None:
         return []
@@ -708,6 +715,44 @@ def answer(
         except OSError as exc:
             print(f"telegram note failed: {exc}", file=sys.stderr)
     return {"entry": entry_id, "state": state, **payload}
+
+
+def blocked_with(conn: psycopg.Connection, entry: dict) -> list[dict]:
+    """The other open questions waiting on the same blocker as this one, oldest first."""
+    if entry.get("kind") != "ask" or not entry.get("blocker"):
+        return []
+    rows = conn.execute(
+        "SELECT * FROM entries WHERE kind = 'ask' AND state = 'open' AND blocker = %s AND id <> %s "
+        "AND delivery->>'dismissed' IS DISTINCT FROM 'true' ORDER BY created_at, id",
+        (entry["blocker"], entry["id"]),
+    ).fetchall()
+    return [{k: v for k, v in _shape(r).items() if k not in LIST_HIDDEN} for r in rows]
+
+
+def answer_blocker(
+    conn: psycopg.Connection,
+    entry_id: str,
+    value: Any,
+    *,
+    comment: str | None = None,
+    via: str = "web",
+) -> dict:
+    """Answer this question, then every other open question on the same blocker with the same answer.
+
+    Each asker gets its own answer and delivery, as if it had been answered alone. This one must
+    take the answer (its errors raise). Another one that cannot (its options differ, its session
+    is held, it closed meanwhile) is skipped and stays open, and the result names why."""
+    entry = get_entry(conn, entry_id)
+    others = blocked_with(conn, entry)
+    result = answer(conn, entry_id, value, comment=comment, via=via)
+    answered, skipped = [entry_id], []
+    for other in others:
+        try:
+            answer(conn, other["id"], value, comment=comment, via=via)
+            answered.append(other["id"])
+        except (ConflictError, ValidationError, NotFoundError) as exc:
+            skipped.append({"entry": other["id"], "reason": str(exc)})
+    return {**result, "blocker": entry.get("blocker"), "answered": answered, "skipped": skipped}
 
 
 def _set_state(conn: psycopg.Connection, row: dict, to: str, **extra: Any) -> None:

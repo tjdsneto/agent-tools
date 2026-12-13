@@ -92,6 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--project")
     ls.add_argument("--engine", choices=ENGINES)
     ls.add_argument("--session-id")
+    ls.add_argument("--blocker", help="only questions waiting on this blocker key")
     ls.add_argument("--limit", type=int, default=50)
     ls.add_argument("--json", action="store_true")
 
@@ -111,6 +112,10 @@ def build_parser() -> argparse.ArgumentParser:
     ans.add_argument("--value", action="append", required=True, help="repeat for multi")
     ans.add_argument("--comment")
     ans.add_argument("--via", choices=VIAS, default="cli")
+    ans.add_argument(
+        "--all-blocked", action="store_true",
+        help="also answer every other open question on the same blocker key",
+    )
 
     fu = sub.add_parser("followup")
     fu.add_argument("id")
@@ -266,11 +271,13 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         elif cmd == "list":
             rows = store.list_entries(
                 conn, kind=args.kind, states=args.states, project=args.project,
-                engine=args.engine, session_id=args.session_id, limit=args.limit,
+                engine=args.engine, session_id=args.session_id, blocker=args.blocker, limit=args.limit,
             )
             return (rows if args.json else _table(rows)), EXIT_OK
         elif cmd == "answer":
             value = args.value[0] if len(args.value) == 1 else args.value
+            if args.all_blocked:
+                return store.answer_blocker(conn, args.id, value, comment=args.comment, via=args.via), EXIT_OK
             return store.answer(conn, args.id, value, comment=args.comment, via=args.via), EXIT_OK
         elif cmd == "followup":
             return store.add_followup(conn, args.id, args.text, via=args.via), EXIT_OK

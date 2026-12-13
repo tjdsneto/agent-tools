@@ -16,6 +16,9 @@ from agent_inbox.errors import ValidationError
 
 SOURCE_KEYS = {"kind", "ref", "url"}
 TOPIC_ID = re.compile(r"tp-[a-z0-9]+")
+# A shared blocker's key, e.g. "ana:main-checkout-dirty". One token, so two askers cannot
+# spell the same blocker two ways with different spacing.
+BLOCKER_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}")
 
 
 def _options(ctype: str, options: Any) -> list[dict]:
@@ -175,6 +178,13 @@ def validate_request(raw: Any, kind: str) -> dict:
         "expires_at": _expires(raw.get("expires_at")),
         "topic": topic,
     }
+    blocker = raw.get("blocker")
+    if blocker is not None:
+        if kind != "ask":
+            raise ValidationError("only a question takes a blocker")
+        if not (isinstance(blocker, str) and BLOCKER_KEY.fullmatch(blocker)):
+            raise ValidationError("blocker must be one token like ana:main-checkout-dirty (letters, digits, . _ : / @ -)")
+        out["blocker"] = blocker
     if kind == "ask":
         if "control" not in raw:
             raise ValidationError("ask needs a control")
