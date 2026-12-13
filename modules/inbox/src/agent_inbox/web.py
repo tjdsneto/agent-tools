@@ -135,6 +135,9 @@ main {{ max-width: var(--col); margin: 0 auto; padding: 20px max(16px, env(safe-
 .notice.err {{ background: var(--red-t); color: var(--red-i); }}
 .notice.warn {{ background: var(--amber-t); color: var(--amber-i); }}
 .notice a {{ color: inherit; font-weight: 600; }}
+.notice.blocker p {{ margin: 0; }}
+.notice.blocker .blocked {{ padding: 4px 0 0; color: inherit; }}
+.notice.blocker .blocked a {{ color: inherit; text-decoration: underline; }}
 .notice code {{ font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / .08); }}
 @media (prefers-color-scheme: dark) {{ .notice code {{ background: rgb(255 255 255 / .1); }} }}
 .chip {{ display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 13px;
@@ -252,6 +255,13 @@ form.dismiss .btn {{ width: 100%; min-height: 50px; }}
 .row-body {{ flex: 1; min-width: 0; }}
 .row-body.has-origin .row {{ padding-bottom: 4px; }}
 .row-origin {{ padding: 0 16px 12px 56px; }}
+.blocked {{ display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; padding: 0 16px 10px 56px;
+  color: var(--mute); font-size: 13px; }}
+.blocked a {{ display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); font-weight: 600;
+  font-variant-numeric: tabular-nums; text-decoration: none; }}
+.blocked a:hover {{ text-decoration: underline; }}
+.blocked:has(+ .row-origin) {{ padding-bottom: 2px; }}
+.pane .blocked {{ padding-left: 68px; }}
 .pane .row-origin {{ padding-left: 68px; }}
 .pane .row-body:has(.row[aria-current="page"]) {{ background: var(--line); }}
 .entry-origin {{ margin: 0 0 12px; }}
@@ -1350,7 +1360,7 @@ def _by_day(rows: list[dict], vq: str = "") -> str:
 def _grouped(groups: list[grouping.Group], vq: str = "", *, show_project: bool = True) -> str:
     """Group by: one section per group with a one-line heading; tree nests forked intents one level."""
     def rows(items: list[dict]) -> str:
-        return ('<ul class="list">' + "".join(_card(row, vq=vq) for row in items) + "</ul>") if items else ""
+        return ('<ul class="list">' + _cards(items, vq) + "</ul>") if items else ""
 
     def heading(group: grouping.Group, tag: str) -> str:
         project = _who(group.lead) if show_project and group.key and tag == "h2" else ""
@@ -1553,8 +1563,28 @@ _PANE_TOGGLE = (
 )
 
 
-def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "") -> str:
-    """One feed row. vq is the view its link keeps, so the entry page lists the same feed."""
+def _cards(rows: list[dict], vq: str = "") -> str:
+    """Feed rows, with open questions on the same blocker folded into one row (grouping.clusters)."""
+    return "".join(_card(lead, vq=vq, members=members) for lead, members in grouping.clusters(rows))
+
+
+def _blocked_line(members: list[dict], vq: str = "") -> str:
+    """Under a clustered row: what each question in it blocks, each a link to that question."""
+    links = "".join(
+        f'<a href="/e/{_esc(row["id"])}{_esc(vq)}" title="{_esc(row["title"])}">{_esc(grouping.blocked_item(row))}</a>'
+        for row in members
+    )
+    key = grouping.blocker_of(members[0]) or ""
+    return f'<p class="blocked" title="{_esc(key)}"><span>Blocks</span>{links}</p>'
+
+
+def _card(
+    row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "",
+    members: list[dict] | None = None,
+) -> str:
+    """One feed row. vq is the view its link keeps, so the entry page lists the same feed.
+    members: the open questions on this row's blocker, itself first; more than one makes it a cluster."""
+    cluster = members if members and len(members) > 1 else None
     pill = _session_pill(row)
     answer = row.get("answer") or {}
     said = f"You: {_shown(row, answer.get('value'))}" if row["kind"] == "ask" and answer else ""
@@ -1573,19 +1603,26 @@ def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool =
         last = f'<span class="ctx-last">{"&nbsp;› " if lead else ""}{_esc(names[-1])}</span>'
         line = f'<span class="ctx" title="{_esc(ctx[1])}">{more}{lead}{last}</span>'
     has = " has-ctx" if ctx else ""
+    if cluster:
+        # One box for the whole cluster: /batch splits the comma-joined ids.
+        ids, label = ",".join(m["id"] for m in cluster), f"Select the {len(cluster)} questions on this blocker"
+    else:
+        ids, label = row["id"], f"Select {row['id']}"
     box = (
-        f'<label class="pick"><input type="checkbox" name="id" value="{_esc(row["id"])}" aria-label="Select {_esc(row["id"])}"></label>'
+        f'<label class="pick"><input type="checkbox" name="id" value="{_esc(ids)}" aria-label="{_esc(label)}"></label>'
         if pick else ""
     )
     here = ' aria-current="page"' if current else ""
+    blocked = _blocked_line(cluster, vq) if cluster else ""
+    count = f'<span class="chip">{len(cluster)} questions</span>' if cluster else ""
     origin = f'<div class="row-origin">{pill}</div>' if pill else ""
-    wrapper = "row-body has-origin" if pill else "row-body"
+    wrapper = "row-body has-origin" if pill or cluster else "row-body"
     return (
         f'<li class="item">{box}<div class="{wrapper}">'
         f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>{_avatar(row, kind=True)}<b>{_esc(row["title"])}</b>{line}'
         f'<time>{_esc(_hour(row.get("created_at")) if by_day else _clock(row.get("created_at")))}</time>'
         f'<small>{meta}<span class="rid"> · <span class="id">{_esc(row["id"])}</span></span></small>'
-        f'<span class="chips">{_urgent(row)}{_chip(row)}</span></a>{origin}</div>'
+        f'<span class="chips">{_urgent(row)}{_chip(row)}{count}</span></a>{blocked}{origin}</div>'
         "</li>"
     )
 
@@ -1794,7 +1831,7 @@ def _feed_page(
         elif _query_value(qs, "history") == "1":
             listing = _by_day(rows, vq)
         else:
-            listing = '<ul class="list">' + "".join(_card(row, vq=vq) for row in rows) + "</ul>"
+            listing = '<ul class="list">' + _cards(rows, vq) + "</ul>"
         more = ""
         if next_cursor:
             params = {**_view(qs), "after": next_cursor}
@@ -2083,6 +2120,20 @@ def _on_topic(related: list[dict], vq: str = "") -> str:
     return f'<section class="ontopic" aria-label="On this topic"><h2>On this topic</h2><ul>{items}</ul></section>'
 
 
+def _blocker_notice(entry: dict, blocked: list[dict], vq: str = "") -> str:
+    """Above the answer form: the answer also goes to every other question on the same blocker."""
+    # Oldest first, as the feed's cluster row lists them.
+    group = sorted([entry, *blocked], key=lambda row: (str(row.get("created_at") or ""), row["id"]))
+    others = len(blocked)
+    asks = "question waits" if others == 1 else "questions wait"
+    return (
+        f'<div class="notice blocker"><p>{others} other {asks} on the same blocker '
+        f'(<code>{_esc(entry.get("blocker") or "")}</code>). Your answer goes to all {len(group)}.</p>'
+        + _blocked_line(group, vq)
+        + "</div>"
+    )
+
+
 def _step(next_id: str | None, vq: str = "") -> str:
     """The Next button: the entry after this one in the feed, or Finish, back to the inbox, at the end. J presses it.
 
@@ -2096,8 +2147,10 @@ def _entry_page(
     entry: dict, error: str | None = None, frame_origin: str | None = None, counts: tuple[int, int] = (0, 0),
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
     qs: dict | None = None, projects: list[str] = (), intents: list[tuple[str, str]] = (), sort: str = "needs",
+    blocked: list[dict] | None = None,
 ) -> str:
     """One entry. sidebar is the feed, shown beside the entry on wide screens only.
+    blocked: the other open questions on this one's blocker (store.blocked_with); the answer goes to them too.
 
     qs is the view it was opened in (parse_qs form): the side list, the bar's pills and filters,
     Back, Next and Finish all keep it."""
@@ -2130,7 +2183,11 @@ def _entry_page(
     if sidebar is not None:
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
         listed = listed if any(row["id"] == entry["id"] for row in listed) else [entry, *listed]
-        rows = "".join(_card(row, pick=False, current=row["id"] == entry["id"], vq=vq) for row in listed)
+        # The pane folds a blocker's questions into one row like the feed; it is current when this entry is in it.
+        rows = "".join(
+            _card(lead, pick=False, current=any(m["id"] == entry["id"] for m in members), vq=vq, members=members)
+            for lead, members in grouping.clusters(listed)
+        )
         parts.append(
             '<div class="split-body"><nav class="pane" id="inbox-pane" aria-label="Inbox entries">'
             f'<ul class="list">{rows}</ul></nav>'
@@ -2203,6 +2260,8 @@ def _entry_page(
     if entry["kind"] == "ask" and entry["state"] == "open":
         delivery = entry.get("delivery") or {}
         parts.append(_closed_notice(delivery))
+        if blocked:
+            parts.append(_blocker_notice(entry, blocked, vq))
         # Unreachable: dismiss only — no disabled answer form competing with the way out.
         if delivery.get("reachability") == "unreachable":
             parts.append(_dismiss_form(entry["id"], then))
@@ -2630,9 +2689,11 @@ class InboxHandler(BaseHTTPRequestHandler):
             else:
                 next_id = default_next
             counts, related = tab_counts(conn, project), store.same_topic(conn, entry)
+            blocked = store.blocked_with(conn, entry)
         self._html(status, _entry_page(
             entry, error, _frame_origin(self.headers.get("Host")), counts, sidebar=listed,
             next_id=next_id, related=related, qs=view, projects=projects, intents=intents, sort=sort,
+            blocked=blocked,
         ), cookie=cookie)
 
     def _post_entry(
@@ -2647,11 +2708,14 @@ class InboxHandler(BaseHTTPRequestHandler):
                     values = form.get("value") or []
                     control = entry.get("control") or {}
                     value = values if control.get("type") == "multi" else (values[0] if values else "")
-                    store.answer(
+                    # A question on a shared blocker answers every open question on it at once.
+                    done = store.answer_blocker(
                         conn, entry_id, value,
                         comment=(form.get("comment") or [""])[0],
                         via="web",
                     )
+                    if after in done["answered"]:
+                        after = None
                 elif action == "dismiss":
                     dismiss(conn, entry_id)
                 elif action == "review":
@@ -2692,7 +2756,9 @@ class InboxHandler(BaseHTTPRequestHandler):
         applied = 0
         errors: list[str] = []
         with db.connect() as conn:
-            for entry_id in form.get("id") or []:
+            # A clustered row ticks every question on its blocker as one comma-joined value.
+            picked = [part for value in form.get("id") or [] for part in value.split(",") if part]
+            for entry_id in dict.fromkeys(picked):
                 try:
                     if action == "withdraw":
                         store.withdraw(conn, entry_id, note_later=True)

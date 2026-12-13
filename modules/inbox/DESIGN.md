@@ -499,6 +499,7 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 - **States:** hover fills with Cool Surface. An unread post shows an 8px Action Blue dot before the title. Order is open questions, then unread posts, then the rest. Done is newest first and grouped by day: a 13px/650 Grey Meta heading (Today, Yesterday, "Sun, Nov 22", with the year once it is not this one) that sticks below the bar, and rows under it show only the time.
 - **Context line:** when the row's entry has a topic path, a 12px Grey Meta line above the title names its last two steps, "Intent › Topic", with "… ›" in front of a longer path. One line; on a narrow row the middle name is cut with an ellipsis first and the topic keeps its room. The full path is its tooltip. Rows without a path have no line and keep their height.
 - **Group by:** the list toolbar's Group control (None, Project, Topic, Intent, Topic tree) splits the feed into sections under 13px/650 Grey Meta headings that stick below the bar, one line each (`"Project"`, `"Topic · project"`, or `"Intent · project"`). Topic tree nests forked intents one level under their root with a 13px/600 sub-heading, indented 16px on both phone and desktop. Sections with an open question come first; `"No project"` / `"No topic"` is last. Rows inside are unchanged. The choice travels in the URL and is kept in the `ib_group` cookie, and also applies to Done, where the sections replace the day headings.
+- **One row per blocker:** open questions that carry the same `blocker` key (a shared chore such as a dirty main checkout) fold into one row at the oldest one's place, in the feed, in every Group by section, and in the entry pane. The row shows the oldest question's title, a grey "N questions" chip after the state chip, and under the meta line a 13px Grey Meta line "Blocks 0080 0081 0083": what each question blocks (its ana item, else its source, else its id), each a 32px-tall Action Blue link to that question; the key is its tooltip. Its one checkbox selects every question in it, so Withdraw and Dismiss act on all of them. Answered or closed questions never fold.
 - **Empty:** centred Grey Meta text under a 17px ink "Nothing here".
 
 ### Entry header
@@ -527,7 +528,8 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 - **Disabled:** 45% opacity, not-allowed cursor, no press nudge.
 
 ### Notices
-- **Style:** 12px radius, 12px 14px padding, tint background with ink text. Warn is amber (held session, urgent-and-waiting banner); error is red (unreachable session; a failed action, with `role="alert"`). The base style is a blue info notice, but no page emits one today. A link inside inherits the notice ink at 600.
+- **Style:** 12px radius, 12px 14px padding, tint background with ink text. Warn is amber (held session, urgent-and-waiting banner); error is red (unreachable session; a failed action, with `role="alert"`). The base style is a blue info notice; the shared-blocker notice below is the one page that emits it. A link inside inherits the notice ink at 600.
+- **Shared blocker:** on an open question whose blocker other open questions share, a blue notice above the answer form says "N other questions wait on the same blocker (`key`). Your answer goes to all N+1." and lists them oldest first as the feed row does, as underlined links in the notice's ink. Sending answers every one of them with the same value and comment; one whose options cannot take that answer stays open.
 
 ### Answered card
 - **Character:** the receipt that closes the loop.
