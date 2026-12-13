@@ -31,9 +31,10 @@ def measured(conn, monkeypatch):
         store.create_entry(conn, "post", payload, script="autopilot", cwd="/work/ana")
     server = web.make_server("127.0.0.1", 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    widths = (*WIDTHS, 1280) if os.environ.get("ACTIVITY_SHOTS") else WIDTHS
     try:
         out = subprocess.check_output(
-            ["node", str(DRIVER), f"http://127.0.0.1:{server.server_address[1]}/?activity=1", *map(str, WIDTHS)],
+            ["node", str(DRIVER), f"http://127.0.0.1:{server.server_address[1]}/?activity=1", *map(str, widths)],
             text=True, env={**os.environ, "CHROME": CHROME}, timeout=90,
         )
     finally:
@@ -69,3 +70,8 @@ def test_tabs_are_centered_when_wrapped_at_phone_widths(measured):
         left_gap = tabs[0]["left"] - strip["left"]
         right_gap = strip["right"] - tabs[-1]["right"]
         assert abs(left_gap - right_gap) <= 2, (width, left_gap, right_gap, m)
+
+
+def test_activity_refresh_keeps_the_group_open(measured):
+    for width in WIDTHS:
+        assert measured[width]["activity"] == {"expanded": True, "reloadOffered": True}

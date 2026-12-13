@@ -573,9 +573,9 @@ const es = new EventSource("/events");
 let open = false, dirty = false, leaving = false;
 document.documentElement.classList.add("js");
 document.addEventListener("input", () => { dirty = true; });
-// Opening or closing a branch of the Topics tree counts as touching the page: a reload would fold it back.
+// Toggling a Topics branch or Runs group counts as touching the page: a reload would fold it back.
 // A click, not the toggle event: the browser fires toggle for every open branch on load. Enter and Space click too.
-document.addEventListener("click", (e) => { if (e.target.closest(".tree summary")) dirty = true; });
+document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary")) dirty = true; });
 // A /topics#<id> link opens that topic's branch: every fold above it, then scrolls to it. Not a touch, so no dirty.
 // A malformed fragment (#%E0) makes decodeURIComponent throw; it must not stop the rest of this script.
 let target = null;
