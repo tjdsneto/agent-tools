@@ -109,6 +109,13 @@ Choice and approve cards carry tap-to-answer buttons through the `inbox-buttons`
 
 ## Topics
 
+A script question needs a `source` or a named `topic`. Use
+`{"kind":"ana-issue","project":"agent-tools","id":"0099","title":"Every inbox question names its issue"}`
+for an ana issue. Other source kinds are `github-issue`, `github-pr` and `file`.
+A source may also carry an HTTP(S) `url`. Autopilot callers already passing
+`--item` (or with one claimed item) get their source from that issue's frontmatter
+under `ANA_ROOT`. An explicitly supplied source can point to a different project.
+
 Each entry carries `topic_path`: the asking session's intent and topic from the agent registry, root intent first, as a list of `{id, title, kind}` (`kind` is `intent` or `topic`). It's a snapshot taken when the entry is created, so the feed and entry pages never call the registry, and a topic renamed later keeps its old name here. An ask or post with `--engine` and `--session-id` gets the session's path. Any asker, not only a `--script` one, may instead name a topic in its request, `"topic": "tp-xxxx"`, which wins over the session's path; that's how an asker files a question under a discussion. An unknown named topic is exit 1. A missing, failing or slow registry (2 s timeout) is not an error: the entry is created with `topic_path: null` and one warning line on stderr. The registry client never raises, whatever `agt` prints.
 
 The link runs the other way too. After the entry commits, the inbox appends a note to the topic's log with `agt registry topic-note`, inline and with the same 2 s timeout: `asked` or `posted` when it's created, `answered` when it's answered (web, Telegram, CLI or chat), and `closed` when an ask is withdrawn, superseded or expires unanswered. The `closed` notes of a batch withdraw on the web feed and of an expiry pass in `serve` are the exception: they go on a queue that one background thread writes in order, so a slow registry never holds the request or the serve loop for 2 s per entry. A note still queued when the process stops is lost. Notes are best effort and never fail the inbox operation. `agt registry topic --done` then lists the questions still waiting as `open_questions`. Each ask or post makes two registry calls (path, then note), each bounded by the 2 s timeout; on this machine that cost about 0.18 s (median 0.38 s against 0.20 s with no registry).

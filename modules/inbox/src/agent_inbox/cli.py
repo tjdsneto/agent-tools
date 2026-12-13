@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -205,6 +206,34 @@ def _asker(args: argparse.Namespace) -> dict:
     }
 
 
+def _ana_source(asker: dict) -> dict | None:
+    """Resolve the item attribution already supplied by ana's unattended callers."""
+    root = os.environ.get("ANA_ROOT")
+    identity = asker["asker_identity"]
+    item = identity["item"]
+    if not root or not isinstance(item, str) or not re.fullmatch(r"[0-9]+", item):
+        return None
+    issues = Path(root) / ".ana" / "issues"
+    matches = [*issues.glob(f"{item}-*.md"), *(issues / "closed").glob(f"{item}-*.md")]
+    if len(matches) != 1:
+        return None
+    try:
+        parts = matches[0].read_text().split("\n---\n", 1)
+    except (OSError, UnicodeError):
+        return None
+    if len(parts) != 2 or not parts[0].startswith("---\n"):
+        return None
+    fields = dict(line.split(":", 1) for line in parts[0].splitlines() if line.startswith(("id:", "title:")))
+    title = fields.get("title", "").strip()
+    if title.startswith('"') and title.endswith('"'):
+        title = title[1:-1].replace(r'\"', '"')
+    elif title.startswith("'") and title.endswith("'"):
+        title = title[1:-1].replace("''", "'")
+    if not title or fields.get("id", "").strip().strip("\"'") != item:
+        return None
+    return {"kind": "ana-issue", "project": identity["agent_project"] or Path(root).name, "id": item, "title": title}
+
+
 def _waited(event: dict) -> tuple[Any, int]:
     return event, WAIT_EXIT.get(event["event"], EXIT_CONFLICT)
 
@@ -244,8 +273,11 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
     with db.connect() as conn:
         if cmd in {"ask", "post"}:
             raw = _read_request(args)
-            req = validate_request(raw, cmd)
             asker = _asker(args)
+            if cmd == "ask" and args.script == "autopilot" and isinstance(raw, dict) and "source" not in raw:
+                raw["source"] = _ana_source(asker)
+            project = asker["asker_identity"]["agent_project"] or Path(store.project_root(asker["cwd"])).name
+            req = validate_request(raw, cmd, script=args.script, project=project)
             files = _files(args)
             wait = cmd == "ask" and args.wait
             _warn_clarity({**raw, **req}, files)

@@ -117,7 +117,7 @@ def test_thread_commands(inbox_db, monkeypatch, capsys, tmp_path):
 
 
 def test_get_returns_sequenced_followups_for_an_ana_question(inbox_db, monkeypatch, capsys):
-    stdin(monkeypatch, {"title": "Which split?", "control": CHOICE})
+    stdin(monkeypatch, {"title": "Which split?", "control": CHOICE, "topic": "tp-fixture"})
     assert main(["ask", "--script", "autopilot", "--agent", "worker", "--item", "0110"]) == EXIT_OK
     eid = out(capsys)["entry"]
     sent = []
@@ -215,7 +215,7 @@ def test_the_link_falls_back_to_localhost_without_tailscale(monkeypatch):
 
 
 def test_ask_with_a_script_needs_no_session(inbox_db, monkeypatch, capsys):
-    stdin(monkeypatch, {"title": "t", "control": CHOICE})
+    stdin(monkeypatch, {"title": "t", "control": CHOICE, "topic": "tp-fixture"})
     assert main(["ask", "--script", "autopilot"]) == EXIT_OK
     eid = out(capsys)["entry"]
     assert main(["get", eid]) == EXIT_OK and out(capsys)["asker"]["script"] == "autopilot"
@@ -246,7 +246,7 @@ def test_asker_attendance(inbox_db, monkeypatch, capsys, tmp_path, command, atte
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", attendance)
     if run:
         monkeypatch.setenv("ANA_RUN_DIR", str(tmp_path))
-    stdin(monkeypatch, {"title": "t", **({"control": CHOICE} if command == "ask" else {})})
+    stdin(monkeypatch, {"title": "t", **({"control": CHOICE, "topic": "tp-fixture"} if command == "ask" else {})})
     assert main([command, "--script", "autopilot"]) == EXIT_OK
     eid = out(capsys)["entry"]
     assert main(["get", eid]) == EXIT_OK
@@ -267,7 +267,7 @@ def test_ana_asker_identity(conn, monkeypatch, capsys, tmp_path, command, explic
     monkeypatch.setenv("ANA_SESSION_ID", "ana-session")
     monkeypatch.setenv("CODEX_THREAD_ID", "codex-thread")
     flags = ["--agent", "reviewer", "--item", "0043"] if explicit else []
-    stdin(monkeypatch, {"title": "t", **({"control": CHOICE} if command == "ask" else {})})
+    stdin(monkeypatch, {"title": "t", **({"control": CHOICE, "topic": "tp-fixture"} if command == "ask" else {})})
     assert main([command, "--script", "autopilot", *flags]) == EXIT_OK
     eid = out(capsys)["entry"]
     assert main(["get", eid]) == EXIT_OK
@@ -284,3 +284,18 @@ def test_ana_asker_identity(conn, monkeypatch, capsys, tmp_path, command, explic
         monkeypatch.setattr(dispatch, "start_wake", lambda *args: pytest.fail("unexpected wake"))
         assert main(["answer", eid, "--value", "a", "--via", "web"]) == EXIT_OK
         assert dispatch.dispatch_entry(conn, eid) is None
+
+
+def test_autopilot_derives_source_from_ana_issue(inbox_db, monkeypatch, capsys, tmp_path):
+    issues = tmp_path / ".ana" / "issues"
+    issues.mkdir(parents=True)
+    (issues / "0042-fixture.md").write_text('---\nid: "0042"\ntitle: "Review: options"\n---\n')
+    monkeypatch.setenv("ANA_ROOT", str(tmp_path))
+    monkeypatch.setenv("ANA_PROJECT", "source-fixture")
+    stdin(monkeypatch, {"title": "Which option?", "control": CHOICE})
+    assert main(["ask", "--script", "autopilot", "--item", "0042"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    assert main(["get", eid]) == EXIT_OK
+    assert out(capsys)["source"] == {
+        "kind": "ana-issue", "project": "source-fixture", "id": "0042", "title": "Review: options",
+    }

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from agent_inbox.constants import (
     CONTROL_TYPES,
@@ -14,7 +15,9 @@ from agent_inbox.constants import (
 )
 from agent_inbox.errors import ValidationError
 
-SOURCE_KEYS = {"kind", "ref", "url"}
+SOURCE_KEYS = {"kind", "project", "id", "title", "url"}
+SOURCE_KINDS = {"ana-issue", "github-issue", "github-pr", "file"}
+LEGACY_ISSUE = re.compile(r"(?:(?P<project>[^#\s]+)[#\s]+)?(?P<id>[0-9]+)")
 TOPIC_ID = re.compile(r"tp-[a-z0-9]+")
 
 
@@ -142,7 +145,47 @@ def validate_update(raw: Any, *, allow_empty: bool = False) -> dict:
     return out
 
 
-def validate_request(raw: Any, kind: str) -> dict:
+def normalize_source(source: Any, *, project: str = "", stored: bool = False) -> dict | None:
+    """Accept canonical sources and the historical kind/ref/url shape."""
+    if source is None:
+        return None
+    if isinstance(source, str):
+        source = {"kind": "ana-issue", "ref": source}
+    if not isinstance(source, dict) or set(source) - (SOURCE_KEYS | {"ref"}):
+        raise ValidationError("source takes kind, project, id, title and optional url")
+    if any(not isinstance(value, str) or (not value.strip() and not (stored and key in {"project", "title"}))
+           for key, value in source.items()):
+        raise ValidationError("source fields must be non-empty text")
+    clean = {key: value.strip() for key, value in source.items()}
+    if "url" in clean:
+        try:
+            url = urlsplit(clean["url"])
+        except ValueError as exc:
+            raise ValidationError("source.url must be an HTTP(S) URL") from exc
+        if url.scheme not in {"http", "https"} or not url.hostname:
+            raise ValidationError("source.url must be an HTTP(S) URL")
+
+    if "ref" in clean:
+        ref = clean.pop("ref")
+        kind = {"issue": "ana-issue", "pull-request": "github-pr"}.get(clean.get("kind"), clean.get("kind"))
+        clean["kind"] = kind
+        match = LEGACY_ISSUE.fullmatch(ref) if kind == "ana-issue" else None
+        if kind == "ana-issue" and not match:
+            raise ValidationError("source.ref must name an ana issue")
+        clean.setdefault("id", match["id"] if match else ref)
+        clean.setdefault("project", (match["project"] if match else None) or project)
+        # Older references did not record an issue title.
+        clean.setdefault("title", "")
+        if kind not in SOURCE_KINDS:
+            raise ValidationError("source.kind must name an issue, pull request, or file")
+        return clean
+
+    if not {"kind", "project", "id", "title"} <= clean.keys() or clean["kind"] not in SOURCE_KINDS:
+        raise ValidationError("source needs kind (ana-issue, github-issue, github-pr, file), project, id and title")
+    return clean
+
+
+def validate_request(raw: Any, kind: str, *, script: str | None = None, project: str = "") -> dict:
     if not isinstance(raw, dict):
         raise ValidationError("request must be a JSON object")
     title = str(raw.get("title") or "").strip()
@@ -159,9 +202,7 @@ def validate_request(raw: Any, kind: str) -> dict:
             raise ValidationError("html must be a string")
         if len(html.encode()) > HTML_MAX_BYTES:
             raise ValidationError("html exceeds 2 MB")
-    source = raw.get("source")
-    if source is not None and (not isinstance(source, dict) or not set(source) <= SOURCE_KEYS):
-        raise ValidationError("source takes only kind, ref, url")
+    source = normalize_source(raw.get("source"), project=project)
     topic = raw.get("topic")
     if topic is not None and not (isinstance(topic, str) and TOPIC_ID.fullmatch(topic)):
         raise ValidationError("topic must be a topic id like tp-7k3q")
@@ -176,6 +217,8 @@ def validate_request(raw: Any, kind: str) -> dict:
         "topic": topic,
     }
     if kind == "ask":
+        if script and not (source or topic):
+            raise ValidationError("a script ask needs a source or topic")
         if "control" not in raw:
             raise ValidationError("ask needs a control")
         out["control"] = validate_control(raw["control"])

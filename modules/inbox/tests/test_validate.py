@@ -145,3 +145,25 @@ def test_bridge_is_kept_only_when_true():
     assert "bridge" not in validate_control({**CHOICE, "bridge": False})
     with pytest.raises(ValidationError, match="bridge"):
         validate_control({**CHOICE, "bridge": "yes"})
+
+
+@pytest.mark.parametrize(("source", "project", "issue"), [
+    ("0051", "agent-tools", "0051"),
+    ({"kind": "issue", "ref": "ana#0068"}, "ana", "0068"),
+    ({"kind": "ana-issue", "ref": "agent-tools 0014"}, "agent-tools", "0014"),
+])
+def test_normalizes_legacy_issue_sources(source, project, issue):
+    req = validate_request({"title": "Question", "source": source}, "post", project="agent-tools")
+    assert req["source"] == {"kind": "ana-issue", "project": project, "id": issue, "title": ""}
+
+
+@pytest.mark.parametrize("kind", ["ana-issue", "github-issue", "github-pr", "file"])
+def test_canonical_source(kind):
+    source = {"kind": kind, "project": "agent-tools", "id": "0051", "title": "Issue", "url": "https://example.com"}
+    req = validate_request({"title": "Question", "control": {"type": "approve"}, "source": source}, "ask", script="cron")
+    assert req["source"] == source
+
+
+def test_script_question_rejects_missing_context():
+    with pytest.raises(ValidationError, match="script ask needs a source or topic"):
+        validate_request({"title": "Question", "control": {"type": "approve"}}, "ask", script="cron")
