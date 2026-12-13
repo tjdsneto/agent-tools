@@ -27,7 +27,7 @@ link_bin agt "$ROOT/agt/agt"
 for s in agent-registry session-waker claude-budget session-report active-sessions \
          rename-session list-sessions rename-claude-sessions session-context session-review \
          session-waker-deregister session-locate session-search play-stop-sound tool-registry \
-         agent-say agent-read agent-inbox browser-harness park gmail gcal drive; do
+         agent-say agent-read agent-inbox browser-harness park gmail gcal drive bookmarks chrome-bridge; do
   link_bin "$s" "$ROOT/shims/$s"
 done
 
@@ -103,7 +103,7 @@ else
 fi
 
 # Ensure module venvs exist (idempotent).
-for mod in registry say read inbox browser gcal; do
+for mod in registry say read inbox browser gcal bookmarks chrome-bridge; do
   if [ -f "$ROOT/modules/$mod/requirements.txt" ] && [ ! -x "$ROOT/modules/$mod/.venv/bin/python" ]; then
     python3 -m venv "$ROOT/modules/$mod/.venv"
     "$ROOT/modules/$mod/.venv/bin/pip" install -r "$ROOT/modules/$mod/requirements.txt"
@@ -195,6 +195,25 @@ if [ -f "$SKILL_MGR_REFRESH_SRC" ]; then
   sed -e "s|__ROOT__|$ROOT|g" -e "s|__HOME__|$HOME|g" \
       "$SKILL_MGR_REFRESH_SRC" > "$SKILL_MGR_REFRESH_DST"
   reload_agent com.tjdsneto.skill-manager-refresh "$SKILL_MGR_REFRESH_DST"
+fi
+
+# chrome-bridge daemon. Its data (token, extension id, journal, log) lives in the tool's home,
+# not here. Loaded only once that home has an extension id: the daemon exits 2 without one,
+# and launchd would keep restarting it. The id comes from loading the unpacked extension.
+CB_PLIST_SRC="$ROOT/modules/chrome-bridge/launchd/com.tjdsneto.chrome-bridge.plist"
+CB_PLIST_DST="$HOME/Library/LaunchAgents/com.tjdsneto.chrome-bridge.plist"
+CB_HOME="${AGT_CHROME_BRIDGE_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-tools/chrome-bridge}"
+if [ -f "$CB_PLIST_SRC" ]; then
+  if [ -s "$CB_HOME/data/extension-id" ]; then
+    mkdir -p "$(dirname "$CB_PLIST_DST")"
+    sed -e "s|__ROOT__|$ROOT|g" -e "s|__CHROME_BRIDGE_HOME__|$CB_HOME|g" \
+        "$CB_PLIST_SRC" > "$CB_PLIST_DST"
+    reload_agent com.tjdsneto.chrome-bridge "$CB_PLIST_DST"
+  else
+    echo "chrome-bridge: no extension id at $CB_HOME/data/extension-id; daemon not loaded"
+    echo "  load $ROOT/modules/chrome-bridge/extension unpacked at chrome://extensions (Developer mode),"
+    echo "  put the id it shows into that file, then re-run ./install.sh"
+  fi
 fi
 
 # Inbox UI on the tailnet. 443 stays the existing Funnel; these are extra ports.

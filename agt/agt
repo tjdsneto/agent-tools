@@ -78,6 +78,12 @@ case "$cmd" in
   drive)
     exec "$ROOT/modules/drive/bin/drive" "$@"
     ;;
+  bookmarks)
+    exec "$ROOT/modules/bookmarks/bin/bookmarks" "$@"
+    ;;
+  chrome-bridge)
+    exec "$ROOT/modules/chrome-bridge/bin/chrome-bridge" "$@"
+    ;;
   models)
     exec python3 "$ROOT/modules/models/models.py" "$@"
     ;;
@@ -108,6 +114,8 @@ agt — agent-tools
   agt gmail …             gmail: assisted inbox review over IMAP (config: $AGT_GMAIL_HOME)
   agt gcal …              gcal: multi-account Google Calendar (config: $AGT_GCAL_HOME)
   agt drive …             drive: read-only inventory of mounted Google Drives (config: $AGT_DRIVE_HOME)
+  agt bookmarks …         bookmarks: snapshot, report on and write back Chrome bookmarks
+  agt chrome-bridge …     chrome-bridge: command channel to a running Chrome (extension + daemon)
   agt glue scan …         glue-miner
   agt models …          model discovery + a generation probe per harness
   agt harnesses …       the enabled harness registry (roots, engines, providers, ana targets)

@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# chrome-bridge — live command channel between agents and a running Chrome.
+#
+# Usage:
+#   chrome-bridge status            is the daemon up? is Chrome talking to it?
+#   chrome-bridge start             run the daemon in the foreground (launchd uses this)
+#   chrome-bridge stop              stop the launchd-managed daemon
+#   chrome-bridge logs [-f|N]       tail the daemon log
+#   chrome-bridge cmd <name> [json] send a command to the extension, print the reply
+#   chrome-bridge test              run the pytest suite
+#
+# Data lives in $AGT_CHROME_BRIDGE_HOME/data (default ~/.config/agent-tools/chrome-bridge).
+# The extension must be loaded unpacked from this module's extension/ folder, with its id
+# saved in that home's data/extension-id. See modules/chrome-bridge/README.md.
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+ROOT="$(cd "$(dirname "$SOURCE")/.." && pwd -P)"
+BRIDGE_HOME="${AGT_CHROME_BRIDGE_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-tools/chrome-bridge}"
+DATA="$BRIDGE_HOME/data"
+PY="${CHROME_BRIDGE_PY:-python3}"
+LABEL="com.tjdsneto.chrome-bridge"
+ID_FILE="$DATA/extension-id"
+
+port() { cat "$DATA/port" 2>/dev/null || echo 8787; }
+
+require_home() {
+  if [ ! -d "$BRIDGE_HOME" ]; then
+    echo "chrome-bridge: no home folder at $BRIDGE_HOME (set AGT_CHROME_BRIDGE_HOME, or create it)" >&2
+    exit 2
+  fi
+}
+
+require_id() {
+  require_home
+  if [ ! -s "$ID_FILE" ]; then
+    echo "chrome-bridge: no extension id at $ID_FILE" >&2
+    echo "  1. chrome://extensions -> Developer mode on -> Load unpacked -> $ROOT/extension" >&2
+    echo "  2. copy the ID shown on the card into $ID_FILE" >&2
+    exit 2
+  fi
+}
+
+cmd="${1:-status}"
+shift || true
+
+case "$cmd" in
+  start)
+    require_id
+    exec "$PY" "$ROOT/daemon/bridge.py" --extension-id "$(cat "$ID_FILE")" --data-dir "$DATA" "$@"
+    ;;
+  stop)
+    if launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null; then
+      echo "chrome-bridge: stopped"
+    else
+      echo "chrome-bridge: not running under launchd" >&2
+      exit 1
+    fi
+    ;;
+  status)
+    if ! health="$(curl -fsS --max-time 3 "http://127.0.0.1:$(port)/health" 2>/dev/null)"; then
+      echo "DAEMON DOWN — nothing is listening on 127.0.0.1:$(port)."
+      echo "  fix: chrome-bridge start"
+      echo "   or: launchctl kickstart gui/$(id -u)/$LABEL"
+      exit 1
+    fi
+    # Three outcomes, not two: a 200 only proves *something* answered on this port. The
+    # verdict is printed rather than signalled by exit code so an unparseable body cannot
+    # reach the user as a Python traceback in place of a diagnosis.
+    verdict="$(printf '%s' "$health" | "$PY" -c '
+import json, sys
+try:
+    h = json.load(sys.stdin)
+except ValueError:
+    print("unparseable")
+    sys.exit(0)
+ago = h.get("last_poll_seconds_ago")
+# A poll parks for 25s at a time, so no poll is parked for a few ms between cycles.
+# Gating on extension_parked alone would make this flap.
+print("ok" if (h.get("extension_parked") or (ago is not None and ago < 35)) else "silent")
+')"
+    # Is the browser running the code that is on disk? MV3 workers do not hot-reload, so
+    # editing extension files changes nothing until the extension is reloaded — and the only
+    # way to know is to compare the version the extension declares on its poll against
+    # manifest.json here. Without this the symptom is "unknown command", which reads like a
+    # bug rather than a missing click.
+    stale="$(printf '%s' "$health" | "$PY" -c '
+import json, pathlib, sys
+try:
+    running = json.load(sys.stdin).get("extension_version")
+except ValueError:
+    sys.exit(0)
+manifest = pathlib.Path(sys.argv[1])
+if not running or not manifest.is_file():
+    sys.exit(0)
+on_disk = json.loads(manifest.read_text()).get("version")
+if on_disk and running != on_disk:
+    print(f"{running}\t{on_disk}")
+' "$ROOT/extension/manifest.json")"
+
+    if [ -n "$stale" ]; then
+      running="${stale%%$'\t'*}"; on_disk="${stale##*$'\t'}"
+      echo "STALE EXTENSION — Chrome is running $running, $ROOT/extension has $on_disk."
+      echo "  reload: chrome://extensions/?id=$(cat "$ID_FILE" 2>/dev/null || echo '<id>')"
+      echo "  (loaded from another folder? remove that card and Load unpacked $ROOT/extension)"
+      echo "  then:   chrome-bridge cmd bridge.commands"
+    fi
+
+    case "$verdict" in
+      ok)
+        echo "OK — daemon up, Chrome talking to the bridge."
+        printf '%s\n' "$health"
+        ;;
+      # These two failures look identical from the outside and have completely different
+      # fixes, which is why status distinguishes them explicitly.
+      silent)
+        echo "DAEMON UP, CHROME NOT TALKING — the extension is not polling."
+        echo "  check: is Chrome running?"
+        echo "  check: is the extension enabled in chrome://extensions?"
+        echo "  check: does $ID_FILE match the ID on the extension card?"
+        printf '%s\n' "$health"
+        exit 1
+        ;;
+      *)
+        echo "NOT THE BRIDGE — something on 127.0.0.1:$(port) answered /health with non-JSON."
+        echo "  check: lsof -nP -iTCP:$(port) -sTCP:LISTEN"
+        printf '%s\n' "$health"
+        exit 1
+        ;;
+    esac
+    ;;
+  logs)
+    require_home
+    if [ ! -f "$DATA/daemon.log" ]; then
+      echo "chrome-bridge: no log at $DATA/daemon.log" >&2
+      echo "  the log only exists once the daemon has run under launchd" >&2
+      exit 1
+    fi
+    if [ "${1:-}" = "-f" ]; then
+      exec tail -f "$DATA/daemon.log"
+    fi
+    exec tail -n "${1:-50}" "$DATA/daemon.log"
+    ;;
+  cmd)
+    name="${1:?usage: chrome-bridge cmd <name> [json-args]}"
+    shift || true
+    # `if` rather than `[ $# -gt 0 ] && args="$1"`: that list returns 1 when there are no
+    # args (harmless here under `set -e`, since a failing non-final command in an && list
+    # is exempt — verified on bash 3.2 and 5.3), but it becomes a silent `exit 1` the day
+    # someone makes it the last command in a branch.
+    args="{}"
+    if [ $# -gt 0 ]; then
+      args="$1"
+    fi
+    require_home
+    if [ ! -s "$DATA/token" ]; then
+      echo "chrome-bridge: no token at $DATA/token — start the daemon once to create it" >&2
+      exit 2
+    fi
+    # Built with json.dumps rather than string interpolation so a title containing a
+    # quote cannot produce a malformed request. Invalid --args JSON fails here, loudly,
+    # instead of reaching the daemon as a 400.
+    body="$("$PY" -c '
+import json, sys
+print(json.dumps({"name": sys.argv[1], "args": json.loads(sys.argv[2])}))
+' "$name" "$args")"
+    # The token rides in the query string, so it is visible in `ps` while the request is
+    # in flight. Accepted: any local process that can read `ps` can already read
+    # $DATA/token, so this leaks nothing it could not already get.
+    exec curl -fsS --max-time 120 -X POST \
+      "http://127.0.0.1:$(port)/cmd?token=$(cat "$DATA/token")" \
+      -H 'content-type: application/json' \
+      --data "$body"
+    ;;
+  test)
+    pytest_py="${CHROME_BRIDGE_PYTEST:-$ROOT/.venv/bin/python}"
+    if [ ! -x "$pytest_py" ]; then
+      echo "chrome-bridge: no virtualenv at $ROOT/.venv; run ./install.sh from agent-tools, or:" >&2
+      echo "  python3 -m venv $ROOT/.venv && $ROOT/.venv/bin/pip install -r $ROOT/requirements.txt" >&2
+      exit 127
+    fi
+    exec "$pytest_py" -m pytest "$ROOT/tests" "$@"
+    ;;
+  help|--help|-h)
+    sed -n '2,14{s/^# \{0,1\}//p;}' "$SOURCE"
+    ;;
+  *)
+    echo "chrome-bridge: unknown command '$cmd' (status|start|stop|logs|cmd|test|help)" >&2
+    exit 2
+    ;;
+esac
