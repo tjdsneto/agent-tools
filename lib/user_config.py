@@ -59,8 +59,11 @@ def detect_harnesses(
 def enabled_harnesses(manifest: dict, cfg: dict | None, home: Path) -> list[str]:
     if cfg is None:
         return detect_harnesses(manifest, home)
+    names = cfg.get("harnesses", [])
+    if not _is_name_list(names):
+        raise ConfigError("harnesses: expected an array of harness names")
     defined = manifest.get("harness", {})
-    return [harness for harness in cfg.get("harnesses", []) if harness in defined]
+    return [harness for harness in names if harness in defined]
 
 
 def skill_root(manifest: dict, cfg: dict | None, harness: str, home: Path) -> Path | None:
@@ -90,8 +93,12 @@ def instruction_files(cfg: dict | None, config_file: Path) -> dict[str, Path]:
     }
 
 
+def _is_name_list(value) -> bool:
+    return isinstance(value, list) and all(isinstance(name, str) for name in value)
+
+
 def _check_names(value, label: str, defined: dict, errors: list[str]) -> None:
-    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+    if not _is_name_list(value):
         errors.append(f"{label}: expected an array of harness names")
         return
     errors.extend(f"{label}: unknown harness {name}" for name in value if name not in defined)

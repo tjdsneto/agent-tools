@@ -32,4 +32,23 @@ must_fail "agt command missing from agt help" "$COPY/scripts/manifest" check
 fresh; sed -i '' 's/Reads text or a file aloud/Reads text aloud/' "$COPY/README.md"
 must_fail "README edited by hand" "$COPY/scripts/manifest" readme --check
 
+export XDG_CONFIG_HOME="$COPY/config"
+mkdir -p "$XDG_CONFIG_HOME/agent-tools"
+CONFIG="$XDG_CONFIG_HOME/agent-tools/config.toml"
+for invalid in '7' '"cursor"' '[["cursor"]]'; do
+  printf 'harnesses = %s\n' "$invalid" > "$CONFIG"
+  for subcommand in harnesses skills; do
+    status=0
+    output=$("$ROOT/scripts/manifest" "$subcommand" 2>&1) || status=$?
+    if [[ "$status" != 1 || "$output" != "manifest: harnesses: expected an array of harness names" ]]; then
+      echo "FAIL manifest $subcommand with harnesses = $invalid (exit $status): $output"
+      exit 1
+    fi
+  done
+done
+
+printf 'harnesses = ["cursor", "unknown-harness"]\n' > "$CONFIG"
+"$ROOT/scripts/manifest" harnesses --json | python3 -c \
+  'import json, sys; assert json.load(sys.stdin)["enabled"] == ["cursor"]'
+
 echo "OK test_manifest"
