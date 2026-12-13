@@ -56,6 +56,15 @@ class LifecycleError(ValueError):
 
 def load(path: Path = DATA) -> dict[str, dict]:
     """Read and validate the lifecycle table: skill name -> {kind, why}."""
+    return read(path)[0]
+
+
+def read(path: Path = DATA) -> tuple[dict[str, dict], dict[str, str]]:
+    """Validate the whole file; return (skill name -> {kind, why}, skill name -> doubt).
+
+    `pending` holds skills whose kind waits on Tiago: each value is the doubt, in words.
+    A pending skill has no kind yet, so it shows as `unknown` until it moves to `skills`.
+    """
     path = Path(path)
     duplicates: list[str] = []
 
@@ -92,9 +101,34 @@ def load(path: Path = DATA) -> dict[str, dict]:
             ok = False
         if ok and isinstance(why, str):
             table[name] = {"kind": kind, "why": why.strip()}
+
+    pending_raw = raw.get("pending", {})
+    pending: dict[str, str] = {}
+    if not isinstance(pending_raw, dict):
+        problems.append("pending: expected a map of skill name -> doubt")
+        pending_raw = {}
+    for name, doubt in pending_raw.items():
+        if not isinstance(doubt, str) or not doubt.strip():
+            problems.append(f"{name}: pending without the doubt written")
+        elif name in skills:
+            problems.append(f"{name}: both classified and pending")
+        else:
+            pending[name] = doubt.strip()
     if problems:
         raise LifecycleError(f"{path}:\n" + "\n".join(f"  - {p}" for p in problems))
-    return table
+    return table, pending
+
+
+def coverage(names: list[str], table: dict[str, dict], pending: dict[str, str]) -> dict:
+    """Which installed skills have a kind, wait on Tiago, or are missing from the file."""
+    installed = set(names)
+    return {
+        "installed": len(installed),
+        "classified": len(installed & set(table)),
+        "pending": sorted(installed & set(pending)),
+        "missing": sorted(installed - set(table) - set(pending)),
+        "kinds": {k: sum(1 for n in installed if table.get(n, {}).get("kind") == k) for k in KINDS},
+    }
 
 
 def annotate(skills: list[dict], table: dict[str, dict]) -> list[str]:
@@ -105,3 +139,32 @@ def annotate(skills: list[dict], table: dict[str, dict]) -> list[str]:
             {"kind": entry["kind"], "why": entry["why"]} if entry else {"kind": UNKNOWN, "why": None}
         )
     return sorted(set(table) - {s["name"] for s in skills})
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`python3 lifecycle.py coverage`: count installed skills with no kind and not pending (should be 0)."""
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(description="Lifecycle kind coverage of the current inventory.")
+    parser.add_argument("command", choices=["coverage"])
+    parser.add_argument("--inventory", type=Path, default=ROOT / "out" / "inventory.json")
+    parser.add_argument("--data", type=Path, default=DATA)
+    args = parser.parse_args(argv)
+
+    try:
+        table, pending = read(args.data)
+    except LifecycleError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    if not args.inventory.is_file():
+        print(f"error: {args.inventory} missing; run inventory.py first", file=sys.stderr)
+        return 1
+    names = [s["name"] for s in json.loads(args.inventory.read_text())["skills"]]
+    report = coverage(names, table, pending)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 1 if report["missing"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

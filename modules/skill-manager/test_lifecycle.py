@@ -69,6 +69,40 @@ class Validation(unittest.TestCase):
         self.assertIn("a: kind 'nope'", str(ctx.exception))
         self.assertIn("b: missing why", str(ctx.exception))
 
+    def test_pending_needs_the_doubt_written(self):
+        self.assert_rejected(
+            json.dumps({"skills": {}, "pending": {"demo": "  "}}), "demo: pending without the doubt"
+        )
+
+    def test_rejects_skill_both_classified_and_pending(self):
+        self.assert_rejected(
+            json.dumps(
+                {"skills": {"demo": {"kind": "taste", "why": "x"}}, "pending": {"demo": "taste or scaffold?"}}
+            ),
+            "demo: both classified and pending",
+        )
+
+
+class Coverage(unittest.TestCase):
+    """`lifecycle.py coverage` is the 0129 check: installed skills with no kind and not pending."""
+
+    def test_counts_missing_pending_and_kinds(self):
+        table = {"a": {"kind": "scaffold", "why": "x"}, "gone": {"kind": "taste", "why": "y"}}
+        report = lifecycle.coverage(["a", "b", "c"], table, {"b": "doubt"})
+        self.assertEqual(report["classified"], 1)
+        self.assertEqual(report["pending"], ["b"])
+        self.assertEqual(report["missing"], ["c"])
+        self.assertEqual(report["kinds"], {"scaffold": 1, "knowledge": 0, "taste": 0})
+
+    def test_cli_exits_non_zero_when_a_skill_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inv = write(root / "inventory.json", {"skills": [{"name": "a"}, {"name": "b"}]})
+            data = write(root / "lifecycle.json", {"skills": {"a": {"kind": "taste", "why": "x"}}})
+            self.assertEqual(lifecycle.main(["coverage", "--inventory", str(inv), "--data", str(data)]), 1)
+            write(data, {"skills": {"a": {"kind": "taste", "why": "x"}}, "pending": {"b": "doubt"}})
+            self.assertEqual(lifecycle.main(["coverage", "--inventory", str(inv), "--data", str(data)]), 0)
+
 
 class PayloadContract(unittest.TestCase):
     """build.merge_payload carries kind and why; a skill with no entry is `unknown`."""
