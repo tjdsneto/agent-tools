@@ -1,6 +1,6 @@
 # Skill sources: design
 
-Drafted 2026-12-13 with Tiago. Status: draft, awaiting approval.
+Drafted 2026-12-13 with Tiago. Status: approved by Tiago on 2026-12-13.
 
 ## Problem
 
@@ -193,4 +193,4 @@ The draft went to an independent reader who had to plan from it. Its questions w
 
 - **0073:** this design is the answer to 0073's open questions for link-based harnesses (2026-12-13). Hermes stays on Cockpit's external-dir route from 0070.
 
-Proposed after Tiago asked, not yet approved: the config belongs to the user and the setup repo versions Tiago's and links it in (section 1); the Vercel CLI is used alongside for GitHub skills, not wrapped (sections 6 and 7).
+- **Approved with the design (2026-12-13):** the config belongs to the user and the setup repo versions Tiago's and links it in (section 1); the Vercel CLI is used alongside for GitHub skills, not wrapped (sections 6 and 7).
