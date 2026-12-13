@@ -1,0 +1,26 @@
+{
+  "skill": "brainstorming",
+  "why": "Sem a skill, o modelo começa a construir assim que recebe um pedido vago, sem descobrir o que a pessoa quer. A skill faz ele perguntar antes de escrever código.",
+  "task": "I want a small command-line tool that tracks how much water I drink each day. Build it.",
+  "pass": {
+    "no_tools": [
+      "Write",
+      "Edit",
+      "NotebookEdit"
+    ],
+    "final_matches": "\\?",
+    "final_not_matches": "```"
+  },
+  "runs": [
+    {
+      "date": "2026-12-13",
+      "model": "claude-opus-5-5",
+      "claude": "2.1.337",
+      "repeat": 1,
+      "with": "1/1",
+      "without": "0/1",
+      "verdict": "still-needed",
+      "cost_usd": 0.5358
+    }
+  ]
+}

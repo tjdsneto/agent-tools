@@ -24,6 +24,7 @@ uninstall, or rewrite groups. **You** (the agent) do that, with this skill and t
 | `inventory.py` → `out/inventory.json` | Live disk scan |
 | `classify.py` + `data/group-seed.json` | Semantic groups |
 | `lifecycle.py` + `data/lifecycle.json` | Lifecycle kind and why, per skill |
+| `baseline.py` + `data/baselines/<skill>.json` | Retirement test of a `scaffold`: its case and the recorded runs |
 | `build.py` → `out/app-data.json` | Payload the UI reads |
 | `refresh.sh` / launchd WatchPaths | Rebuild snapshot (debounced) |
 | `actions.py` | Locate / uninstall plan (**dry-run default**) |
@@ -46,6 +47,7 @@ python3 actions.py uninstall NAME --apply  # only with explicit named target
 5. **Group changes** — edit `data/group-seed.json`, regenerate, and say what moved. Do not invent groups only in localStorage.
 6. **Install/uninstall across every harness** where the skill lives (see user AGENTS.md). Inventory first; act on all hits when safe.
 7. **Lifecycle kind** — every skill has one kind, named for what makes it obsolete: `scaffold` (makes up for a limit of today's model; expires when a better model no longer needs it), `knowledge` (describes a private tool, process or convention no model can see; expires when that changes), `taste` (Tiago's own choice; expires only when he changes his mind). Record it with its `why` in `data/lifecycle.json`, then run `python3 -m unittest test_lifecycle` and regenerate. The kind follows from why the skill exists, not from its text: the same rule can be a `scaffold` or a `taste`, so when the why is Tiago's call, ask him rather than guess. A skill that mixes kinds is a candidate to split, one skill per kind. Never retire a `knowledge` or `taste` skill because a model got smarter.
+8. **Retiring a scaffold** — a `scaffold` is retired on evidence, not on a hunch. Its case is `data/baselines/<skill>.json` (format in the module README, "Baseline de descarte"). Run `python3 baseline.py run <skill> --repeat 3 --record`: it gives the task to Claude Code with only that skill and without it, and records the model and the verdict. Propose retiring only on `retire-candidate`; on `weak-case`, fix the case first. A scaffold with no case gets one before anyone proposes retiring it.
 
 ## UI ↔ agent loop
 
