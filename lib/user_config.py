@@ -66,9 +66,29 @@ def enabled_harnesses(manifest: dict, cfg: dict | None, home: Path) -> list[str]
     return [harness for harness in names if harness in defined]
 
 
+def _skill_root_override(harness: str, override) -> str | None:
+    label = f"[harness.{harness}]"
+    if not isinstance(override, dict):
+        raise ConfigError(f"{label}: expected a table")
+    if "skill_root" not in override:
+        return None
+    value = override["skill_root"]
+    if not _nonempty_path(value):
+        raise ConfigError(f"{label}.skill_root: expected a nonempty path string")
+    return value
+
+
 def skill_root(manifest: dict, cfg: dict | None, harness: str, home: Path) -> Path | None:
-    default = manifest.get("harness", {}).get(harness, {}).get("skill_root")
-    value = (cfg or {}).get("harness", {}).get(harness, {}).get("skill_root", default)
+    overrides = (cfg or {}).get("harness", {})
+    if not isinstance(overrides, dict):
+        raise ConfigError("[harness]: expected a table")
+    override = _skill_root_override(harness, overrides.get(harness, {}))
+    if override is not None:
+        try:
+            return _expand_home(override, home)
+        except RuntimeError as exc:
+            raise ConfigError(f"[harness.{harness}].skill_root: {exc}") from exc
+    value = manifest.get("harness", {}).get(harness, {}).get("skill_root")
     return _expand_home(value, home) if value else None
 
 
@@ -119,10 +139,10 @@ def validate(manifest: dict, cfg: dict, config_file: Path) -> tuple[list[str], l
             if harness not in defined:
                 errors.append(f"[{section}]: unknown harness {harness}")
             if section == "harness":
-                if not isinstance(value, dict):
-                    errors.append(f"[harness.{harness}]: expected a table")
-                elif "skill_root" in value and not _nonempty_path(value["skill_root"]):
-                    errors.append(f"[harness.{harness}].skill_root: expected a nonempty path string")
+                try:
+                    _skill_root_override(harness, value)
+                except ConfigError as exc:
+                    errors.append(str(exc))
             elif not _nonempty_path(value):
                 errors.append(f"[instructions].{harness}: expected a nonempty path string")
 

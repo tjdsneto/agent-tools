@@ -47,6 +47,26 @@ for invalid in '7' '"cursor"' '[["cursor"]]'; do
   done
 done
 
+check_invalid_override() {
+  local override="$1" diagnostic="$2" status output
+  printf 'harnesses = ["cursor"]\n%b\n' "$override" > "$CONFIG"
+  for subcommand in harnesses skills; do
+    local args=("$subcommand")
+    if [[ "$subcommand" == harnesses ]]; then args+=(--json); fi
+    status=0
+    output=$("$ROOT/scripts/manifest" "${args[@]}" 2>&1) || status=$?
+    if [[ "$status" != 1 || "$output" != "manifest: $diagnostic" ]]; then
+      echo "FAIL manifest $subcommand with $override (exit $status): $output"
+      exit 1
+    fi
+  done
+}
+
+check_invalid_override 'harness = 7' '[harness]: expected a table'
+check_invalid_override '[harness]\ncursor = 7' '[harness.cursor]: expected a table'
+check_invalid_override '[harness.cursor]\nskill_root = 7' '[harness.cursor].skill_root: expected a nonempty path string'
+check_invalid_override '[harness.cursor]\nskill_root = " "' '[harness.cursor].skill_root: expected a nonempty path string'
+
 printf 'harnesses = ["cursor", "unknown-harness"]\n' > "$CONFIG"
 "$ROOT/scripts/manifest" harnesses --json | python3 -c \
   'import json, sys; assert json.load(sys.stdin)["enabled"] == ["cursor"]'
