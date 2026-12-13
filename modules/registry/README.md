@@ -444,7 +444,7 @@ For integration patterns (when to register, ping cadence, field conventions), se
 ~/projects/agent-tools/modules/registry/plugin/skills/agent-registry/SKILL.md
 ```
 
-Install hooks + skill symlink: `~/projects/agent-tools/modules/registry/plugin/install`.
+Install hooks + skill symlink: `modules/registry/plugin/install` (the repo's `install.sh` runs it).
 
 ## Development
 
