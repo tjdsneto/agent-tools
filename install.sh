@@ -3,7 +3,6 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BIN_DIR="${AGENT_TOOLS_BIN_DIR:-$HOME/.local/bin}"
-mkdir -p "$BIN_DIR"
 
 link_bin() {
   local name="$1" src="$2"
@@ -23,6 +22,85 @@ reload_agent() {
   echo "reloaded $label"
 }
 
+INBOX_PLIST_SRC="$ROOT/modules/inbox/launchd/com.tjdsneto.agent-inbox.plist"
+INBOX_PLIST_DST="$HOME/Library/LaunchAgents/com.tjdsneto.agent-inbox.plist"
+
+install_inbox_agent() {
+  local dns="$1" ui_origin="http://127.0.0.1:8797" frame_origin="http://127.0.0.1:8798"
+  [ -f "$INBOX_PLIST_SRC" ] || return 0
+  if [ -n "$dns" ]; then
+    ui_origin="https://${dns}:8444"
+    frame_origin="https://${dns}:8445"
+  fi
+  mkdir -p "$ROOT/modules/inbox/tmp" "$(dirname "$INBOX_PLIST_DST")"
+  sed -e "s|__ROOT__|$ROOT|g" -e "s|__HOME__|$HOME|g" \
+      -e "s|__UI_ORIGIN__|$ui_origin|g" -e "s|__FRAME_ORIGIN__|$frame_origin|g" \
+      "$INBOX_PLIST_SRC" > "$INBOX_PLIST_DST"
+  reload_agent com.tjdsneto.agent-inbox "$INBOX_PLIST_DST"
+}
+
+installed_inbox_dns() {
+  [ -f "$INBOX_PLIST_DST" ] || return 0
+  python3 - "$INBOX_PLIST_DST" <<'PYTHON'
+import plistlib
+import re
+import sys
+
+try:
+    with open(sys.argv[1], "rb") as stream:
+        env = plistlib.load(stream)["EnvironmentVariables"]
+    ui = env["INBOX_UI_ORIGIN"]
+    frame = env["INBOX_FRAME_ORIGIN"]
+except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException):
+    sys.exit(0)
+
+if isinstance(ui, str):
+    match = re.fullmatch(r"https://([A-Za-z0-9.-]+):8444", ui)
+    if match and frame == f"https://{match[1]}:8445":
+        print(match[1])
+PYTHON
+}
+
+serve_inbox() {
+  local dns route status
+  if ! command -v tailscale >/dev/null; then
+    echo "Inbox serving requires tailscale on PATH." >&2
+    return 1
+  fi
+  if [ ! -f "$INBOX_PLIST_DST" ]; then
+    echo "Run ./install.sh before enabling inbox serving." >&2
+    return 1
+  fi
+  if ! dns="$(tailscale status --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')" ||
+     [[ ! "$dns" =~ ^[A-Za-z0-9.-]+$ ]]; then
+    echo "Could not determine the Tailscale DNS name for inbox serving." >&2
+    return 1
+  fi
+
+  # Use dedicated tailnet ports alongside any existing HTTPS route.
+  for route in 8444:8797 8445:8798; do
+    tailscale serve --bg --yes --https="${route%%:*}" "http://127.0.0.1:${route#*:}" || {
+      status=$?
+      echo "Tailscale Serve failed on HTTPS port ${route%%:*} (exit $status)." >&2
+      return "$status"
+    }
+  done
+  install_inbox_agent "$dns"
+}
+
+case "${1:-}" in
+  --serve-inbox)
+    serve_inbox
+    exit
+    ;;
+  "") ;;
+  *)
+    echo "Usage: $0 [--serve-inbox]" >&2
+    exit 2
+    ;;
+esac
+
+mkdir -p "$BIN_DIR"
 link_bin agt "$ROOT/agt/agt"
 for s in agent-registry session-waker claude-budget session-report active-sessions \
          rename-session list-sessions rename-claude-sessions session-context session-review \
@@ -127,26 +205,8 @@ if [ -f "$PLIST_SRC" ]; then
   echo "reloaded com.tjdsneto.glue-miner"
 fi
 
-# agent-inbox delivery loop.
-INBOX_PLIST_SRC="$ROOT/modules/inbox/launchd/com.tjdsneto.agent-inbox.plist"
-INBOX_PLIST_DST="$HOME/Library/LaunchAgents/com.tjdsneto.agent-inbox.plist"
-if [ -f "$INBOX_PLIST_SRC" ]; then
-  mkdir -p "$ROOT/modules/inbox/tmp"
-  mkdir -p "$(dirname "$INBOX_PLIST_DST")"
-  ui_origin="http://127.0.0.1:8797"
-  frame_origin="http://127.0.0.1:8798"
-  if command -v tailscale >/dev/null && command -v python3 >/dev/null; then
-    ts_dns="$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)"
-    if [ -n "$ts_dns" ]; then
-      ui_origin="https://${ts_dns}:8444"
-      frame_origin="https://${ts_dns}:8445"
-    fi
-  fi
-  sed -e "s|__ROOT__|$ROOT|g" -e "s|__HOME__|$HOME|g" \
-      -e "s|__UI_ORIGIN__|$ui_origin|g" -e "s|__FRAME_ORIGIN__|$frame_origin|g" \
-      "$INBOX_PLIST_SRC" > "$INBOX_PLIST_DST"
-  reload_agent com.tjdsneto.agent-inbox "$INBOX_PLIST_DST"
-fi
+# Keep the origins from a previous explicit setup when refreshing the plist.
+install_inbox_agent "$(installed_inbox_dns)"
 
 BACKUP_PLIST_SRC="$ROOT/modules/inbox/launchd/com.tjdsneto.agent-inbox-backup.plist"
 BACKUP_PLIST_DST="$HOME/Library/LaunchAgents/com.tjdsneto.agent-inbox-backup.plist"
@@ -214,14 +274,6 @@ if [ -f "$CB_PLIST_SRC" ]; then
     echo "  load $ROOT/modules/chrome-bridge/extension unpacked at chrome://extensions (Developer mode),"
     echo "  put the id it shows into that file, then re-run ./install.sh"
   fi
-fi
-
-# Inbox UI on the tailnet. 443 stays the existing Funnel; these are extra ports.
-if command -v tailscale >/dev/null; then
-  tailscale serve --bg --yes --https=8444 http://127.0.0.1:8797
-  tailscale serve --bg --yes --https=8445 http://127.0.0.1:8798
-else
-  echo "tailscale not on PATH; UI stays on 127.0.0.1"
 fi
 
 # session-waker: if any sessions registered, start monitor via PATH shim
