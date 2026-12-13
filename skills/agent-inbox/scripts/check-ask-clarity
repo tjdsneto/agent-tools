@@ -8,8 +8,8 @@ check-ask-clarity path.json
 This is not a density contest. It flags habits that bury the introduction or pad
 the page with scratchpad: mechanism dumps, options restated under the radios, a
 summary that is already a wall of text, a missing or thin context layer, a visual
-topic with no picture, a file-pointer-only detail, and a prose A/B whose arms are
-missing from the page.
+or design-change topic with no picture, unexplained jargon, a file-pointer-only
+detail, and a prose A/B whose arms are missing from the page.
 
 The context layer is the reintroduction for a reader who remembers nothing: the
 entry's `context` field, or, until the inbox accepts that field, a `## Context`
@@ -31,7 +31,8 @@ LIMITS = {
     "context_missing": 0,  # no context layer, or one under CONTEXT_MIN_WORDS words
     "mechanism_hits": 0,  # field dumps, branch/worktree paths, config keys as content
     "options_restated": 0,  # detail re-lists control option ids (radios already show them)
-    "visual_without_picture": 0,  # UI/banner/layout topic with no html and no --attached
+    "visual_without_picture": 0,  # UI or design proposal with no html and no --attached
+    "unexplained_jargon": 0,  # tracked terms without a nearby definition
     "file_pointer_only": 0,  # detail points at tmp/file instead of holding the judged text
     "prose_compare_missing_arms": 0,  # style/prose A/B without the arms on the page
 }
@@ -58,6 +59,27 @@ VISUAL = re.compile(
     r"wireframe|hero|icon\s+grid|icon\s+pick|before/?after)\b",
     re.I,
 )
+
+# Look for a proposed change, so mentioning an existing service or table is
+# insufficient. Keep the proposal and the subject within the same clause.
+DESIGN_CHANGE = re.compile(
+    r"\b(?:add(?:ing)?|introduc(?:e|ing)|creat(?:e|ing))\s+(?:[\w-]+\s+){0,5}"
+    r"(?:table|schema|service|flow|workflow)\b"
+    r"|\b(?:approv(?:e|ing)|recommend(?:ing)?|propos(?:e|ing))\s+"
+    r"(?:[\w-]+\s+){0,3}(?:new|separate|additive)\s+(?:[\w-]+\s+){0,4}"
+    r"(?:table|schema|service|flow|workflow)\b"
+    r"|\b(?:change|changing)\s+(?:who\s+owns|ownership\s+of)\b",
+    re.I,
+)
+
+JARGON = (
+    r"disposable\s+postgres(?:ql)?",
+    r"worker\s+slots?",
+    r"additive\s+migrations?",
+)
+# Accept common inline glosses. The cold read still decides if they explain the term.
+GLOSS = r"[`\"]?\s*(?:\(|:\s|[—–]\s|(?:is|are|means?|meaning)\s+)\s*\w+\s+\w+"
+
 
 FILE_POINTER = re.compile(
     r"(?:`?tmp/[\w./-]+`?|`?\.?/tmp/[\w./-]+`?|"
@@ -180,7 +202,17 @@ def context_missing(entry: dict) -> int:
 def looks_visual(title: str, summary: str, detail: str) -> bool:
     blob = " ".join([title or "", summary or "", detail or ""])
     cleaned = VISUAL_NOISE.sub(" ", blob)
-    return bool(VISUAL.search(cleaned))
+    framing = f"{title or ''}\n{summary or ''}"
+    return bool(VISUAL.search(cleaned) or DESIGN_CHANGE.search(framing))
+
+
+def unexplained_jargon(text: str) -> int:
+    hits = 0
+    for phrase in JARGON:
+        term = rf"\b{phrase}\b"
+        if re.search(term, text, re.I) and not re.search(term + GLOSS, text, re.I):
+            hits += 1
+    return hits
 
 
 def has_picture(entry: dict, attached: bool) -> bool:
@@ -233,6 +265,9 @@ def measure(entry: dict, attached: bool = False) -> dict:
         "mechanism_hits": mechanism_hits(body),
         "options_restated": options_restated(detail, control if isinstance(control, dict) else None),
         "visual_without_picture": visual_gap,
+        "unexplained_jargon": unexplained_jargon(
+            "\n".join((title, summary, context_layer(entry), detail))
+        ),
         "file_pointer_only": file_pointer_only(detail),
         "prose_compare_missing_arms": prose_compare_missing_arms(title, summary, detail),
     }
