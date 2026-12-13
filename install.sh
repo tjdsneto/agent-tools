@@ -27,7 +27,7 @@ link_bin agt "$ROOT/agt/agt"
 for s in agent-registry session-waker claude-budget session-report active-sessions \
          rename-session list-sessions rename-claude-sessions session-context session-review \
          session-waker-deregister session-locate session-search play-stop-sound tool-registry \
-         agent-say agent-read agent-inbox browser-harness; do
+         agent-say agent-read agent-inbox browser-harness gmail; do
   link_bin "$s" "$ROOT/shims/$s"
 done
 

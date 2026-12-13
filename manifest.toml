@@ -276,6 +276,14 @@ summary = "Reads the person's WhatsApp on the Mac: contacts, chats, message sear
 skills = ["whatsapp"]
 works_in = "C Cu Cx H"
 
+[[tool]]
+name = "gmail"
+group = "act"
+summary = "Reviews, archives, labels and unsubscribes the person's Gmail over IMAP, each change a logged dry run until `--yes` (the `gmail` shim is the same command; config and data in `$AGT_GMAIL_HOME`)."
+cli = ["agt gmail"]
+skills = ["gmail"]
+works_in = "C Cu Cx Ag Dsh"
+
 # --- Keep going
 
 [[tool]]
@@ -410,6 +418,9 @@ engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.whatsapp]
 engines = ["claude", "cursor", "codex", "hermes", "agy", "dsh"]
+
+[skill.gmail]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.session-waker]
 engines = ["claude", "cursor", "agy", "dsh"]
