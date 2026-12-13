@@ -33,6 +33,10 @@
       "kind": "knowledge",
       "why": "Referências op:// das chaves OpenAI e Gemini do Tiago no 1Password."
     },
+    "alisson": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
     "ana-project": {
       "kind": "knowledge",
       "why": "O protocolo .ana do Tiago (issues, learnings, autopilot); processo privado."
@@ -65,6 +69,10 @@
       "kind": "knowledge",
       "why": "Pipeline de vídeo ASCII com ferramentas locais; ferramenta pública de nicho; aplicar também o teste de scaffold."
     },
+    "atena": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
     "audit-conventions": {
       "kind": "knowledge",
       "why": "Auditoria contra os ledgers de convenções (do repo e universal) do processo de review do Tiago."
@@ -84,6 +92,14 @@
     "baoyu-infographic": {
       "kind": "scaffold",
       "why": "Ofício de layouts e estilos de infográfico; compensa design genérico do modelo."
+    },
+    "bete": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "beto": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
     },
     "blast-radius": {
       "kind": "scaffold",
@@ -281,6 +297,10 @@
       "kind": "knowledge",
       "why": "Ferramentas de computer use do app Claude; recurso do produto."
     },
+    "conduct": {
+      "kind": "scaffold",
+      "why": "Método de orquestrar os agentes que uma sessão dispara; ofício geral que um modelo melhor deve fazer sozinho."
+    },
     "confianca-supermercados": {
       "kind": "knowledge",
       "why": "Como comprar no Confiança (site, carrinho, conferência); processo privado de compras."
@@ -288,6 +308,10 @@
     "conversation": {
       "kind": "taste",
       "why": "Como o Tiago quer que os agentes falem com ele: cards de decisão, densidade, fim de resposta."
+    },
+    "create-pr": {
+      "kind": "knowledge",
+      "why": "Formato da descrição de PR que o pre-review-pr confere e a equipe Lindris lê; muda quando o processo da equipe muda. A escrita só com evidência e o board de PR são divisões à parte (issues 0016 e 0017 do tjdsneto-setup)."
     },
     "cursor-open-link": {
       "kind": "taste",
@@ -297,6 +321,10 @@
       "kind": "knowledge",
       "why": "Diagnóstico de extension host e caches do Cursor; ferramenta específica."
     },
+    "dante": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
     "decide": {
       "kind": "knowledge",
       "why": "Roteador para os decisores Jev e Laya do Tiago."
@@ -304,6 +332,10 @@
     "deep-research": {
       "kind": "scaffold",
       "why": "Método de pesquisa em várias fontes; compensa pesquisa rasa do modelo."
+    },
+    "denis": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
     },
     "design": {
       "kind": "taste",
@@ -396,6 +428,10 @@
     "gcal": {
       "kind": "knowledge",
       "why": "CLI gcal nas duas contas do Tiago."
+    },
+    "gemma": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
     },
     "gh-lookup": {
       "kind": "knowledge",
@@ -521,6 +557,10 @@
       "kind": "scaffold",
       "why": "Diagnosticar antes de editar; método geral."
     },
+    "isa": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
     "jev-browse": {
       "kind": "knowledge",
       "why": "Agente de navegador Jev Ultrafast do Tiago."
@@ -536,6 +576,10 @@
     "journal-review-perspectives": {
       "kind": "knowledge",
       "why": "Corpus human-review-observations do processo de review do Tiago."
+    },
+    "karen": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
     },
     "laya-decide": {
       "kind": "knowledge",
@@ -576,6 +620,14 @@
     "maps": {
       "kind": "knowledge",
       "why": "OpenStreetMap e OSRM para geocodificação e rotas; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "mara": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "marcia": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
     },
     "meeting-action-items": {
       "kind": "scaffold",
@@ -649,6 +701,10 @@
       "kind": "knowledge",
       "why": "CLI origin do Codex; produto específico."
     },
+    "oscar": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
     "p5js": {
       "kind": "scaffold",
       "why": "Ofício de arte generativa com p5.js, biblioteca popular; compensa sketches fracos do modelo."
@@ -664,6 +720,10 @@
     "pdf": {
       "kind": "knowledge",
       "why": "Bibliotecas e scripts para PDF; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "pedro": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
     },
     "phone-trays": {
       "kind": "knowledge",
@@ -769,6 +829,10 @@
       "kind": "scaffold",
       "why": "Refatorar preservando comportamento; método geral."
     },
+    "sara": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
     "sdk": {
       "kind": "knowledge",
       "why": "SDK do Codex e do Cursor; produto específico."
@@ -861,6 +925,10 @@
       "kind": "knowledge",
       "why": "Pipeline de reuniões do Teams via Graph; ferramenta específica."
     },
+    "test-driven-development": {
+      "kind": "scaffold",
+      "why": "Compensa o modelo que escreve o código antes do teste. Se TDD for regra do Tiago, ela mora no CLAUDE.md, como as outras escolhas dele."
+    },
     "tool-registry": {
       "kind": "knowledge",
       "why": "Registro das capacidades disponíveis neste ambiente (agent-tools)."
@@ -913,6 +981,10 @@
       "kind": "scaffold",
       "why": "Ler o código em vendor/ e node_modules/ antes de supor uma API; compensa o modelo que inventa APIs."
     },
+    "verification-before-completion": {
+      "kind": "scaffold",
+      "why": "Compensa o modelo que afirma que terminou sem verificar. A regra do Tiago de revisar antes de entregar já mora no CLAUDE.md."
+    },
     "verify-and-stop": {
       "kind": "scaffold",
       "why": "Provar critérios de aceite sem ampliar o escopo; método geral."
@@ -928,6 +1000,10 @@
     "visual-explainer": {
       "kind": "scaffold",
       "why": "Ofício de explicações visuais em HTML."
+    },
+    "watts": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
     },
     "weekly-review-planning": {
       "kind": "scaffold",
@@ -974,25 +1050,5 @@
       "why": "Transcrições do YouTube para resumos e posts; ferramenta pública de nicho; aplicar também o teste de scaffold."
     }
   },
-  "pending": {
-    "alisson": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "atena": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "bete": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "beto": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "conduct": "O CLAUDE.md diz que orquestrar workers segue o conduct do maestro. É scaffold (método de orquestração) ou taste (o jeito que o Tiago escolheu)?",
-    "create-pr": "O formato da descrição de PR (seções, título, checklist) é escolha do Tiago (taste) ou convenção da equipe Lindris (knowledge)? Hoje mistura ~40% taste, ~35% knowledge, ~25% scaffold.",
-    "dante": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "denis": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "gemma": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "isa": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "karen": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "mara": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "marcia": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "oscar": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "pedro": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "sara": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?",
-    "test-driven-development": "Existe porque o modelo pula o teste (scaffold) ou porque o Tiago quer TDD como método dele (taste)?",
-    "verification-before-completion": "O CLAUDE.md global já tem a regra do Tiago de revisar antes de entregar. Esta skill é scaffold (o modelo afirma sem verificar) ou taste (a regra é dele)?",
-    "watts": "Persona do Cockpit: o escopo e a voz são escolhas do Tiago (taste), mas os registros e as fontes que ela usa são privados (knowledge). Uma persona é um tipo só, ou toda persona mistura os dois?"
-  }
+  "pending": {}
 }
