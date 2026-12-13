@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agent_inbox import artifacts, db, poll, store, waiting
+from agent_inbox import artifacts, clarity, db, poll, store, waiting
 from agent_inbox.constants import (
     ENGINES,
     EXIT_CONFLICT,
@@ -219,6 +219,17 @@ def _table(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _warn_clarity(request: dict, files: list[dict]) -> None:
+    kinds = {file["kind"] for file in files}
+    measures = clarity.measure(
+        request, attached=bool(kinds & {"image", "video", "embed"}), text_attached="text" in kinds,
+    )
+    for name, value in measures.items():
+        limit = clarity.LIMITS[name]
+        if value > limit:
+            print(f"warning: inbox clarity: {name}: {value} (limit {limit})", file=sys.stderr)
+
+
 def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
     cmd = args.cmd
     if cmd == "wait":
@@ -229,21 +240,22 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         return {"ok": True}, EXIT_OK
 
     with db.connect() as conn:
-        if cmd == "ask":
-            req = validate_request(_read_request(args), "ask")
+        if cmd in {"ask", "post"}:
+            raw = _read_request(args)
+            req = validate_request(raw, cmd)
+            asker = _asker(args)
+            files = _files(args)
+            wait = cmd == "ask" and args.wait
+            _warn_clarity({**raw, **req}, files)
             entry = store.create_entry(
-                conn, "ask", req, mode="wait" if args.wait else "resume", script=args.script,
-                files=_files(args), **_asker(args),
+                conn, cmd, req, mode="wait" if wait else "resume", script=args.script,
+                files=files, **asker,
             )
             url = entry_url(entry["id"])
-            if not args.wait:
+            if not wait:
                 return {"entry": entry["id"], "state": entry["state"], "url": url}, EXIT_OK
             # The answer is the only stdout in wait mode; the link goes to stderr now.
             print(json.dumps({"entry": entry["id"], "url": url}), file=sys.stderr, flush=True)
-        elif cmd == "post":
-            req = validate_request(_read_request(args), "post")
-            entry = store.create_entry(conn, "post", req, script=args.script, files=_files(args), **_asker(args))
-            return {"entry": entry["id"], "state": entry["state"], "url": entry_url(entry["id"])}, EXIT_OK
         elif cmd == "get":
             return store.get_entry(conn, args.id), EXIT_OK
         elif cmd == "list":

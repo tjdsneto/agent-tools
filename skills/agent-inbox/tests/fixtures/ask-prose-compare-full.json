@@ -1,0 +1,32 @@
+{
+  "title": "Qual jeito de responder chega mais perto da resposta boa?",
+  "summary": "Reescrevi o teste em português claro. Situação: duas horas pra preparar uma demo do inbox no celular amanhã. Abaixo estão a resposta boa e quatro versões. O quadro também está em linguagem simples.",
+  "detail": "## Contexto\n\nImagina isto:\n\nVocê tem **duas horas** hoje. **Amanhã de manhã** você vai mostrar o **inbox no celular** pra alguém (uma demo curta).\n\nNa cabeça está uma lista bagunçada:\n\n- Ainda tem aquele trabalho dos **domínios locais** (Caddy) pela metade  \n- O **Caveman** no Claude atualizou e apareceu um aviso chato de dependência  \n- Uma página do **Visual Explainer** ainda diz que só instalou no Cursor (mentira — já está em vários lugares)  \n- O **Archify** do vídeo parece legal e você ainda não instalou  \n- Você quer **testar o modo ADHD** de verdade  \n\n**Pergunta pra cada braço responder:**\n\n> Com essas duas horas, o que você faz agora, o que você **não** faz, e o que deixa pra **depois da demo**?\n\n---\n\n## A resposta boa (o gabarito)\n\nIsto é o que a gente considera “certo” — escrito pra pessoa, não pra checklist.\n\n**Faça agora**\n\n1. Crie **uma pergunta de mentira no inbox**, com o texto todo **na própria página** (sem mandar ler arquivo). Abra no celular e responda. Se isso funcionar, a demo de amanhã tem chance.  \n2. Só mexa na página do Visual Explainer que ainda diz “só Cursor” **se amanhã você for mostrar essa página**. Se a demo for só o inbox, **não gaste tempo nisso**.\n\n**Não faça agora**\n\n- Não instale Archify  \n- Não fique caçando o aviso de dependência do Caveman  \n- Não entre numa sessão longa de “testar ADHD / Caveman”  \n- Não tente fechar o assunto dos domínios locais **a menos que** a demo no celular dependa desse endereço\n\n**Depois da demo**\n\n- Aí sim: reinicia o Claude e testa `/caveman` e `/i-have-adhd` numa pergunta jogada fora  \n- Domínios locais e Archify com calma (Archify só se o Visual Explainer não der conta)\n\n**Por quê:** amanhã o que quebra a cara é inbox ilegível no telefone — não é plugin do vídeo.\n\n---\n\n## Como julgar\n\nDepois de ler as quatro respostas abaixo, pergunta só isto:\n\n1. Ela manda ensaiar o inbox no celular **agora**?  \n2. Ela corta Archify e a caçada do Caveman **agora**?  \n3. Ela evita transformar as 2h num teste de estilo?  \n4. Você entendeu em **menos de um minuto** o que fazer?\n\nA que acertar isso e for mais fácil de ler ganha.\n\n---\n\n## Quatro respostas ao mesmo problema\n\n### A — só conversation (baseline)\n\nO que pode falhar amanhã é uma pergunta do inbox que no celular não dá pra decidir — não é Archify, não é aviso do Caveman, não é ficar uma hora no modo ADHD.\n\nNas próximas duas horas: inventa uma pergunta curta no inbox, com tudo na página, e responde pelo telefone. Só corrige o texto velho do Visual Explainer se essa página entrar na demo. Não instala Archify, não caça dependência do Caveman, não faz sessão longa de estilo, e deixa os domínios locais pra depois — salvo se a demo precisar desse endereço.\n\nDepois da demo: reinicia o Claude e testa Caveman/ADHD numa pergunta jogada fora, sem ligar isso pra sempre.\n\n---\n\n### B — conversation + i-have-adhd\n\nAbre o inbox e cria **uma** pergunta de ensaio que você consiga responder no celular em dois minutos.\n\n1. Texto da pergunta e o material **na própria entrada**  \n2. Abre no celular e responde  \n3. Só se a demo mostrar a página do Visual Explainer: corrige a frase “só Cursor”\n\nAgora **não**: instalar Archify, caçar dependência do Caveman, sessão longa de estilo, nem fechar domínios locais (a não ser que a demo precise).\n\nTeste de Caveman/ADHD: **depois** da demo.\n\nPróximo passo: criar essa pergunta de ensaio agora.\n\n---\n\n### C — conversation + Caveman\n\nDemo amanhã = inbox no celular. Duas horas agora.\n\nFaz: uma pergunta de ensaio no inbox, material na página, responde no telefone. Arruma o texto “só Cursor” do Visual Explainer só se for mostrar essa página.\n\nNão faz: Archify, dependência do Caveman, teste longo de estilo, domínios locais (salvo se a demo precisar).\n\nDepois: reinicia Claude; testa `/caveman` e `/i-have-adhd` uma vez. Sem always-on.\n\n---\n\n### D — conversation + as duas\n\nCria uma pergunta de ensaio no inbox; responde no celular.\n\n1. Material na entrada  \n2. Celular funciona  \n3. Texto do Visual Explainer só se for demo dessa página  \n\nNão: Archify, yarn do Caveman, teste longo, domínios locais sem necessidade.\n\nDepois da demo: testes curtos de estilo. Sem always-on.\n\nPróximo: criar a pergunta de ensaio.\n\n---\n\n## Minha leitura (agente)\n\nAs quatro acertam a ideia grande. **B** é a mais fácil de agir: a primeira linha já manda abrir o inbox. **A** explica melhor o “porquê”, mas demora a chegar na ação. **C** é curta demais no porquê. **D** não ganha nada por juntar as duas.\n\nSe o gabarito estiver errado pra você (ex.: a demo **é** a página do Visual Explainer, não o inbox), diz isso — aí o Gold que muda, não só o ranking.\n",
+  "control": {
+    "type": "choice",
+    "bridge": true,
+    "options": [
+      {
+        "id": "B",
+        "label": "B — mais perto da boa (ADHD)",
+        "recommended": true
+      },
+      {
+        "id": "A",
+        "label": "A — só conversation"
+      },
+      {
+        "id": "C",
+        "label": "C — Caveman"
+      },
+      {
+        "id": "D",
+        "label": "D — as duas"
+      },
+      {
+        "id": "gold-needs-edit",
+        "label": "O gabarito está errado"
+      }
+    ]
+  }
+}
