@@ -33,7 +33,7 @@ class _Parser(argparse.ArgumentParser):
 
 
 def _add_request_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--file", help="request JSON path (default: stdin)")
+    p.add_argument("--file", help="request JSON path (default: stdin). Optional context is Markdown text.")
     p.add_argument("--html-file", help="HTML part, overrides `html` in the request")
     _add_artifact_args(p)
 

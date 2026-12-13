@@ -1214,6 +1214,44 @@ def _get_raw(http, path, headers=None):
     return resp.status, dict(resp.getheaders()), resp.read()
 
 
+@pytest.mark.parametrize(("kind", "detail", "folded"), [
+    ("ask", "é" * 600, False),
+    ("ask", "é" * 601, True),
+    ("post", "One short paragraph.", True),
+])
+def test_entry_detail_folding(conn, http, kind, detail, folded):
+    request = {"title": "Entry with detail", "detail": detail}
+    if kind == "ask":
+        request["control"] = CHOICE
+    entry = store.create_entry(conn, kind, validate_request(request, kind), script="fixture")
+    status, page = _get(http, f"/e/{entry['id']}")
+    assert status == 200
+    assert detail in page
+    assert ('<details class="entry-fold"><summary>Details</summary>' in page) == folded
+    assert ('<div class="md detail">' in page) != folded
+
+
+def test_entry_context_folds_links_and_artifacts_below_summary(conn, http, tmp_path):
+    notes = tmp_path / "background.md"
+    notes.write_text("# Previous result")
+    req = validate_request({
+        "title": "Review the result",
+        "summary": "The first run passed.",
+        "context": "Read [the notes](artifact:background.md) and [the guide](https://example.com/guide).",
+        "control": CHOICE,
+    }, "ask")
+    entry = store.create_entry(conn, "ask", req, script="fixture", files=artifacts.to_items([str(notes)], None))
+    status, page = _get(http, f"/e/{entry['id']}")
+    assert status == 200
+    fold = '<details class="entry-fold"><summary>Remember the context</summary>'
+    assert page.index("The first run passed.") < page.index(fold)
+    folded_html = page.split(fold, 1)[1].split("</details>", 1)[0]
+    path = f'/e/{entry["id"]}/a/background.md'
+    assert f'href="{path}" data-artifact="background.md"' in folded_html
+    assert 'href="https://example.com/guide"' in folded_html
+    assert _get_raw(http, path)[-1] == b"# Previous result"
+
+
 def test_text_artifact_mentions_open_in_entry_viewer_and_keep_access_checks(conn, http, tmp_path, monkeypatch):
     notes = tmp_path / "notes.md"
     notes.write_text("# Notes\n\n<script>alert(1)</script>\n")

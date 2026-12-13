@@ -42,6 +42,15 @@ def test_existing_database_gains_delivery_column(conn):
     assert row is not None
 
 
+def test_existing_entry_gets_optional_context(conn):
+    conn.execute("ALTER TABLE entries DROP COLUMN context")
+    conn.execute(
+        "INSERT INTO entries (id, kind, priority, title, state) VALUES ('ib-old', 'post', 'low', 't', 'unread')"
+    )
+    db.ensure_schema(conn)
+    assert store.get_entry(conn, "ib-old")["context"] is None
+
+
 def test_unreachable_store_is_a_store_error(monkeypatch):
     monkeypatch.setenv("AGENT_INBOX_DSN", "host=127.0.0.1 port=1 dbname=nope connect_timeout=1")
     with pytest.raises(StoreError, match="cannot reach the inbox store"):

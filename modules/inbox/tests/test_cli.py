@@ -34,6 +34,27 @@ def test_ask_answer_get_roundtrip(inbox_db, monkeypatch, capsys):
     assert got["answer"]["value"] == "b" and got["state"] == "answered"
 
 
+@pytest.mark.parametrize("verb", ["ask", "post", "update"])
+def test_context_roundtrips(inbox_db, monkeypatch, capsys, verb):
+    context = "## Background\n\nThe previous run worked."
+    payload = {"title": "Run report", "context": context}
+    if verb == "update":
+        stdin(monkeypatch, {"title": "Run report", "control": CHOICE, "context": "old"})
+        assert main(["ask", *ASKER]) == EXIT_OK
+        eid = out(capsys)["entry"]
+        stdin(monkeypatch, {"context": context})
+        assert main(["update", eid]) == EXIT_OK
+        assert out(capsys)["fields"] == ["context"]
+    else:
+        if verb == "ask":
+            payload["control"] = CHOICE
+        stdin(monkeypatch, payload)
+        assert main([verb, "--script", "fixture"]) == EXIT_OK
+        eid = out(capsys)["entry"]
+    assert main(["get", eid]) == EXIT_OK
+    assert out(capsys)["context"] == context
+
+
 def test_multi_answer_repeats_value(inbox_db, monkeypatch, capsys):
     multi = {"type": "multi", "options": [{"id": "x", "label": "X"}, {"id": "y", "label": "Y"}]}
     stdin(monkeypatch, {"title": "Which ones?", "control": multi})

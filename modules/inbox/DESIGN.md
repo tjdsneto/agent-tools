@@ -505,6 +505,10 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 
 - When the entry has a topic path, it shows first, above the title, as a 14px Grey Meta breadcrumb (root intent first, "›" between steps) that wraps on a phone.
 
+### Entry folds
+- When an entry includes context, it appears directly under the summary in a closed “Remember the context” disclosure. The native triangle indicates whether it is open. Markdown links and artifact links work inside it.
+- Post detail starts closed under “Details”. Question detail stays visible through 600 characters and starts closed under “Details” above that length, measured on the submitted Markdown. Empty fields have no disclosure.
+
 ### Option rows
 - **Style:** 52px rows of a 20px radio or checkbox (Action Blue when checked), the label, an optional 14px description under it, and an optional "Recommended" tag right-aligned in Resumable Blue ink at 600. Hairline between rows, none after the last.
 - **Disabled:** when the session is held or unreachable the whole fieldset disables: option text and the legend turn Grey Meta, the cursor says not-allowed, and the primary button drops to 45% opacity. A warn or error notice above the form says why.

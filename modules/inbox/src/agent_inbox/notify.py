@@ -61,7 +61,8 @@ def card(entry: dict, *, ui: str, tappable: bool = False) -> str:
         lines.append("Reply with your answer")
     elif ctype == "approve":
         lines.append('Tap Approve, or reply "revise: reason"' if tappable else 'Reply "approve" or "revise: reason"')
-    lines.append(f"[Open details]({ui})")
+    label = "Open the inbox page for context" if entry.get("context") else "Open details"
+    lines.append(f"[{label}]({ui})")
     return "\n".join(lines)
 
 
@@ -197,8 +198,8 @@ def push_new(conn, entries: list[dict], *, now: datetime, ui: str) -> None:
 
 def push_pending(conn, *, now: datetime | None = None, ui: str | None = None) -> None:
     from agent_inbox import store
-    asks = store.list_entries(conn, kind="ask", states=["open"], limit=200)
-    posts = store.list_entries(conn, kind="post", states=["unread"], limit=200)
+    asks = store.list_entries(conn, kind="ask", states=["open"], limit=200, include_context=True)
+    posts = store.list_entries(conn, kind="post", states=["unread"], limit=200, include_context=True)
     when = now or datetime.now(LOCAL)
     origin = ui or os.environ.get("INBOX_UI_ORIGIN", "http://127.0.0.1:8797")
     push_new(conn, asks + posts, now=when, ui=origin)

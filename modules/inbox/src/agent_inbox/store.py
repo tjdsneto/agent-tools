@@ -19,7 +19,7 @@ from agent_inbox.ids import new_id
 from agent_inbox.validate import validate_answer, validate_control, validate_update
 
 ID_ATTEMPTS = 10
-LIST_HIDDEN = ("html", "summary", "detail")
+LIST_HIDDEN = ("html", "summary", "detail", "context")
 NEEDS_BUCKET = (
     "CASE WHEN kind = 'ask' AND state = 'open' THEN 0 "
     "WHEN kind = 'post' AND state = 'unread' THEN 1 ELSE 2 END"
@@ -113,6 +113,7 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "mode": row["mode"],
         "title": row["title"],
         "summary": row["summary"],
+        "context": row["context"],
         "detail": row["detail"],
         "html": row["html"],
         "control": row["control"],
@@ -192,7 +193,7 @@ def create_entry(
         "cwd": cwd, "project": project_root(cwd), "script": script,
         "asker_identity": _jsonb(asker_identity),
         "priority": req["priority"], "mode": mode, "title": req["title"],
-        "summary": req.get("summary"), "detail": req.get("detail"), "html": req.get("html"),
+        "summary": req.get("summary"), "context": req.get("context"), "detail": req.get("detail"), "html": req.get("html"),
         "control": _jsonb(req.get("control")), "source": _jsonb(req.get("source")),
         "expires_at": req.get("expires_at"), "state": state, "topic_path": _jsonb(path),
     }
@@ -217,9 +218,9 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
     return conn.execute(
         """
         INSERT INTO entries (id, kind, engine, model, session_id, cwd, project, script, priority, mode,
-                             title, summary, detail, html, control, source, expires_at, state, topic_path, asker_identity)
+                             title, summary, context, detail, html, control, source, expires_at, state, topic_path, asker_identity)
         VALUES (%(id)s, %(kind)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
-                %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
+                %(priority)s, %(mode)s, %(title)s, %(summary)s, %(context)s, %(detail)s, %(html)s, %(control)s,
                 %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s)
         ON CONFLICT (id) DO NOTHING
         RETURNING id
@@ -487,6 +488,7 @@ def list_entries(
     newest: bool = False,
     order: str | None = None,
     after: str | dict | None = None,
+    include_context: bool = False,
 ) -> list[dict]:
     """Urgent first, then oldest first; newest=True is plain newest first, for history.
 
@@ -514,8 +516,9 @@ def list_entries(
     if limit is not None:
         sql += " LIMIT %s"
         params.append(limit)
+    hidden = set(LIST_HIDDEN) - {"context"} if include_context else LIST_HIDDEN
     return [
-        {k: v for k, v in _shape(r).items() if k not in LIST_HIDDEN}
+        {k: v for k, v in _shape(r).items() if k not in hidden}
         for r in conn.execute(sql, params).fetchall()
     ]
 
