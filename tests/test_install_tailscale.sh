@@ -65,6 +65,17 @@ if [ -e "$TAILSCALE_CALLS" ]; then
 fi
 assert_origins http://127.0.0.1:8797 http://127.0.0.1:8798
 
+other_repo="$fixture/other-repo"
+cp -R "$repo" "$other_repo"
+cp "$plist" "$fixture/installed.plist"
+if bash "$other_repo/install.sh" --serve-inbox > "$fixture/mismatch.log" 2>&1; then
+  echo "FAIL serving accepted a different checkout"
+  exit 1
+fi
+grep -F 'Run --serve-inbox from the checkout that installed the inbox' "$fixture/mismatch.log"
+test ! -e "$TAILSCALE_CALLS"
+cmp "$fixture/installed.plist" "$plist"
+
 rc=0
 FAIL_PORT=8445 bash "$repo/install.sh" --serve-inbox > "$fixture/failure.log" 2>&1 || rc=$?
 test "$rc" -eq 17

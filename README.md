@@ -11,7 +11,7 @@ cd ~/projects/agent-tools && ./install.sh
 
 macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, builds the Python modules' virtualenvs, and loads the launchd agents.
 
-To enable tailnet access to the inbox after installation, run `./install.sh --serve-inbox` on a signed-in Tailscale node with HTTPS enabled. It configures HTTPS ports 8444 (inbox) and 8445 (sandboxed previews) and reloads the inbox LaunchAgent. The base installer uses loopback origins on a fresh install and retains existing tailnet origins on reinstall.
+To enable tailnet access to the inbox after installation, run `./install.sh --serve-inbox` from the checkout that installed the inbox, on a signed-in Tailscale node with HTTPS enabled. It configures HTTPS ports 8444 (inbox) and 8445 (sandboxed previews) and reloads the inbox LaunchAgent. The base installer uses loopback origins on a fresh install and retains existing tailnet origins on reinstall.
 
 ## The tools
 

@@ -61,6 +61,23 @@ if isinstance(ui, str):
 PYTHON
 }
 
+inbox_installed_from_this_checkout() {
+  python3 - "$INBOX_PLIST_DST" "$ROOT" <<'PYTHON'
+import os
+import plistlib
+import sys
+
+try:
+    with open(sys.argv[1], "rb") as stream:
+        installed_root = plistlib.load(stream)["WorkingDirectory"]
+    matches = os.path.realpath(installed_root) == os.path.realpath(sys.argv[2])
+except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException):
+    matches = False
+
+sys.exit(0 if matches else 1)
+PYTHON
+}
+
 serve_inbox() {
   local dns route status
   if ! command -v tailscale >/dev/null; then
@@ -69,6 +86,10 @@ serve_inbox() {
   fi
   if [ ! -f "$INBOX_PLIST_DST" ]; then
     echo "Run ./install.sh before enabling inbox serving." >&2
+    return 1
+  fi
+  if [ ! -f "$INBOX_PLIST_SRC" ] || ! inbox_installed_from_this_checkout; then
+    echo "Run --serve-inbox from the checkout that installed the inbox." >&2
     return 1
   fi
   if ! dns="$(tailscale status --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')" ||
