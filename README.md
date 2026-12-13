@@ -1,6 +1,6 @@
 # agent-tools
 
-One person, many AI coding sessions at once: Claude Code, Cursor, Codex, on one Mac. These are the tools around the work itself, so that person can **see** what each session is doing, **talk** with it, **keep it going** when it runs out of tokens or context, **wrap it up** cleanly, and **learn** from how sessions went.
+One person, many AI agents at once: Claude Code, Cursor, Codex and others, on one Mac. These tools let those agents do more with fewer tokens. Some work around the sessions, so the person can **see** what each session is doing, **talk** with it, **keep it going** when it runs out of tokens or context, **wrap it up** cleanly, and **learn** from how sessions went. Others give an agent more reach: it can **act** as the person in their own apps, or hand a job to a script instead of spending tokens on it.
 
 CLI: **`agt`**. Shims keep the older command names (`agent-registry`, `session-waker`, …) working on `PATH`.
 
@@ -85,7 +85,7 @@ Architecture: [`docs/superpowers/specs/2026-11-19-agent-tools-design.md`](docs/s
 
 ## Not here
 
-- Machine setup, dotfiles and personal workflow skills live in a private setup repo.
+- Machine setup, dotfiles, and anything that works for only one person (their accounts, their projects, the text of their instructions) live in a private setup repo. The rule for what belongs here: another person could use the tool by changing only a config file they own. Not every tool meets it yet.
 - Assistant personas live in a separate repo.
 - Orchestration rules come from the upstream [maestro](https://github.com/jtsternberg/claude-plugins/tree/main/plugins/maestro) plugin. `conversation` overrides only its parts about talking to the person.
 
