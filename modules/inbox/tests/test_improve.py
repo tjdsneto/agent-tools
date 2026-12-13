@@ -206,6 +206,7 @@ def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch, tmp_path
     assert "topic context: Queue safety" in brief
     assert "NEVER modify options or control" in brief
 
+    monkeypatch.setenv("AGENT_INBOX_CLAUDE", "/usr/bin/true")
     argv = improve.crafter_argv()
     assert "-p" in argv and brief not in argv
     assert argv[argv.index("--tools") + 1] == ""
@@ -356,7 +357,8 @@ def test_failed_crafter_allows_retry(conn, http, monkeypatch):
     assert status == 303 and len(launched) == 2 and launched[1]["round"] == 2
 
 
-def test_start_crafter_applies_subprocess_response_to_selected_entry(conn, monkeypatch, tmp_path):
+@pytest.mark.parametrize("install", ["override", "path", "nvm"])
+def test_start_crafter_applies_subprocess_response_to_selected_entry(conn, monkeypatch, tmp_path, install):
     import shlex
     import time
 
@@ -380,7 +382,21 @@ def test_start_crafter_applies_subprocess_response_to_selected_entry(conn, monke
     store.update_entry(conn, eid, {"html": "x" * 2_000_000})
     store.update_entry(conn, eid, {"html": "<p>Current page</p>"})
     envelope = json.dumps({"result": json.dumps({"update": json.loads(updated_payload)})})
-    fake_claude = tmp_path / "claude"
+    home = tmp_path / "home"
+    bin_dir = tmp_path / "bin"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("NVM_DIR", raising=False)
+    monkeypatch.delenv("AGENT_INBOX_CLAUDE", raising=False)
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    if install == "nvm":
+        versions = home / ".nvm" / "versions" / "node"
+        older = versions / "v9.10.0" / "bin"
+        older.mkdir(parents=True)
+        (older / "claude").write_text("#!/bin/sh\nexit 1\n")
+        (older / "claude").chmod(0o755)
+        bin_dir = versions / "v24.1.0" / "bin"
+    bin_dir.mkdir(parents=True)
+    fake_claude = bin_dir / "claude"
     fake_claude.write_text(
         "#!/bin/sh\n"
         "set -eu\n"
@@ -389,7 +405,18 @@ def test_start_crafter_applies_subprocess_response_to_selected_entry(conn, monke
         f"printf '%s\\n' {shlex.quote(envelope)}\n"
     )
     fake_claude.chmod(0o755)
-    monkeypatch.setenv("AGENT_INBOX_CLAUDE", str(fake_claude))
+    if install == "nvm":
+        # npm launchers can depend on a Node runtime outside the service's PATH.
+        node = bin_dir / "node"
+        fake_claude.rename(node)
+        fake_claude.write_text("#!/usr/bin/env node\n")
+        fake_claude.chmod(0o755)
+    if install == "override":
+        overridden = bin_dir / "configured-claude"
+        fake_claude.rename(overridden)
+        fake_claude.write_text("#!/bin/sh\nexit 1\n")
+        fake_claude.chmod(0o755)
+        monkeypatch.setenv("AGENT_INBOX_CLAUDE", str(overridden))
     monkeypatch.setenv("AGENT_INBOX_DSN", conn.info.dsn)
     monkeypatch.setenv("TMPDIR", str(tmp_path))
 

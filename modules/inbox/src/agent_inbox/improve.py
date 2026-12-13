@@ -270,7 +270,20 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
 
 
 def _claude_bin() -> str:
-    return os.environ.get("AGENT_INBOX_CLAUDE") or shutil.which("claude") or "claude"
+    configured = os.environ.get("AGENT_INBOX_CLAUDE") or "claude"
+    found = shutil.which(configured)
+    if found:
+        return str(Path(found).absolute())
+    if configured == "claude":
+        nvm = Path(os.environ.get("NVM_DIR") or Path.home() / ".nvm")
+        candidates = {}
+        for binary in (nvm / "versions" / "node").glob("v*/bin/claude"):
+            version = binary.parent.parent.name[1:].split(".")
+            if len(version) == 3 and all(part.isdecimal() for part in version) and shutil.which(binary):
+                candidates[tuple(map(int, version))] = binary
+        if candidates:
+            return str(candidates[max(candidates)].absolute())
+    raise FileNotFoundError(f"Cannot find {configured!r}. Install Claude Code or set AGENT_INBOX_CLAUDE.")
 
 
 def crafter_argv() -> list[str]:
@@ -284,16 +297,20 @@ def crafter_argv() -> list[str]:
 
 def start_crafter(entry_id: str, round_num: int, brief: str) -> dict[str, Any]:
     """Detach the model with a bounded brief on stdin and no tools."""
+    argv = crafter_argv()
     directory = Path(tempfile.mkdtemp(prefix=f"inbox-improve-{entry_id}-"))
     out = directory / "result"
     env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "USER", "LANG") if key in os.environ}
+    # Keep the bin directory of the launcher (even if it is a symlink) so an
+    # npm-installed Claude can use the Node runtime installed alongside it.
+    env["PATH"] = os.pathsep.join((str(Path(argv[0]).parent), env.get("PATH") or os.defpath))
     env["CLAUDE_CODE_SESSION_ATTENDED"] = "0"
     try:
         with tempfile.TemporaryFile(mode="w+b") as prompt, out.open("wb") as output:
             prompt.write(brief.encode())
             prompt.seek(0)
             proc = subprocess.Popen(
-                crafter_argv(), stdin=prompt, stdout=output, stderr=subprocess.DEVNULL,
+                argv, stdin=prompt, stdout=output, stderr=subprocess.DEVNULL,
                 start_new_session=True, cwd=directory, env=env,
             )
     except OSError:

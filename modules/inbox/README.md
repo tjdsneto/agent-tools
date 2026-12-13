@@ -17,6 +17,14 @@ Then from the repo root: `./install.sh` (creates `modules/inbox/.venv`, links `a
 
 Store location: `AGENT_INBOX_DSN` (default `host=localhost port=5433 dbname=agent_inbox`).
 
+Improve uses Claude Code from the inbox process's PATH. If Claude is absent
+from that PATH, the inbox checks the installed Node versions under
+`~/.nvm` (or `NVM_DIR`) and picks the newest version with an executable
+Claude. The launched process gets Claude's bin directory on its PATH so
+npm launchers can find their accompanying Node runtime. For a custom install,
+set `AGENT_INBOX_CLAUDE` to the absolute executable path in the inbox service's
+environment.
+
 ## Usage
 
 Request JSON on stdin (or `--file`). stdout is one JSON object; diagnostics go to stderr.
