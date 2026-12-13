@@ -324,9 +324,30 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .meta.who > span:last-child {{ flex: 1; min-width: 0; padding-top: 3px; }}
 .meta .nw, .origin-detail .nw {{ white-space: nowrap; }}
 .meta.sub {{ margin-bottom: 16px; }}
-.meta.sub form.drop {{ margin: 0 0 0 auto; }}
-.drop .btn {{ position: relative; min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 15px; color: var(--ink); }}
-.drop .btn::after {{ content: ""; position: absolute; inset: -4px 0; }}
+/* The entry's "…" menu in the bar: a pill like Filters that opens a popover holding Dismiss. */
+.more-menu {{ position: relative; flex: none; }}
+.more-menu summary {{ position: relative; display: grid; place-items: center; width: 44px; height: 36px; border-radius: 18px;
+  background: var(--surf); list-style: none; cursor: pointer; }}
+.more-menu summary::-webkit-details-marker {{ display: none; }}
+.more-menu summary::after {{ content: ""; position: absolute; inset: -4px 0; }}
+.more-menu summary:hover, .more-menu[open] summary {{ background: var(--line); }}
+.more-menu summary svg {{ width: 18px; height: 18px; }}
+.more-menu .menu {{ position: absolute; top: calc(100% + 8px); right: 0; z-index: 3; display: grid; min-width: 200px; padding: 6px;
+  border-radius: 14px; background: var(--pop); box-shadow: 0 10px 30px rgb(0 0 0 / .16), 0 2px 6px rgb(0 0 0 / .08); }}
+.more-menu form {{ margin: 0; }}
+.more-menu .menu .btn {{ width: 100%; justify-content: flex-start; min-height: 44px; padding: 0 12px; border: 0; background: transparent;
+  color: var(--ink); font-size: 15px; }}
+.more-menu .menu .btn:hover {{ background: var(--surf); }}
+/* Background: the detail, the picture and the attachments, under the answer of an open question. */
+.bg {{ margin: 24px 0 0; border-top: 1px solid var(--line); }}
+.bg > summary {{ display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 12px 0; list-style: none; cursor: pointer;
+  font-weight: 600; }}
+.bg > summary::-webkit-details-marker {{ display: none; }}
+.bg > summary:hover span {{ text-decoration: underline; }}
+.bg .tw {{ flex: none; width: 18px; height: 18px; color: var(--mute); transition: transform 120ms ease-out; }}
+.bg[open] > summary .tw {{ transform: rotate(90deg); }}
+.bg-in {{ padding-top: 4px; }}
+.bg-in > :last-child {{ margin-bottom: 0; }}
 .sum {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
 .sum > :first-child {{ margin-top: 0; }} .sum > :last-child {{ margin-bottom: 0; }}
 .md > * {{ max-width: 68ch; }}
@@ -558,15 +579,26 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
 @media (max-width: 639px) {{
   .split .bar .since, .split .pane-toggle .lg {{ display: none; }}
   .split .pane-toggle {{ padding: 0 9px; }}
+  /* Filters, List, "…" and Next sit 8px apart, like the tab pills, so the picker keeps 120px at 480px. */
+  .split .bar .tools {{ gap: 8px; }}
 }}
 @media (max-width: 479px) {{
   .split .bar .proj {{ display: none; }}
+}}
+/* A phone's entry page: no view pills (Back returns to the view), so the bar is one row; Send sticks to the
+   bottom once the options are on screen, on a Paper White tray with a top hairline like the batch tray. */
+@media (max-width: 759px) {{
+  .entry {{ --bar-h: 57px; }}
+  .entry .bar .tabs {{ display: none; }}
+  form .send {{ position: sticky; bottom: 0; z-index: 1; margin: 0 -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--bg); border-top: 1px solid var(--line); }}
+  body:has(form .send) #stale {{ bottom: calc(90px + env(safe-area-inset-bottom)); }}
 }}
 @media (prefers-reduced-motion: reduce) {{
   .btn:active {{ transform: none; }}
   .btn.busy::after {{ animation: none; border-right-color: currentColor; }}
   .landed .ticks .t2, .answered.landed {{ animation: none; }}
-  .node .tw {{ transition: none; }}
+  .node .tw, .bg .tw {{ transition: none; }}
 }}
 </style>
 </head>
@@ -585,7 +617,8 @@ document.documentElement.classList.add("js");
 document.addEventListener("input", () => { dirty = true; });
 // Toggling a Topics branch or Runs group counts as touching the page: a reload would fold it back.
 // A click, not the toggle event: the browser fires toggle for every open branch on load. Enter and Space click too.
-document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary")) dirty = true; });
+// So does opening or closing an entry's Background: a reload would put it back.
+document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary, .bg > summary")) dirty = true; });
 // A /topics#<id> link opens that topic's branch: every fold above it, then scrolls to it. Not a touch, so no dirty.
 // A malformed fragment (#%E0) makes decodeURIComponent throw; it must not stop the rest of this script.
 let target = null;
@@ -607,12 +640,15 @@ document.addEventListener("keydown", (e) => {
   const to = keys[e.key] ? document.querySelector(keys[e.key]) : null;
   if (to) { e.preventDefault(); to.click(); }
 });
-if (filt) {
-  document.addEventListener("click", (e) => { if (filt.open && !filt.contains(e.target)) filt.open = false; });
+// The entry's "…" menu closes the same way as the filters panel.
+const more = document.querySelector(".bar .more-menu");
+[filt, more].forEach((pop) => {
+  if (!pop) return;
+  document.addEventListener("click", (e) => { if (pop.open && !pop.contains(e.target)) pop.open = false; });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && filt.open) { filt.open = false; filt.querySelector("summary").focus(); }
+    if (e.key === "Escape" && pop.open) { pop.open = false; pop.querySelector("summary").focus(); }
   });
-}
+});
 addEventListener("beforeunload", () => { leaving = true; es.close(); });
 // Answer and follow-up posts navigate away. Show progress on the clicked button and ignore a second click.
 // Do not disable it: a disabled submitter drops its name and value from the post.
@@ -806,7 +842,18 @@ async function catchUp() {
   const now = document.querySelector(".thread"), next = page.querySelector(".thread");
   const form = document.querySelector('form[action*="/answer"]');
   if (next && now) now.replaceWith(next);
-  else if (next && form) form.after(next);
+  // A first reply goes where the server puts the thread: after Background, which follows the form.
+  else if (next && form) (document.querySelector("details.bg") || form).after(next);
+}
+// A picture that loaded inside a closed Background (a phone) measured nothing; opening it loads it again, now visible.
+const bgBox = frame && frame.closest("details.bg");
+if (bgBox) {
+  bgBox.querySelector("summary").addEventListener("click", () => {
+    if (bgBox.open) return;
+    requestAnimationFrame(() => {
+      if (bgBox.open && frame.getBoundingClientRect().height < 10) { frame.style.height = ""; frame.setAttribute("src", frame.getAttribute("src")); }
+    });
+  });
 }
 if (frame) {
   addEventListener("message", (e) => {
@@ -837,7 +884,7 @@ if (frame) {
 es.onmessage = () => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || (filt && filt.open) || document.querySelector("dialog[open]")) {
+  if (dirty || (filt && filt.open) || (more && more.open) || document.querySelector("dialog[open]")) {
     document.getElementById("stale").hidden = false;
     catchUp();
     return;
@@ -1893,7 +1940,8 @@ def _control_fields(control: dict) -> str:
     if ctype in ("choice", "multi"):
         kind = "radio" if ctype == "choice" else "checkbox"
         fields = []
-        for opt in control.get("options") or []:
+        # The recommended option leads, its description the reason; the rest keep the asker's order.
+        for opt in sorted(control.get("options") or [], key=lambda opt: not opt.get("recommended")):
             rec = "<em>Recommended</em>" if opt.get("recommended") else ""
             checked = " checked" if opt.get("default") else ""
             desc = f"<small>{_esc(opt['description'])}</small>" if opt.get("description") else ""
@@ -1917,10 +1965,10 @@ def _control_fields(control: dict) -> str:
 def _control_buttons(control: dict) -> str:
     if control.get("type") == "approve":
         return (
-            '<div class="pair"><button class="btn primary" type="submit" name="value" value="approve">Approve</button>'
+            '<div class="pair send"><button class="btn primary" type="submit" name="value" value="approve">Approve</button>'
             '<button class="btn" type="submit" name="value" value="revise">Revise</button></div>'
         )
-    return '<button class="btn primary" type="submit">Send answer</button>' if control.get("type") else ""
+    return '<div class="send"><button class="btn primary" type="submit">Send answer</button></div>' if control.get("type") else ""
 
 
 def _closed_notice(delivery: dict) -> str:
@@ -1951,12 +1999,37 @@ def _dismissable(entry: dict) -> bool:
 WITHDRAW_CONFIRM = "Withdraw this question? The agent stops waiting for an answer."
 
 
+_DOTS = (
+    '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">'
+    '<circle cx="4.5" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15.5" cy="10" r="1.6"/></svg>'
+)
+
+
 def _drop_form(entry: dict, then: str) -> str:
-    """The Dismiss button beside the entry's state, for every entry that has no full-width one. E presses it."""
+    """The Dismiss item in the bar's "…" menu, for every entry that has no full-width one. E presses it, closed or open."""
     ask = ' data-confirm="' + _esc(WITHDRAW_CONFIRM) + '"' if entry["kind"] == "ask" and entry["state"] == "open" else ""
     return (
-        f'<form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
-        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form>'
+        f'<details class="more-menu"><summary aria-label="More actions" title="More actions">{_DOTS}</summary>'
+        f'<div class="menu"><form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
+        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form></div></details>'
+    )
+
+
+def _background(inner: str, words: int, picture: bool, files: int) -> str:
+    """The detail, the agent's picture and attachments under the answer, labeled with their size.
+
+    Rendered open, so the material is on the page with or without JS; a phone closes it before the first paint."""
+    bits = ["Background"]
+    if words:
+        bits.append(_many(words, "word"))
+    if picture:
+        bits.append("1 picture")
+    if files:
+        bits.append(_many(files, "file"))
+    return (
+        f'<details class="bg" open><summary>{_TWISTY}<span>{_esc(" · ".join(bits))}</span></summary>'
+        f'<div class="bg-in">{inner}</div></details>'
+        '<script>if (matchMedia("(max-width: 759px)").matches) document.currentScript.previousElementSibling.open = false;</script>'
     )
 
 
@@ -2173,10 +2246,18 @@ def _entry_page(
         kind = "Run notice" if activity else "Report"
     else:
         kind = "Question" if entry.get("priority") == "urgent" else "Normal priority"
-    body = ' class="split"' if sidebar is not None else ""
+    body = ' class="entry split"' if sidebar is not None else ' class="entry"'
     base = f"/e/{quote(entry['id'])}"
+    delivery = entry.get("delivery") or {}
+    # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed
+    # gets the one in the bar's "…" menu.
+    wide_dismiss = entry["kind"] == "ask" and (
+        (entry["state"] == "undelivered" and not _dismissed(entry))
+        or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
+    )
+    drop = _drop_form(entry, then) if not activity and _dismissable(entry) and not wide_dismiss else ""
     tabs, filters = _nav(qs or {}, intents, sort=sort, base=base, counts=counts)
-    tools = filters + ((_PANE_TOGGLE + _step(next_id, vq)) if sidebar is not None else _step(next_id, vq))
+    tools = filters + (_PANE_TOGGLE if sidebar is not None else "") + drop + _step(next_id, vq)
     picker = _project_picker(qs or {}, projects, base)
     parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
@@ -2197,19 +2278,14 @@ def _entry_page(
     parts.append("<main>")
     if error:
         parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
-    delivery = entry.get("delivery") or {}
     asker = entry.get("asker") or {}
     session_id = asker.get("session_id")
     ana_agent = asker.get("agent") if (
         not session_id and entry["kind"] == "ask" and entry["state"] == "open" and asker.get("item")
     ) else None
     can_follow_up = bool(session_id or ana_agent)
-    # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed gets this one.
-    wide_dismiss = entry["kind"] == "ask" and (
-        (entry["state"] == "undelivered" and not _dismissed(entry))
-        or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
-    )
-    drop = _drop_form(entry, then) if not activity and _dismissable(entry) and not wide_dismiss else ""
+    # An open question puts its answer right under the summary; the rest moves into Background below it.
+    answering = entry["kind"] == "ask" and entry["state"] == "open"
     chips = "" if activity else _urgent(entry) + _chip(entry)
     pill = _session_pill(entry, detail=True)
     origin_meta = f'<div class="entry-origin">{pill}</div>' if pill else ""
@@ -2218,7 +2294,7 @@ def _entry_page(
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
         + origin_meta
-        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{drop}</div>'
+        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · <span class="id">{eid}</span></span></div>'
     )
     review_button, review_saved, review_dialog = _review_box(entry, then)
     origin = (frame_origin or _frame_origin()).rstrip("/")
@@ -2231,22 +2307,34 @@ def _entry_page(
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts)}</div>')
     has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
+    material = []
+    where = "above" if answering else "below"
     if has_frame:
         # The version in the address makes a newer page a new src, which a touched page swaps in place.
         src = f"{origin}/h/{eid}?v={entry.get('html_version') or 0}"
-        choices, note = "", "Reference only. Answer below."
+        choices, note = "", f"Reference only. Answer {where}."
         if bridged(entry):
             ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
             choices = f' data-choices="{_esc(json.dumps(ids))}"'
-            note = "Click a choice in the picture to pick it below. Nothing is sent until you send the answer."
-        parts.append(
+            note = f"Click a choice in the picture to pick it {where}. Nothing is sent until you send the answer."
+        material.append(
             f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" scrolling="no" src="{_esc(src)}"{choices} title="Agent attachment"></iframe>'
             f"<p>{_esc(note)}</p></div>"
         )
     if entry.get("detail"):
-        parts.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+        material.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
     thread_html = _thread(entry, origin, by_name, seen_artifacts)
-    parts.append(_attachments(entry, seen_artifacts))
+    files = _attachments(entry, seen_artifacts)
+    material.append(files)
+    background = "".join(material)
+    if answering and background:
+        background = _background(
+            background, len((entry.get("detail") or "").split()), has_frame, files.count("<li>"),
+        )
+    else:
+        # A report, or a question already answered: the material is the page, in its old place.
+        parts.append(background)
+        background = ""
     source = entry.get("source") or {}
     if source.get("url"):
         parts.append(f'<p class="source"><a href="{_esc(source["url"])}" target="_blank" rel="noopener">Open source</a></p>')
@@ -2292,6 +2380,8 @@ def _entry_page(
             )
             review_button = ""
             review_saved = ""
+    # Under the answer (or the unreachable Dismiss), so the question and its controls lead on a phone.
+    parts.append(background)
     if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
         parts.append(_held_delivery_notice(entry["id"], followup=True))
     parts.append(thread_html)
