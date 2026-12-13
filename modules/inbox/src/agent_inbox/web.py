@@ -2091,7 +2091,7 @@ def _source_label(source: dict) -> str:
 def _question_context(entry: dict) -> str:
     source = entry.get("source")
     path = grouping.path_of(entry)
-    explicit = path and (path[-1].get("explicit") or (entry.get("asker") or {}).get("script"))
+    explicit = path and path[-1].get("explicit", bool((entry.get("asker") or {}).get("script")))
     intent = path[-1].get("asked_from") if explicit else grouping.intent_of(path)
     asked_from = ""
     if intent:

@@ -1726,7 +1726,7 @@ def test_question_source_labels_and_groups_by_issue_identity(conn, http, fake_re
     sibling = question("Earlier wording", {**source, "title": "Old issue name"})
     legacy = question("Legacy source", source)
     conn.execute("UPDATE entries SET source = %s::jsonb WHERE id = %s",
-                 ('{"kind":"issue","ref":"agent-tools#0099"}', legacy["id"]))
+                 ('{"kind":"issue","ref":"agent-tools/0099"}', legacy["id"]))
     other = question("Different issue", {**source, "project": "ana"})
     _, feed = _get(http, "/")
     row = feed.split(f'href="/e/{main["id"]}"', 1)[1].split("</a>", 1)[0]
@@ -1743,3 +1743,37 @@ def test_question_source_labels_and_groups_by_issue_identity(conn, http, fake_re
     same_intent = question("Same intent", source)
     _, detail = _get(http, f"/e/{same_intent['id']}")
     assert "Asked from:" not in detail
+
+
+@pytest.mark.parametrize("named_topic", [None, "tp-fixture"])
+def test_unattended_question_shows_origin_without_a_delivery_session(conn, http, fake_registry, named_topic):
+    def topic_path(*args):
+        if "--topic=tp-fixture" in args:
+            return [{"id": "tp-fixture", "kind": "topic", "title": "Explicit subject"}]
+        assert args[1:] == ("--type=codex", "--session-id=source-thread")
+        return [ROOT, PLAN]
+
+    fake_registry.replies["topic-path"] = topic_path
+    source = {"kind": "ana-issue", "project": "agent-tools", "id": "0099", "title": "Question source"}
+    request = validate_request({
+        "title": "Show unattended origin?", "source": source, "control": CHOICE, "topic": named_topic,
+    }, "ask", script="autopilot")
+    entry = store.create_entry(
+        conn, "ask", request, script="autopilot", engine="codex",
+        asker_identity={"origin_session_id": "source-thread"},
+    )
+    assert entry["asker"]["session_id"] is None
+    _, feed = _get(http, "/")
+    row = feed.split(f'href="/e/{entry["id"]}"', 1)[1].split("</a>", 1)[0]
+    assert "Topic awareness" not in row
+    _, detail = _get(http, f"/e/{entry['id']}")
+    assert "Asked from: Topic awareness" in detail
+
+
+def test_historical_link_only_source_is_visible_and_clickable(conn, http):
+    request = validate_request({"title": "Open the historical report?", "control": CHOICE}, "ask")
+    entry = store.create_entry(conn, "ask", request, engine="claude", session_id="s-source")
+    conn.execute("UPDATE entries SET source = %s::jsonb WHERE id = %s",
+                 ('{"kind":"report","url":"https://example.com/report"}', entry["id"]))
+    _, detail = _get(http, f"/e/{entry['id']}")
+    assert '<a href="https://example.com/report" target="_blank" rel="noopener">' in detail

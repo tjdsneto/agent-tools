@@ -200,12 +200,17 @@ def create_entry(
         if session_id and not engine:
             raise ValidationError("--session-id needs --engine")
         mode, state = None, "read" if post_class == "activity" else "unread"
+    # The origin is for provenance. Only the delivery session is stored in session_id.
+    origin_session = session_id
+    if kind == "ask" and req.get("source") and not origin_session:
+        origin_session = (asker_identity or {}).get("origin_session_id")
     # Resolved before the insert: an unknown named topic must not leave an entry behind.
-    path = topics.path_for(engine=engine, session_id=session_id, topic=req.get("topic"))
-    if path and req.get("topic") and kind == "ask":
-        path[-1]["explicit"] = True
-        if req.get("source") and engine and session_id:
-            origin = grouping.intent_of(topics.path_for(engine=engine, session_id=session_id, topic=None) or [])
+    named_topic = req.get("topic")
+    path = topics.path_for(engine=engine, session_id=origin_session, topic=named_topic)
+    if path and kind == "ask" and (named_topic or script):
+        path[-1]["explicit"] = bool(named_topic)
+        if named_topic and req.get("source") and engine and origin_session:
+            origin = grouping.intent_of(topics.path_for(engine=engine, session_id=origin_session, topic=None) or [])
             if origin:
                 path[-1]["asked_from"] = origin
     params = {
@@ -663,7 +668,7 @@ def related_entries(conn: psycopg.Connection, entry: dict, limit: int = 10) -> l
     if not source or entry["kind"] != "ask":
         return same_topic(conn, entry, limit)
     key = {field: source[field] for field in ("kind", "project", "id")}
-    if not key["project"]:
+    if not key["project"] or key["kind"] == "legacy":
         return []
     # Legacy references need their stored project as a fallback before they can be compared.
     rows = conn.execute(

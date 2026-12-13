@@ -3,7 +3,7 @@ from datetime import datetime
 import pytest
 
 from agent_inbox.errors import ValidationError
-from agent_inbox.validate import validate_answer, validate_control, validate_request
+from agent_inbox.validate import normalize_source, validate_answer, validate_control, validate_request
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B", "recommended": True}]}
 MULTI = {"type": "multi", "options": [{"id": "x", "label": "X"}, {"id": "y", "label": "Y"}, {"id": "z", "label": "Z"}]}
@@ -148,6 +148,7 @@ def test_bridge_is_kept_only_when_true():
 
 
 @pytest.mark.parametrize(("source", "project", "issue"), [
+    ({"kind": "ana-issue", "ref": "am-videos/0200"}, "am-videos", "0200"),
     ("0051", "agent-tools", "0051"),
     ({"kind": "issue", "ref": "ana#0068"}, "ana", "0068"),
     ({"kind": "ana-issue", "ref": "agent-tools 0014"}, "agent-tools", "0014"),
@@ -167,3 +168,17 @@ def test_canonical_source(kind):
 def test_script_question_rejects_missing_context():
     with pytest.raises(ValidationError, match="script ask needs a source or topic"):
         validate_request({"title": "Question", "control": {"type": "approve"}}, "ask", script="cron")
+
+
+@pytest.mark.parametrize(("source", "label"), [
+    ({"kind": "session", "ref": "Resume experiment"}, "Resume experiment"),
+    ({"kind": "ana-issue", "ref": "Issue without a number"}, "Issue without a number"),
+    ({"url": "https://example.com/report"}, "https://example.com/report"),
+    ({"kind": "note", "ref": "Unsafe link", "url": "javascript:alert(1)"}, "Unsafe link"),
+])
+def test_stored_legacy_source_keeps_reference_or_safe_link(source, label):
+    normalized = normalize_source(source, project="agent-tools", stored=True)
+    assert normalized["id"] == label
+    assert normalized.get("url") == (source.get("url") if "ref" not in source else None)
+    with pytest.raises(ValidationError):
+        normalize_source(source, project="agent-tools")

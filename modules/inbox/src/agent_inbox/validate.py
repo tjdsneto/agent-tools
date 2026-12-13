@@ -17,7 +17,7 @@ from agent_inbox.errors import ValidationError
 
 SOURCE_KEYS = {"kind", "project", "id", "title", "url"}
 SOURCE_KINDS = {"ana-issue", "github-issue", "github-pr", "file"}
-LEGACY_ISSUE = re.compile(r"(?:(?P<project>[^#\s]+)[#\s]+)?(?P<id>[0-9]+)")
+LEGACY_ISSUE = re.compile(r"(?:(?P<project>[^#/\s]+)[#/\s]+)?(?P<id>[0-9]+)")
 TOPIC_ID = re.compile(r"tp-[a-z0-9]+")
 
 
@@ -160,29 +160,43 @@ def normalize_source(source: Any, *, project: str = "", stored: bool = False) ->
     if "url" in clean:
         try:
             url = urlsplit(clean["url"])
-        except ValueError as exc:
-            raise ValidationError("source.url must be an HTTP(S) URL") from exc
-        if url.scheme not in {"http", "https"} or not url.hostname:
-            raise ValidationError("source.url must be an HTTP(S) URL")
+            safe_url = url.scheme in {"http", "https"} and bool(url.hostname)
+        except ValueError:
+            safe_url = False
+        if not safe_url:
+            if not stored:
+                raise ValidationError("source.url must be an HTTP(S) URL")
+            clean.pop("url")
 
-    if "ref" in clean:
-        ref = clean.pop("ref")
-        kind = {"issue": "ana-issue", "pull-request": "github-pr"}.get(clean.get("kind"), clean.get("kind"))
-        clean["kind"] = kind
+    ref = clean.pop("ref", None)
+    kind = {"issue": "ana-issue", "pull-request": "github-pr"}.get(clean.get("kind"), clean.get("kind"))
+    if ref and kind in SOURCE_KINDS:
         match = LEGACY_ISSUE.fullmatch(ref) if kind == "ana-issue" else None
-        if kind == "ana-issue" and not match:
-            raise ValidationError("source.ref must name an ana issue")
-        clean.setdefault("id", match["id"] if match else ref)
-        clean.setdefault("project", (match["project"] if match else None) or project)
-        # Older references did not record an issue title.
-        clean.setdefault("title", "")
-        if kind not in SOURCE_KINDS:
-            raise ValidationError("source.kind must name an issue, pull request, or file")
+        if kind != "ana-issue" or match:
+            clean["kind"] = kind
+            clean.setdefault("id", match["id"] if match else ref)
+            clean.setdefault("project", (match["project"] if match else None) or project)
+            # Older references did not record an issue title.
+            clean.setdefault("title", "")
+            return clean
+
+    if {"kind", "project", "id", "title"} <= clean.keys() and clean["kind"] in SOURCE_KINDS:
         return clean
 
-    if not {"kind", "project", "id", "title"} <= clean.keys() or clean["kind"] not in SOURCE_KINDS:
-        raise ValidationError("source needs kind (ana-issue, github-issue, github-pr, file), project, id and title")
-    return clean
+    if stored:
+        # Historical writers could store free-form references and link-only sources.
+        label = ref or clean.get("id") or clean.get("url")
+        if not label:
+            return None
+        return {
+            **clean,
+            "kind": "legacy",
+            "project": clean.get("project") or project,
+            "id": label,
+            "title": clean.get("title", ""),
+        }
+
+    raise ValidationError("source needs kind (ana-issue, github-issue, github-pr, file), project, id and title")
 
 
 def validate_request(raw: Any, kind: str, *, script: str | None = None, project: str = "") -> dict:
