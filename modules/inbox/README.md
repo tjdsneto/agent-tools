@@ -55,6 +55,12 @@ those notices to Activity. The dry run leaves entry data as it was. The command
 matches autopilot's historical `project/agent finished (...)` and `failed (...)`
 titles and its newer titles with a colon before the outcome.
 
+Inbox entries created from linked Git worktrees use the main repository's project
+name. To preview historical corrections with paths and affected row counts, run
+`agt inbox backfill-worktree-projects`. Git identifies worktrees still on disk.
+For removed worktrees, repeat `--map /absolute/old-worktree /absolute/main-repo`
+for each known pair. After checking the preview, repeat the command with `--apply`.
+
 Answer and manage:
 
     agt inbox answer ib-7k3q --value b --comment "keep it thin" --via web
