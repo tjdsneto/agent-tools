@@ -98,8 +98,9 @@ for pair in topic-awareness:conversation visual-ask:agent-inbox; do
 done
 
 # Hooks that live in their modules: each installer wires the enabled harnesses it serves and
-# keeps every other hook in those harnesses' settings.
-for mod in secret-guard skill-sauce; do
+# keeps every other hook in those harnesses' settings. registry/plugin gives sessions their
+# registry presence and the session-start context.
+for mod in secret-guard skill-sauce registry/plugin; do
   "$ROOT/modules/$mod/install" || echo "warning: $mod hooks not wired (see above)" >&2
 done
 
