@@ -42,6 +42,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | browser | Drives the already-running Chrome as the person, logged-in sessions included, over CDP. Installs the upstream browser-harness package; the `browser-harness` shim is the same command. | `agt browser` | `chrome-as-me` | C Cu |
+| bookmarks | Snapshots the person's Chrome bookmarks into a data folder they own, reports dead links and duplicates, and writes approved edits back with Chrome closed (backup first, mass-deletion guard). The `bookmarks` shim is the same command. | `agt bookmarks` | `bookmarks` | C Cu Cx Ag Dsh |
 | whatsapp | Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send. | — | `whatsapp` | C Cu Cx H |
 | skill-manager | Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only). | — | `skill-manager` | C Cu Cx |
 

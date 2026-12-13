@@ -1,0 +1,65 @@
+{
+   "checksum": "00000000000000000000000000000000",
+   "roots": {
+      "bookmark_bar": {
+         "children": [
+            {
+               "date_added": "13300000000000000",
+               "guid": "00000000-0000-4000-8000-000000000001",
+               "id": "4",
+               "name": "Example",
+               "type": "url",
+               "url": "https://example.com/"
+            },
+            {
+               "children": [
+                  {
+                     "date_added": "13300000000000001",
+                     "guid": "00000000-0000-4000-8000-000000000003",
+                     "id": "6",
+                     "name": "Dead",
+                     "type": "url",
+                     "url": "https://this-domain-does-not-exist-zzz.invalid/"
+                  }
+               ],
+               "date_added": "13300000000000000",
+               "guid": "00000000-0000-4000-8000-000000000002",
+               "id": "5",
+               "name": "Dev",
+               "type": "folder"
+            }
+         ],
+         "date_added": "13300000000000000",
+         "guid": "00000000-0000-4000-8000-000000000010",
+         "id": "1",
+         "name": "Bookmarks bar",
+         "type": "folder"
+      },
+      "other": {
+         "children": [
+            {
+               "date_added": "13300000000000002",
+               "guid": "00000000-0000-4000-8000-000000000004",
+               "id": "7",
+               "name": "Example dup",
+               "type": "url",
+               "url": "https://example.com/"
+            }
+         ],
+         "date_added": "13300000000000000",
+         "guid": "00000000-0000-4000-8000-000000000020",
+         "id": "2",
+         "name": "Other bookmarks",
+         "type": "folder"
+      },
+      "synced": {
+         "children": [],
+         "date_added": "13300000000000000",
+         "guid": "00000000-0000-4000-8000-000000000030",
+         "id": "3",
+         "name": "Mobile bookmarks",
+         "type": "folder"
+      }
+   },
+   "version": 1
+}
