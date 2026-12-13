@@ -84,6 +84,12 @@ case "$cmd" in
   chrome-bridge)
     exec "$ROOT/modules/chrome-bridge/bin/chrome-bridge" "$@"
     ;;
+  secret-guard)
+    exec "$ROOT/modules/secret-guard/bin/secret-guard" "$@"
+    ;;
+  skill-sauce)
+    exec "$ROOT/modules/skill-sauce/bin/skill-sauce" "$@"
+    ;;
   models)
     exec python3 "$ROOT/modules/models/models.py" "$@"
     ;;
@@ -116,6 +122,8 @@ agt — agent-tools
   agt drive …             drive: read-only inventory of mounted Google Drives (config: $AGT_DRIVE_HOME)
   agt bookmarks …         bookmarks: snapshot, report on and write back Chrome bookmarks
   agt chrome-bridge …     chrome-bridge: command channel to a running Chrome (extension + daemon)
+  agt secret-guard …      check a shell command for a printed secret (the harness hooks run it)
+  agt skill-sauce home    where your skill sauce lives (the Claude Code Skill hooks read it)
   agt glue scan …         glue-miner
   agt models …          model discovery + a generation probe per harness
   agt harnesses …       the enabled harness registry (roots, engines, providers, ana targets)

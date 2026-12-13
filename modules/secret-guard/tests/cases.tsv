@@ -1,0 +1,26 @@
+# expect<TAB>command — one fixture per line, shared by every harness entry point.
+# Secret files here are names only; no test reads a real file.
+deny	cat .env
+deny	grep KEY .env
+allow	grep -c KEY .env
+allow	cat .env.example
+allow	cat .env > /tmp/x
+allow	ls .env | tail
+allow	cat README.md
+deny	head -n 3 ~/.ssh/id_rsa
+deny	sudo cat ~/.aws/credentials
+deny	FOO=1 tail -f .env.local
+deny	cat config/.service_env
+deny	ls; cat .env
+deny	grep -E '^(A|B)=' .env
+deny	cat server.pem
+allow	cat .env >/dev/null
+allow	grep -l TOKEN .env
+allow	rg --count TOKEN .env
+allow	cut -d= -f1 .env
+allow	cat .env.template
+allow	git commit -m "docs: never cat .env"
+allow	grep -n dotenv.load_env app.py
+allow	op read op://vault/item/credential | head -c 4
+# Known gap, kept on purpose: a reader inside a command substitution is not in command position.
+allow	echo "$(cat .env)"

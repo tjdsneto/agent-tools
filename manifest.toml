@@ -170,6 +170,10 @@ tagline = "as the person, in their own apps"
 title = "Reach"
 tagline = "a capability the agent lacks, handed to a script or CLI"
 
+[group.steer]
+title = "Steer"
+tagline = "what a session may run and what a skill adds"
+
 [group.keep-going]
 title = "Keep going"
 tagline = "across token limits, sleep and full context"
@@ -319,6 +323,24 @@ summary = "Inventories the person's locally mounted Google Drive accounts read-o
 cli = ["agt drive", "drive"]
 skills = ["drive"]
 works_in = "C Cu Cx Ag Dsh"
+
+# --- Steer
+
+[[tool]]
+name = "secret-guard"
+group = "steer"
+summary = "Blocks a shell command that would print a secret file's contents into the transcript (`cat .env`, `grep KEY .env`); value-stripping checks pass. A pre-shell hook in each harness, wired by `install.sh`."
+cli = ["agt secret-guard"]
+skills = []
+works_in = "C Ag Dsh"
+
+[[tool]]
+name = "skill-sauce"
+group = "steer"
+summary = "Layers your own prompt or script onto any skill when the Skill tool loads it, without editing the skill: one folder per skill in your sauce home. A Claude Code hook, wired by `install.sh`."
+cli = ["agt skill-sauce"]
+skills = []
+works_in = "C"
 
 # --- Keep going
 

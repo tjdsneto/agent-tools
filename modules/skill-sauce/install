@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Wire skill-sauce into Claude Code, the one harness with Skill-tool hook events:
+#   ~/.claude/settings.json  PreToolUse + PostToolUse (matcher Skill) → bin/skill-sauce pre|post
+# The merge keeps every other hook; running it again replaces only what it wrote.
+# The sauce itself lives in the home folder (see README.md), never in this repo.
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+MOD="$(cd "$(dirname "$SOURCE")" && pwd)"
+ROOT="$(cd "$MOD/../.." && pwd)"
+HOOK="$MOD/bin/skill-sauce"
+ENABLED="$("$ROOT/scripts/manifest" harnesses --tsv | cut -f1 | tr '\n' ' ')"
+
+chmod +x "$HOOK"
+if [[ " $ENABLED " != *" claude "* ]]; then
+  echo "skill-sauce: Claude Code not enabled in manifest.toml; nothing to wire"
+  exit 0
+fi
+# skill-extra-sauce-hook is this hook's earlier name; an install that still runs it gets this one instead.
+python3 "$ROOT/lib/claude_hooks.py" merge "$HOME/.claude/settings.json" "$MOD/claude/hooks.json" "$HOOK" \
+  --owned modules/skill-sauce/bin/skill-sauce --owned skill-extra-sauce-hook
+echo "skill-sauce: Claude Code PreToolUse + PostToolUse(Skill) → $HOME/.claude/settings.json"
+# A missing home only means no sauce yet; say where it goes.
+"$HOOK" home >/dev/null || true

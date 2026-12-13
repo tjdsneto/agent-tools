@@ -1,0 +1,6 @@
+# Sample profile overlay. `modules/secret-guard/install` writes an equivalent insert into
+# ~/.dsh/profiles/{desktop,tui,web,headless}/cordis.patch.yml with the absolute
+# entry-file path (…/modules/secret-guard/dsh/index.js; a directory is not an ES module).
+- insert:
+    - id: secret-guard
+      name: '/path/to/agent-tools/modules/secret-guard/dsh/index.js'
