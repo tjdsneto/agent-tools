@@ -277,7 +277,7 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
 .row small {{ grid-area: meta; color: var(--mute); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
 .row time {{ grid-area: time; justify-self: end; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
 .row .ctx {{ grid-area: ctx; display: flex; min-width: 0; color: var(--mute); font-size: 12px; line-height: 1.3; white-space: nowrap; }}
-.row .ctx-id {{ flex: none; }}
+.row .ctx-id {{ flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }}
 .row .ctx-title {{ min-width: 0; overflow: hidden; text-overflow: ellipsis; }}
 .row .ctx-more {{ flex: none; }}
 .row .ctx-lead {{ flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }}
