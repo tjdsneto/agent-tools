@@ -57,7 +57,7 @@ def test_bar_is_one_line_at_1280_and_picker_clears_tabs_at_1100(wide_pages):
     for (kind, width), m in wide_pages.items():
         if kind == "entry":
             assert m["split"], f"wide split layout was not active at {width}px"
-        assert [t["label"].split("\n")[0] for t in m["tabs"]] == ["To answer", "Updates", "Done"], (kind, width, m["tabs"])
+        assert [t["label"].split("\n")[0] for t in m["tabs"]] == ["To answer", "Updates", "Runs", "Done"], (kind, width, m["tabs"])
         strip = m["strip"]
         assert strip["scrollWidth"] <= strip["clientWidth"], (kind, width, strip)
         assert m["bar"]["height"] <= 60, (kind, width, m["bar"])

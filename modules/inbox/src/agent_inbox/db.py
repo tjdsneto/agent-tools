@@ -16,6 +16,14 @@ SCHEMA_LOCK = 7_204_811  # arbitrary advisory-lock key for schema setup
 # they are needed; otherwise every connect would queue behind any open read on entries.
 MIGRATIONS = (
     (
+        """
+        ALTER TABLE entries ADD COLUMN IF NOT EXISTS post_class text NOT NULL DEFAULT 'report'
+            CHECK (post_class = 'report' OR (post_class = 'activity' AND kind = 'post' AND state <> 'unread'))
+        """,
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'post_class'",
+    ),
+    (
         "ALTER TABLE entries ADD COLUMN IF NOT EXISTS asker_identity jsonb",
         "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
         "AND table_name = 'entries' AND column_name = 'asker_identity'",

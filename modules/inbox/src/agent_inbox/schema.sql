@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS entries (
     delivery      jsonb NOT NULL DEFAULT '{}'::jsonb,
     topic_path    jsonb,
     asker_identity jsonb,
-    superseded_by text REFERENCES entries (id)
+    superseded_by text REFERENCES entries (id),
+    post_class    text NOT NULL DEFAULT 'report'
+                  CHECK (post_class = 'report' OR (post_class = 'activity' AND kind = 'post' AND state <> 'unread'))
 );
 
 CREATE INDEX IF NOT EXISTS entries_state ON entries (state);

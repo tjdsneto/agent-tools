@@ -80,6 +80,8 @@ def build_parser() -> argparse.ArgumentParser:
     wait.add_argument("--timeout", type=float, default=WAIT_TIMEOUT_SEC)
 
     sub.add_parser("serve")
+    activity = sub.add_parser("backfill-activity", help="count historical autopilot notices eligible for Activity")
+    activity.add_argument("--apply", action="store_true", help="reclassify the matching notices")
 
     get = sub.add_parser("get")
     get.add_argument("id")
@@ -256,6 +258,8 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
                 return {"entry": entry["id"], "state": entry["state"], "url": url}, EXIT_OK
             # The answer is the only stdout in wait mode; the link goes to stderr now.
             print(json.dumps({"entry": entry["id"], "url": url}), file=sys.stderr, flush=True)
+        elif cmd == "backfill-activity":
+            return {"matched": store.backfill_activity(conn, apply=args.apply), "applied": args.apply}, EXIT_OK
         elif cmd == "get":
             return store.get_entry(conn, args.id), EXIT_OK
         elif cmd == "list":

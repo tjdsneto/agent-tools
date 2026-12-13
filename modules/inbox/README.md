@@ -46,6 +46,15 @@ Leave information (no question):
 
     printf '%s' '{"title":"Nightly run done","summary":"3 projects, 0 failures"}' | agt inbox post --script nightly
 
+A post defaults to `"class": "report"`. Use `"class": "activity"` for routine run notices
+that belong on Activity without adding to the unread count.
+
+To migrate previous autopilot run notices once the inbox change is deployed, run
+`agt inbox backfill-activity` to print the match count. Re-run with `--apply` to move
+those notices to Activity. The dry run leaves entry data as it was. The command
+matches autopilot's historical `project/agent finished (...)` and `failed (...)`
+titles and its newer titles with a colon before the outcome.
+
 Answer and manage:
 
     agt inbox answer ib-7k3q --value b --comment "keep it thin" --via web

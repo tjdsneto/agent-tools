@@ -6,7 +6,7 @@
 // tabs: [{label, top, bottom, left, right, hitAbove, hitBelow}] }.
 // hitAbove and hitBelow say whether a tap 3px outside the pill's top and bottom edge
 // still lands on that tab's link, which together make the 36px pill a 42px+ target.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
@@ -61,13 +61,33 @@ const MEASURE = `(() => {
 
 await send("Page.enable");
 const results = {};
+const shots = process.env.ACTIVITY_SHOTS;
 for (const width of widths) {
-	await send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: true });
+	const mobile = width < 760;
+	await send("Emulation.setDeviceMetricsOverride", {
+		width, height: mobile ? 844 : 900, deviceScaleFactor: 1, mobile,
+	});
 	const loaded = new Promise((resolve) => waiters.push({ method: "Page.loadEventFired", resolve }));
 	await send("Page.navigate", { url });
 	await loaded;
 	await sleep(200);
 	results[width] = await evaluate(MEASURE);
+	results[width].activity = await evaluate(`(() => {
+		const summary = document.querySelector(".activity-group summary");
+		if (!summary) return null;
+		summary.click();
+		// Deliver the same message as a store update after the initial handshake.
+		if (!open) es.dispatchEvent(new MessageEvent("message"));
+		es.dispatchEvent(new MessageEvent("message"));
+		return {
+			expanded: summary.parentElement.open,
+			reloadOffered: !document.getElementById("stale").hidden,
+		};
+	})()`);
+	if (shots) {
+		const shot = await send("Page.captureScreenshot", { format: "png" });
+		writeFileSync(join(shots, `activity-${width}.png`), Buffer.from(shot.result.data, "base64"));
+	}
 }
 console.log(JSON.stringify(results));
 

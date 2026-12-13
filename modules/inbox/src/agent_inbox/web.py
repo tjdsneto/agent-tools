@@ -41,7 +41,7 @@ SORT_LABELS = (
 SORTS = tuple(value for value, _ in SORT_LABELS)
 SORT_COOKIE = "ib_sort"
 # The filters and view controls a link carries from the feed to an entry and back.
-VIEW_KEYS = ("kind", "state", "history", "project", "engine", "intent", "group", "sort")
+VIEW_KEYS = ("activity", "kind", "state", "history", "project", "engine", "intent", "group", "sort")
 # The bar's project picker scopes every view. A cookie, like Group by, so it holds across tabs, pages and reloads.
 PROJECT_COOKIE = "ib_project"
 ALL_PROJECTS = "all"
@@ -174,8 +174,8 @@ main {{ max-width: var(--col); margin: 0 auto; padding: 20px max(16px, env(safe-
 .tabs a::after {{ content: ""; position: absolute; inset: -4px 0; }}
 .tabs {{ padding-block: 4px; margin-top: -4px; mask-image: linear-gradient(to left, transparent, #000 16px);
   -webkit-mask-image: linear-gradient(to left, transparent, #000 16px); }}
-@media (max-width: 479px) {{ .tabs {{ gap: 4px; }} .tabs a {{ gap: 5px; padding: 0 10px; }} .bar .since .lg {{ display: none; }} }}
-@media (max-width: 379px) {{ .tabs a {{ padding: 0 8px; }} }}
+@media (max-width: 479px) {{ .tabs {{ gap: 4px; }} .tabs a {{ gap: 5px; padding: 0 8px; }} .bar .since .lg {{ display: none; }} }}
+@media (max-width: 379px) {{ .tabs a {{ padding: 0 6px; }} }}
 .bar .tabs {{ grid-area: tabs; margin: 0 -16px; padding: 4px 16px 12px; }}
 .tools {{ display: flex; align-items: center; gap: 12px; }}
 .step {{ position: relative; display: inline-flex; align-items: center; gap: 2px; height: 36px; padding: 0 10px 0 14px; border-radius: 18px;
@@ -291,6 +291,11 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
 .day h2 {{ position: sticky; top: calc(var(--bar-h) - 1px); z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
   color: var(--mute); font-size: 13px; font-weight: 650; line-height: 1.2; }}
 .day:first-child h2 {{ padding-top: 4px; }}
+.activity-group {{ border-bottom: 1px solid var(--line); }}
+.activity-group summary {{ cursor: pointer; padding: 14px 0; }}
+.activity-group summary span {{ color: var(--mute); }}
+.activity-group ul {{ margin: 0 0 12px; padding-inline-start: 24px; }}
+.activity-group li {{ padding-block: 6px; overflow-wrap: anywhere; }}
 .row .chips {{ grid-area: chips; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }}
 .grp h2 {{ position: sticky; top: calc(var(--bar-h) - 1px); z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
   color: var(--mute); font-size: 13px; font-weight: 650; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
@@ -568,9 +573,9 @@ const es = new EventSource("/events");
 let open = false, dirty = false, leaving = false;
 document.documentElement.classList.add("js");
 document.addEventListener("input", () => { dirty = true; });
-// Opening or closing a branch of the Topics tree counts as touching the page: a reload would fold it back.
+// Toggling a Topics branch or Runs group counts as touching the page: a reload would fold it back.
 // A click, not the toggle event: the browser fires toggle for every open branch on load. Enter and Space click too.
-document.addEventListener("click", (e) => { if (e.target.closest(".tree summary")) dirty = true; });
+document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary")) dirty = true; });
 // A /topics#<id> link opens that topic's branch: every fold above it, then scrolls to it. Not a touch, so no dirty.
 // A malformed fragment (#%E0) makes decodeURIComponent throw; it must not stop the rest of this script.
 let target = null;
@@ -1230,6 +1235,7 @@ def _feed_spec(qs: dict, sort: str = "needs") -> dict:
         "project": project,
         "engine": engine,
         "exclude_dismissed": exclude_dismissed,
+        "exclude_activity": True,
     }
     return {
         "base": base,
@@ -1587,14 +1593,17 @@ def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool =
 TABS = (
     ("To answer", "/", {}),
     ("Updates", "/?kind=post", {"kind": "post"}),
+    ("Runs", "/?activity=1", {"activity": "1"}),
     ("Done", "/?history=1", {"history": "1"}),
 )
 
 
 def _tab(current: dict) -> tuple[str, dict]:
-    """The tab a view belongs to. Done holds any kind; kind=post picks Updates; everything else is To answer."""
-    if current.get("history"):
+    """The tab a view belongs to."""
+    if current.get("activity") == "1":
         pick = 2
+    elif current.get("history"):
+        pick = 3
     elif current.get("kind") == "post":
         pick = 1
     else:
@@ -1604,7 +1613,7 @@ def _tab(current: dict) -> tuple[str, dict]:
 
 def _tab_href(href: str, base: str, carry: dict[str, str] | None = None) -> str:
     """A tab's link from base: the feed, or an entry page, which keeps him on that entry."""
-    target = href if base == "/" else (base + (f"?{href.partition('?')[2]}" if href.partition("?")[2] else ""))
+    target = href if base == "/" or href == "/?activity=1" else (base + (f"?{href.partition('?')[2]}" if href.partition("?")[2] else ""))
     if not carry:
         return target
     path, _, query = target.partition("?")
@@ -1660,9 +1669,11 @@ def _nav(
     base is the page they act on: the feed (where filters sit in the list toolbar under the bar),
     or an entry page (where filters sit in the header bar and keep Sort by).
     The project is the bar's picker, not a filter here."""
-    current = {key: _query_value(qs, key) for key in ("kind", "state", "history") if _query_value(qs, key)}
+    current = {key: _query_value(qs, key) for key in ("activity", "kind", "state", "history") if _query_value(qs, key)}
     home, want = _tab(current)
     carry = _travel_query(qs)
+    if home == "/?activity=1":
+        return _tabs(home, counts=counts, carry=carry), ""
     # The filter panel narrows the current tab: it keeps the tab's history, and counts
     # only what differs from the tab. Group by and Sort by are views, so they are never counted.
     hidden = '<input type="hidden" name="history" value="1">' if current.get("history") else ""
@@ -1731,6 +1742,39 @@ def _toolbar(qs: dict, group: str, sort: str, filters: str) -> str:
         "</form>"
         + filters
         + "</div>"
+    )
+
+
+def _activity_page(rows: list[dict], qs: dict, counts: tuple[int, int], projects: list[str]) -> str:
+    days = {}
+    for row in rows:
+        when = _local(row["created_at"])
+        groups = days.setdefault(when.date(), {})
+        groups.setdefault(row["project"], []).append(row)
+    labels = _project_labels(projects)
+    sections = []
+    for groups in days.values():
+        first = next(iter(groups.values()))[0]
+        sections.append(f'<section class="day"><h2>{_esc(_day(first["created_at"]))}</h2>')
+        for project, runs in groups.items():
+            label = labels.get(project, "Unknown project")
+            failed = sum(run["failed"] for run in runs)
+            count = f'{len(runs)} {"run" if len(runs) == 1 else "runs"} · {failed} failed'
+            links = "".join(
+                f'<li><a href="/e/{_esc(run["id"])}?activity=1">{_esc(run["title"])}</a></li>'
+                for run in runs
+            )
+            sections.append(
+                f'<details class="activity-group"><summary><b>{_esc(label)}</b> '
+                f'<span>· {count}</span></summary><ul>{links}</ul></details>'
+            )
+        sections.append("</section>")
+    body = "".join(sections) or '<p class="empty"><b>No activity yet</b>Autopilot run notices will show up here.</p>'
+    tabs = _tabs("/?activity=1", counts=counts, carry=_travel_query(qs))
+    return (
+        _HEAD.format(title="Inbox Activity", body="")
+        + _bar("<h1>Inbox</h1>", tabs=tabs, picker=_project_picker(qs, projects))
+        + "<main>" + body + "</main>" + _SCRIPT
     )
 
 
@@ -2071,7 +2115,11 @@ def _entry_page(
     bits = (project_name, _clock(created), _ago(created))
     meta = " · ".join(f'<span class="nw">{_esc(bit)}</span>' for bit in bits if bit)
     # An urgent entry already carries the Urgent chip.
-    kind = "Report" if entry["kind"] == "post" else ("Question" if entry.get("priority") == "urgent" else "Normal priority")
+    activity = entry.get("class") == "activity"
+    if entry["kind"] == "post":
+        kind = "Run notice" if activity else "Report"
+    else:
+        kind = "Question" if entry.get("priority") == "urgent" else "Normal priority"
     body = ' class="split"' if sidebar is not None else ""
     base = f"/e/{quote(entry['id'])}"
     tabs, filters = _nav(qs or {}, intents, sort=sort, base=base, counts=counts)
@@ -2104,7 +2152,8 @@ def _entry_page(
         (entry["state"] == "undelivered" and not _dismissed(entry))
         or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
     )
-    drop = _drop_form(entry, then) if _dismissable(entry) and not wide_dismiss else ""
+    drop = _drop_form(entry, then) if not activity and _dismissable(entry) and not wide_dismiss else ""
+    chips = "" if activity else _urgent(entry) + _chip(entry)
     pill = _session_pill(entry, detail=True)
     origin_meta = f'<div class="entry-origin">{pill}</div>' if pill else ""
     parts.append(
@@ -2112,7 +2161,7 @@ def _entry_page(
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
         + origin_meta
-        + f'<div class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{drop}</div>'
+        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{drop}</div>'
     )
     review_button, review_saved, review_dialog = _review_box(entry, then)
     origin = (frame_origin or _frame_origin()).rstrip("/")
@@ -2462,6 +2511,10 @@ class InboxHandler(BaseHTTPRequestHandler):
                 projects = store.list_projects(conn)
                 project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
                 qs = _scoped(qs, project)
+                if _query_value(qs, "activity") == "1":
+                    activity = store.activity_runs(conn, project)
+                    self._html(200, _activity_page(activity, qs, tab_counts(conn, project), projects))
+                    return
                 rows, next_cursor = load_feed_page(conn, qs, sort, after=after)
                 # The intent filter offers the intents in the view before it narrows it.
                 intents = load_feed_intents(conn, qs, sort)
@@ -2538,6 +2591,13 @@ class InboxHandler(BaseHTTPRequestHandler):
             spec = _feed_spec(view, sort)
             # Check the feed before opening marks a report read, so the entry keeps its place in it.
             pre_entry = store.get_entry(conn, entry_id)
+            if pre_entry.get("class") == "activity":
+                view = {**view, "activity": ["1"]}
+                self._html(status, _entry_page(
+                    pre_entry, error, _frame_origin(self.headers.get("Host")), tab_counts(conn, project),
+                    qs=view, projects=projects,
+                ))
+                return
             in_view = store.entry_in_feed(conn, entry_id, **spec["where"])
             first_page = load_feed(conn, view, sort, limit=FEED_PAGE_SIZE)
             # The intent filter offers the intents in the view before it narrows it, as on the feed.

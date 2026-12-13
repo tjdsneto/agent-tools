@@ -125,6 +125,8 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "delivery": row.get("delivery") or {},
         "topic_path": row.get("topic_path"),
     }
+    if row["kind"] == "post":
+        entry["class"] = row.get("post_class", "report")
     if events is not None:
         entry["thread"] = [_shape_event(e) for e in events if e["type"] in ("followup", "reply")]
         entry["revisions"] = [_shape_event(e) for e in events if e["type"] == "revise"]
@@ -174,6 +176,7 @@ def create_entry(
 ) -> dict:
     """Insert a validated request (see validate.validate_request) and return the full entry.
     files are artifacts already read (artifacts.to_items), stored with the entry or not at all."""
+    post_class = req.get("class", "report")
     if kind == "ask":
         # A script asker has no session: it is never woken and reads its answer with `get`.
         if not script and (not engine or not session_id):
@@ -184,11 +187,11 @@ def create_entry(
             raise ValidationError("post needs --session-id or --script")
         if session_id and not engine:
             raise ValidationError("--session-id needs --engine")
-        mode, state = None, "unread"
+        mode, state = None, "read" if post_class == "activity" else "unread"
     # Resolved before the insert: an unknown named topic must not leave an entry behind.
     path = topics.path_for(engine=engine, session_id=session_id, topic=req.get("topic"))
     params = {
-        "kind": kind, "engine": engine, "model": model, "session_id": session_id,
+        "kind": kind, "post_class": post_class, "engine": engine, "model": model, "session_id": session_id,
         "cwd": cwd, "project": project_root(cwd), "script": script,
         "asker_identity": _jsonb(asker_identity),
         "priority": req["priority"], "mode": mode, "title": req["title"],
@@ -216,9 +219,9 @@ def create_entry(
 def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
     return conn.execute(
         """
-        INSERT INTO entries (id, kind, engine, model, session_id, cwd, project, script, priority, mode,
+        INSERT INTO entries (id, kind, post_class, engine, model, session_id, cwd, project, script, priority, mode,
                              title, summary, detail, html, control, source, expires_at, state, topic_path, asker_identity)
-        VALUES (%(id)s, %(kind)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
+        VALUES (%(id)s, %(kind)s, %(post_class)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
                 %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
                 %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s)
         ON CONFLICT (id) DO NOTHING
@@ -453,6 +456,7 @@ def _entries_where(
     session_id: str | None = None,
     intent: str | None = None,
     exclude_dismissed: bool = False,
+    exclude_activity: bool = False,
 ) -> tuple[list[str], list[Any]] | None:
     where: list[str] = []
     params: list[Any] = []
@@ -465,6 +469,8 @@ def _entries_where(
             return None
         where.append("state = ANY(%s)")
         params.append(list(states))
+    if exclude_activity:
+        where.append("post_class = 'report'")
     if exclude_dismissed:
         where.append("delivery->>'dismissed' IS DISTINCT FROM 'true'")
     if intent is not None:
@@ -483,6 +489,7 @@ def list_entries(
     session_id: str | None = None,
     intent: str | None = None,
     exclude_dismissed: bool = False,
+    exclude_activity: bool = False,
     limit: int | None = 50,
     newest: bool = False,
     order: str | None = None,
@@ -497,6 +504,7 @@ def list_entries(
     built = _entries_where(
         kind=kind, states=states, project=project, engine=engine,
         session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
+        exclude_activity=exclude_activity,
     )
     if built is None:
         return []
@@ -520,6 +528,36 @@ def list_entries(
     ]
 
 
+# Legacy titles ended in a parenthesized run outcome. Newer ones use a colon.
+RUN_NOTICE = r"^[^[:space:]/]+/[^[:space:]/]+ (finished|failed)( [(]|: |$)"
+FAILED_RUN = r"^[^[:space:]/]+/[^[:space:]/]+ failed( [(]|: |$)"
+
+
+def backfill_activity(conn: psycopg.Connection, *, apply: bool = False) -> int:
+    """Count or reclassify historical routine notices, preserving existing archives."""
+    where = "kind = 'post' AND script = 'autopilot' AND post_class = 'report' AND title ~ %s"
+    if apply:
+        return conn.execute(
+            f"""UPDATE entries SET post_class = 'activity',
+                state = CASE WHEN state = 'unread' THEN 'read' ELSE state END
+                WHERE {where}""",
+            (RUN_NOTICE,),
+        ).rowcount
+    return conn.execute(f"SELECT count(*) AS n FROM entries WHERE {where}", (RUN_NOTICE,)).fetchone()["n"]
+
+
+def activity_runs(conn: psycopg.Connection, project: str | None = None) -> list[dict]:
+    """Run titles and timestamps for the Activity view."""
+    scope = " AND project = %s" if project is not None else ""
+    params = (FAILED_RUN, project) if project is not None else (FAILED_RUN,)
+    return conn.execute(
+        f"""SELECT id, project, title, created_at, title ~ %s AS failed
+            FROM entries WHERE post_class = 'activity'{scope}
+            ORDER BY created_at DESC, id DESC""",
+        params,
+    ).fetchall()
+
+
 def list_intents(
     conn: psycopg.Connection,
     *,
@@ -529,6 +567,7 @@ def list_intents(
     engine: str | None = None,
     session_id: str | None = None,
     exclude_dismissed: bool = False,
+    exclude_activity: bool = False,
     newest: bool = False,
     order: str | None = None,
 ) -> list[tuple[str, str]]:
@@ -538,7 +577,7 @@ def list_intents(
     order_name = order if order is not None else ("newest" if newest else None)
     built = _entries_where(
         kind=kind, states=states, project=project, engine=engine,
-        session_id=session_id, exclude_dismissed=exclude_dismissed,
+        session_id=session_id, exclude_dismissed=exclude_dismissed, exclude_activity=exclude_activity,
     )
     if built is None:
         return []
@@ -561,11 +600,13 @@ def entry_in_feed(
     session_id: str | None = None,
     intent: str | None = None,
     exclude_dismissed: bool = False,
+    exclude_activity: bool = False,
 ) -> bool:
     """Whether `entry_id` matches the given feed filters."""
     built = _entries_where(
         kind=kind, states=states, project=project, engine=engine,
         session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
+        exclude_activity=exclude_activity,
     )
     if built is None:
         return False
