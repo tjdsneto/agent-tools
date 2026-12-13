@@ -39,18 +39,18 @@ def measured(conn, monkeypatch):
 def test_tabs_tap_target_is_44px(measured):
     for width in WIDTHS:
         tabs = measured[width]["tabs"]
-        assert len(tabs) == 4, (width, tabs)
+        assert len(tabs) == 3, (width, tabs)
         for tab in tabs:
             assert tab["bottom"] - tab["top"] >= 36, (width, tab)
             assert tab["hitAbove"] and tab["hitBelow"], (width, tab)
 
 
-def test_topics_tab_clears_the_fade(measured):
+def test_last_tab_clears_the_fade(measured):
     for width in WIDTHS:
         m = measured[width]
-        topics = m["tabs"][-1]
-        assert topics["label"] == "Topics", (width, m)
-        assert topics["right"] <= m["strip"]["fadeStart"], (width, m)
+        done = m["tabs"][-1]
+        assert done["label"] == "Done", (width, m)
+        assert done["right"] <= m["strip"]["fadeStart"], (width, m)
         assert m["strip"]["scrollWidth"] <= m["strip"]["clientWidth"], (width, m)
 
 

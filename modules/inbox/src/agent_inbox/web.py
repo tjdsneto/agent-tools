@@ -26,7 +26,9 @@ HIDDEN_STATES = {"archived", "withdrawn", "superseded"}
 ACTIVE_STATES = ("open", "unread", "undelivered", "expired")
 FEED_PAGE_SIZE = 100
 FRAME_ORIGIN = f"http://127.0.0.1:{FRAME_PORT}"
-GROUP_LABELS = (("none", "None"), ("intent", "Intent"), ("tree", "Topic tree"))
+GROUP_LABELS = (
+    ("none", "None"), ("project", "Project"), ("topic", "Topic"), ("intent", "Intent"), ("tree", "Topic tree"),
+)
 GROUP_COOKIE = "ib_group"
 GROUP_MAX_AGE = 365 * 24 * 3600
 FINISHED_COOKIE = "ib_finished"
@@ -38,8 +40,8 @@ SORT_LABELS = (
 )
 SORTS = tuple(value for value, _ in SORT_LABELS)
 SORT_COOKIE = "ib_sort"
-# The filters a view narrows by. Group by and Sort by are cookies, not view keys.
-VIEW_KEYS = ("kind", "state", "history", "project", "engine", "intent")
+# The filters and view controls a link carries from the feed to an entry and back.
+VIEW_KEYS = ("kind", "state", "history", "project", "engine", "intent", "group", "sort")
 # The bar's project picker scopes every view. A cookie, like Group by, so it holds across tabs, pages and reloads.
 PROJECT_COOKIE = "ib_project"
 ALL_PROJECTS = "all"
@@ -199,6 +201,37 @@ a.step:active {{ transform: translateY(1px); }}
 .filt .pair .btn {{ min-height: 44px; color: var(--ink); }}
 .js .filt .go {{ display: none; }}
 .js .filt .pair:not(:has(a)) {{ display: none; }}
+.toolbar {{ display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: -20px -16px 4px; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--bg); }}
+.tb-form {{ display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }}
+.tb-ctl {{ position: relative; display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto;
+  height: 44px; padding: 0 26px 0 12px; border: 0 solid transparent; border-width: 4px 0; border-radius: 22px;
+  background: var(--surf); background-clip: padding-box; cursor: pointer; }}
+.tb-ctl:hover {{ background-color: var(--line); }}
+.tb-lbl {{ flex: none; margin-right: 6px; color: var(--mute); font-size: 13px; font-weight: 600; }}
+.tb-ctl select {{ min-width: 0; max-width: 100%; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 0;
+  background: transparent; -webkit-appearance: none; appearance: none; color: var(--ink);
+  font-size: 16px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer; field-sizing: content; }}
+.tb-ctl select:focus-visible {{ outline: none; }}
+.tb-ctl:has(select:focus-visible) {{ outline: 2px solid var(--accent); outline-offset: -2px; }}
+.tb-ctl::after {{ content: ""; position: absolute; top: 50%; right: 13px; width: 6px; height: 6px; margin-top: -5px;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); color: var(--mute); pointer-events: none; }}
+.toolbar .go {{ min-height: 36px; padding: 0 12px; }}
+.js .toolbar .go {{ display: none; }}
+.toolbar .filt summary {{ width: auto; min-width: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 14px; font-weight: 600; }}
+@media (max-width: 479px) {{
+  .toolbar, .tb-form {{ gap: 6px; }}
+  .tb-ctl {{ padding: 0 22px 0 10px; }}
+  .tb-ctl::after {{ right: 9px; }}
+  .tb-lbl {{ margin-right: 4px; font-size: 12px; }}
+  .toolbar .filt summary {{ width: 44px; padding: 0; justify-content: center; }}
+  .toolbar .filt summary .lg {{ display: none; }}
+}}
+@media (min-width: 760px) {{
+  .toolbar {{ margin: -20px 0 6px; padding: 10px 0; border-bottom: 0; }}
+}}
 select {{ min-height: 44px; padding: 0 12px; border: 1px solid var(--field); border-radius: 10px; background: var(--bg); }}
 .btn {{ display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 10px;
   border: 1px solid var(--field); background: var(--bg); font-weight: 600; cursor: pointer; text-decoration: none; }}
@@ -550,7 +583,7 @@ if (target && target.closest(".tree")) {
 }
 // Filters apply as soon as one changes; the panel closes on Escape or a click outside it.
 // So does the bar's project picker.
-document.querySelectorAll(".filt select, .proj select").forEach((el) => el.addEventListener("change", () => el.form.requestSubmit()));
+document.querySelectorAll(".filt select, .proj select, .toolbar select").forEach((el) => el.addEventListener("change", () => el.form.requestSubmit()));
 const filt = document.querySelector(".filt");
 // J presses Next (or Finish), K goes back to the inbox and E dismisses, unless a field or dialog has the keys.
 document.addEventListener("keydown", (e) => {
@@ -1098,8 +1131,24 @@ def _sort_choice(qs: dict, cookie_header: str | None) -> tuple[str, str | None]:
 
 
 def _view(qs: dict) -> dict[str, str]:
-    """The filters a link keeps from a query string (parse_qs form), one value each, empty ones dropped."""
-    return {key: _query_value(qs, key) for key in LINK_KEYS if _query_value(qs, key)}
+    """The filters and toolbar choices a link keeps from a query string (parse_qs form), one value each."""
+    out: dict[str, str] = {}
+    for key in LINK_KEYS:
+        value = _query_value(qs, key)
+        if not value:
+            continue
+        if key == "group" and value not in grouping.GROUPS:
+            continue
+        if key == "sort" and value not in SORTS:
+            continue
+        out[key] = value
+    return out
+
+
+def _travel_query(qs: dict) -> dict[str, str]:
+    """Toolbar sort and group choices that travel in URLs across tab switches and filter clears."""
+    view = _view(qs)
+    return {key: view[key] for key in ("group", "sort") if key in view}
 
 
 def _vq(qs: dict) -> str:
@@ -1292,13 +1341,13 @@ def _by_day(rows: list[dict], vq: str = "") -> str:
     )
 
 
-def _grouped(groups: list[grouping.Group], vq: str = "") -> str:
-    """Group by: one section per intent or root with a one-line heading; tree nests forked intents one level."""
+def _grouped(groups: list[grouping.Group], vq: str = "", *, show_project: bool = True) -> str:
+    """Group by: one section per group with a one-line heading; tree nests forked intents one level."""
     def rows(items: list[dict]) -> str:
         return ('<ul class="list">' + "".join(_card(row, vq=vq) for row in items) + "</ul>") if items else ""
 
     def heading(group: grouping.Group, tag: str) -> str:
-        project = _who(group.lead) if group.key and tag == "h2" else ""
+        project = _who(group.lead) if show_project and group.key and tag == "h2" else ""
         text = " · ".join(bit for bit in (group.title, project) if bit)
         return f'<{tag} title="{_esc(text)}">{_esc(text)}</{tag}>'
 
@@ -1539,7 +1588,6 @@ TABS = (
     ("To answer", "/", {}),
     ("Updates", "/?kind=post", {"kind": "post"}),
     ("Done", "/?history=1", {"history": "1"}),
-    ("Topics", "/topics", {}),
 )
 
 
@@ -1554,15 +1602,20 @@ def _tab(current: dict) -> tuple[str, dict]:
     return TABS[pick][1], TABS[pick][2]
 
 
-def _tab_href(href: str, base: str) -> str:
-    """A tab's link from base: the feed, or an entry page, which keeps him on that entry. Topics always leaves."""
-    if base == "/" or href == "/topics":
-        return href
-    query = href.partition("?")[2]
-    return base + (f"?{query}" if query else "")
+def _tab_href(href: str, base: str, carry: dict[str, str] | None = None) -> str:
+    """A tab's link from base: the feed, or an entry page, which keeps him on that entry."""
+    target = href if base == "/" else (base + (f"?{href.partition('?')[2]}" if href.partition("?")[2] else ""))
+    if not carry:
+        return target
+    path, _, query = target.partition("?")
+    params = {k: v[0] for k, v in parse_qs(query).items() if v}
+    params.update(carry)
+    return f"{path}?{urlencode(params)}"
 
 
-def _tabs(home: str, base: str = "/", counts: tuple[int, int] = (0, 0)) -> str:
+def _tabs(
+    home: str, base: str = "/", counts: tuple[int, int] = (0, 0), carry: dict[str, str] | None = None,
+) -> str:
     """The view tabs, with the one at home marked current and answerable/unread counts on To answer and Updates."""
     mark = ' aria-current="page"'
     to_answer, updates = counts
@@ -1576,21 +1629,25 @@ def _tabs(home: str, base: str = "/", counts: tuple[int, int] = (0, 0)) -> str:
             aria = f' aria-label="Updates, {count} unread"'
         else:
             aria = ""
-        tabs.append(f'<a href="{_tab_href(href, base)}"{mark if href == home else ""}{aria}>{label}{badge}</a>')
+        tabs.append(f'<a href="{_esc(_tab_href(href, base, carry))}"{mark if href == home else ""}{aria}>{label}{badge}</a>')
     return f'<nav class="tabs" aria-label="Views">{"".join(tabs)}</nav>'
 
 
-def _group_select(group: str) -> str:
+def _group_select(group: str, *, bare: bool = False) -> str:
     opts = "".join(
         f'<option value="{value}"{" selected" if value == group else ""}>{label}</option>' for value, label in GROUP_LABELS
     )
+    if bare:
+        return f'<select name="group" aria-label="Group by">{opts}</select>'
     return f'<label>Group by<select name="group">{opts}</select></label>'
 
 
-def _sort_select(sort: str) -> str:
+def _sort_select(sort: str, *, bare: bool = False) -> str:
     opts = "".join(
         f'<option value="{value}"{" selected" if value == sort else ""}>{label}</option>' for value, label in SORT_LABELS
     )
+    if bare:
+        return f'<select name="sort" aria-label="Sort by">{opts}</select>'
     return f'<label>Sort by<select name="sort">{opts}</select></label>'
 
 
@@ -1598,16 +1655,21 @@ def _nav(
     qs: dict, intents: list[tuple[str, str]] = (), group: str = "none",
     sort: str = "needs", base: str = "/", counts: tuple[int, int] = (0, 0),
 ) -> tuple[str, str]:
-    """The view tabs, and the filter button and panel that sit in the header bar.
+    """The view tabs, and the filter button and panel.
 
-    base is the page they act on: the feed, or an entry page, where they narrow the list beside it.
-    Group by only shapes the feed, so an entry page leaves it out. Sort by, like Group by, is never counted.
+    base is the page they act on: the feed (where filters sit in the list toolbar under the bar),
+    or an entry page (where filters sit in the header bar and keep Sort by).
     The project is the bar's picker, not a filter here."""
     current = {key: _query_value(qs, key) for key in ("kind", "state", "history") if _query_value(qs, key)}
     home, want = _tab(current)
+    carry = _travel_query(qs)
     # The filter panel narrows the current tab: it keeps the tab's history, and counts
-    # only what differs from the tab. Group by is a view, so it is never counted.
+    # only what differs from the tab. Group by and Sort by are views, so they are never counted.
     hidden = '<input type="hidden" name="history" value="1">' if current.get("history") else ""
+    if base == "/":
+        hidden += "".join(f'<input type="hidden" name="{k}" value="{_esc(v)}">' for k, v in carry.items())
+    elif "group" in carry:
+        hidden += f'<input type="hidden" name="group" value="{_esc(carry["group"])}">'
     on = sum(
         1 for key in ("kind", "engine", "state", "intent")
         if (
@@ -1635,21 +1697,41 @@ def _nav(
 
     badge = f"<b>{on}</b>" if on else ""
     said = f", {on} on" if on else ""
-    clear = f'<a class="btn" href="{_esc(_tab_href(home, base))}">Clear</a>' if on else ""
+    clear = f'<a class="btn" href="{_esc(_tab_href(home, base, carry))}">Clear</a>' if on else ""
+    btn_label = '<span class="lg">Filters</span>' if base == "/" else ""
     filters = (
-        f'<details class="filt{" on" if on else ""}"><summary aria-label="Filters{said}" title="Filters">{_FUNNEL}{badge}</summary>'
+        f'<details class="filt{" on" if on else ""}"><summary aria-label="Filters{said}" title="Filters">{_FUNNEL}{btn_label}{badge}</summary>'
         f'<form method="get" action="{_esc(base)}">'
         + hidden
         + options("Type", "kind", (("ask", "Question"), ("post", "Report")))
         + options("Engine", "engine", ("claude", "codex", "cursor"))
         + options("State", "state", ("open", "unread", "answered", "delivered", "undelivered", "expired", "read"))
         + (options("Intent", "intent", intents) if intents else "")
-        + (_group_select(group) if base == "/" else "")
-        + _sort_select(sort)
+        + (_sort_select(sort) if base != "/" else "")
         + f'<div class="pair">{clear}<button class="btn go" type="submit">Apply</button></div>'
         "</form></details>"
     )
-    return _tabs(home, base, counts), filters
+    return _tabs(home, base, counts, carry), filters
+
+
+def _toolbar(qs: dict, group: str, sort: str, filters: str) -> str:
+    """The list toolbar under the bar: sort, group, and the filters popover."""
+    view = _view(qs)
+    hidden = "".join(
+        f'<input type="hidden" name="{key}" value="{_esc(value)}">'
+        for key, value in view.items() if key not in ("sort", "group")
+    )
+    return (
+        '<div class="toolbar" role="region" aria-label="List controls">'
+        '<form class="tb-form" method="get" action="/">'
+        + hidden
+        + f'<label class="tb-ctl"><span class="tb-lbl">Sort</span>{_sort_select(sort, bare=True)}</label>'
+        + f'<label class="tb-ctl"><span class="tb-lbl">Group</span>{_group_select(group, bare=True)}</label>'
+        + '<button class="btn go" type="submit">Apply</button>'
+        "</form>"
+        + filters
+        + "</div>"
+    )
 
 
 def _feed_page(
@@ -1663,8 +1745,8 @@ def _feed_page(
     line = f'<p class="notice warn">{_esc(banner)}</p>' if banner else ""
     if rows:
         rows = _with_session_origins(rows)
-        if group in ("intent", "tree"):
-            listing = _grouped(grouping.group_rows(rows, group), vq)
+        if group != "none":
+            listing = _grouped(grouping.group_rows(rows, group), vq, show_project=(group != "project"))
         elif _query_value(qs, "history") == "1":
             listing = _by_day(rows, vq)
         else:
@@ -1692,10 +1774,12 @@ def _feed_page(
                 'Answered questions and read reports are in <a href="/?history=1">Done</a>.</p>'
             )
     tabs, filters = _nav(qs, intents, group, sort, counts=counts)
+    toolbar = _toolbar(qs, group, sort, filters)
     return (
         _HEAD.format(title="Inbox", body="")
-        + _bar("<h1>Inbox</h1>", since, filters, tabs, _project_picker(qs, projects))
+        + _bar("<h1>Inbox</h1>", since, "", tabs, _project_picker(qs, projects))
         + "<main>"
+        + toolbar
         + line
         + err
         + body
@@ -2562,8 +2646,8 @@ class InboxHandler(BaseHTTPRequestHandler):
             if applied == 0:
                 message = errors[0] if errors else "nothing selected"
                 from agent_inbox.notify import urgent_counts
-                group, _ = _group_choice({}, self.headers.get("Cookie"))
-                sort, _ = _sort_choice({}, self.headers.get("Cookie"))
+                group, _ = _group_choice(view, self.headers.get("Cookie"))
+                sort, _ = _sort_choice(view, self.headers.get("Cookie"))
                 projects = store.list_projects(conn)
                 project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
                 view = _scoped(view, project)

@@ -366,7 +366,7 @@ def test_entry_page_lists_the_feed_beside_it_and_marks_the_current_one(conn, htt
     assert f'href="/e/{b["id"]}" aria-current="page" aria-label="To answer, 2 questions">To answer <span class="n">2</span></a>' in bar
     assert f'href="/e/{b["id"]}?kind=post">Updates</a>' in bar
     assert f'href="/e/{b["id"]}?history=1">Done</a>' in bar
-    assert 'href="/topics"' in bar
+    assert 'href="/topics"' not in bar
     # The filter panel narrows the list beside this entry, so it stays here; Group by only shapes the feed.
     assert f'<form method="get" action="/e/{b["id"]}">' in bar
     assert 'name="sort"' in bar and 'name="group"' not in bar
@@ -1496,22 +1496,23 @@ def test_tabs_order_and_old_urls_land_on_matching_tab(conn, http):
     _, body = _get(http, "/")
     nav = body[body.index('<nav class="tabs"'):body.index("</nav>", body.index('<nav class="tabs"'))]
     labels = re.findall(r"<a [^>]*>(.*?)</a>", nav)
-    assert labels == ["To answer", "Updates", "Done", "Topics"]
+    assert labels == ["To answer", "Updates", "Done"]
     assert (
         '<a href="/" aria-current="page">To answer</a>'
         '<a href="/?kind=post">Updates</a>'
         '<a href="/?history=1">Done</a>'
-        '<a href="/topics">Topics</a>'
     ) in nav
+    assert 'href="/topics"' not in nav
     for path, current in (
         ("/", '<a href="/" aria-current="page">To answer</a>'),
         ("/?kind=ask&state=open", '<a href="/" aria-current="page">To answer</a>'),
         ("/?kind=post", '<a href="/?kind=post" aria-current="page">Updates</a>'),
         ("/?history=1", '<a href="/?history=1" aria-current="page">Done</a>'),
-        ("/topics", '<a href="/topics" aria-current="page">Topics</a>'),
     ):
         status, page = _get(http, path)
         assert status == 200 and current in page, path
+    status, _ = _get(http, "/topics")
+    assert status == 200
 
 
 def test_tab_counts_exclude_held_and_unreachable_and_omit_waiting(conn, http):
@@ -1563,3 +1564,96 @@ def test_bar_new_since_cookie_and_empty_case(conn, http):
     # Scoped to the picked project: agent-tools has no entry newer than 2h ago.
     _, _, scoped = _fetch(http, "/", f"{cookie_2h}; {AGENT_TOOLS}")
     assert 'class="since"' not in scoped
+
+
+def test_list_views_show_toolbar_with_sort_group_and_filter_controls(conn, http):
+    store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"),
+                       engine="claude", session_id="s-1", cwd="/x/agent-tools")
+    for path in ("/", "/?kind=post", "/?history=1"):
+        status, page = _get(http, path)
+        assert status == 200
+        bar_end = page.index("</header>")
+        toolbar_at = page.index('<div class="toolbar"')
+        assert bar_end < toolbar_at, path
+        toolbar = page[toolbar_at:page.index("</div>", page.index("</details>", toolbar_at))]
+        for opt in ("needs", "newest", "oldest"):
+            assert f'<option value="{opt}"' in toolbar, (path, opt)
+        for grp in ("none", "project", "topic"):
+            assert f'<option value="{grp}"' in toolbar, (path, grp)
+        assert '<details class="filt"' in toolbar
+        assert 'name="kind"' in toolbar and 'name="engine"' in toolbar and 'name="state"' in toolbar
+        # Project picker stays in the header bar while filter popover sits in the toolbar.
+        assert 'name="project"' in page[:bar_end]
+
+
+def test_toolbar_sort_and_group_choices_travel_in_the_url(conn, http, fake_registry, monkeypatch):
+    from agent_inbox import web
+
+    monkeypatch.setattr(web, "FEED_PAGE_SIZE", 2)
+    a = _with_path(conn, fake_registry, [ROOT, PLAN], title="First")
+    b = _with_path(conn, fake_registry, [OTHER], title="Second")
+    c = _with_path(conn, fake_registry, [ROOT], title="Third")
+    for hours, e in ((3, a), (2, b), (1, c)):
+        conn.execute("UPDATE entries SET created_at = now() - make_interval(hours => %s) WHERE id = %s", (hours, e["id"]))
+
+    _, newest_topic = _get(http, "/?sort=newest&group=topic")
+    assert newest_topic.index(c["id"]) < newest_topic.index(b["id"])
+    # Tabs carry sort and group across views.
+    assert 'href="/?group=topic&amp;sort=newest"' in newest_topic
+    assert 'href="/?kind=post&amp;group=topic&amp;sort=newest"' in newest_topic
+    assert 'href="/?history=1&amp;group=topic&amp;sort=newest"' in newest_topic
+    # Show more, batch action, filter hidden inputs, and row links keep sort and group.
+    assert "group=topic" in newest_topic and "sort=newest" in newest_topic
+    assert f'href="/e/{c["id"]}?group=topic&amp;sort=newest"' in newest_topic
+    assert '<input type="hidden" name="group" value="topic">' in newest_topic
+    assert '<input type="hidden" name="sort" value="newest">' in newest_topic
+
+    # Entry page Back, Next, Finish, and tab links keep the choice in the URL.
+    _, entry_page = _get(http, f"/e/{c['id']}?group=topic&sort=newest")
+    assert '<a class="back" href="/?group=topic&amp;sort=newest">' in entry_page
+    assert f'<a class="step" href="/e/{b["id"]}?group=topic&amp;sort=newest" rel="next"' in entry_page
+    assert 'href="/e/' + c["id"] + '?kind=post&amp;group=topic&amp;sort=newest"' in entry_page
+    _, last_entry = _get(http, f"/e/{a['id']}?group=topic&sort=newest")
+    assert '<a class="step" href="/?group=topic&amp;sort=newest" title="Finish (J)">Finish' in last_entry
+
+    # Oldest order works via URL parameter too (first 2 on page 1, 3rd via Show more).
+    _, oldest_feed = _get(http, "/?sort=oldest")
+    assert oldest_feed.index(a["id"]) < oldest_feed.index(b["id"])
+    more = re.search(r'<p class="more"><a class="btn" href="([^"]+)">Show more</a></p>', oldest_feed)
+    assert more is not None and "sort=oldest" in more.group(1)
+    _, oldest_p2 = _get(http, html.unescape(more.group(1)))
+    assert c["id"] in oldest_p2
+
+
+def test_group_by_project_and_topic_render_sections_on_feed(conn, http, fake_registry):
+    ag_q = store.create_entry(
+        conn, "ask", validate_request({"title": "Ag Q", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1", cwd="/x/agent-tools",
+    )
+    am_p = store.create_entry(
+        conn, "post", validate_request({"title": "Am P"}, "post"),
+        script="cron", cwd="/x/am-videos",
+    )
+    no_proj = store.create_entry(
+        conn, "post", validate_request({"title": "Script P"}, "post"),
+        script="cron",
+    )
+    # Group by project on Done: open/asked project first, no repeated "agent-tools · agent-tools", No project last.
+    _, by_proj = _get(http, "/?history=0&kind=post&group=project")
+    assert '<h2 title="am-videos">am-videos</h2>' in by_proj
+    assert "am-videos · am-videos" not in by_proj
+    assert by_proj.index(am_p["id"]) < by_proj.index('<h2 title="No project">No project</h2>') < by_proj.index(no_proj["id"])
+
+    # Group by topic: topic heading for entries with topic_path, "No topic" last for entries without one.
+    plan_q = _with_path(conn, fake_registry, [ROOT, PLAN], title="On plan")
+    loose_q = _with_path(conn, fake_registry, None, title="Loose", kind="ask")
+    _, by_topic = _get(http, "/?group=topic")
+    assert '<h2 title="Write the plan · agent-tools">Write the plan · agent-tools</h2>' in by_topic
+    assert '<h2 title="No topic">No topic</h2>' in by_topic
+    assert (
+        by_topic.index('<h2 title="Write the plan · agent-tools">')
+        < by_topic.index(plan_q["id"])
+        < by_topic.index('<h2 title="No topic">No topic</h2>')
+        < by_topic.index(loose_q["id"])
+    )
+    assert ag_q["id"] in by_topic
