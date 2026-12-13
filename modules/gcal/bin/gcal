@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# gcal — multi-account Google Calendar CLI.
+#
+# Thin wrapper over the Python scripts in modules/gcal/scripts. Owns exactly one
+# job besides dispatch: keeping the venv (modules/gcal/.venv) alive. A brew Python
+# upgrade rots a venv (its python symlink dangles); rather than failing cryptically
+# in cron, we detect that and rebuild from the pinned requirements.txt.
+#
+# Config and data live in $AGT_GCAL_HOME (default
+# ${XDG_CONFIG_HOME:-~/.config}/agent-tools/gcal): config.toml, .cache/, data/.
+#
+# Usage:
+#   gcal auth <account>           one-time OAuth consent (interactive, run yourself)
+#   gcal calendars [--account X]  list calendars (to fill the mute list in config.toml)
+#   gcal agenda [--days N] [--from A --to B] [--account X] [--json]
+#   gcal event <create|rsvp|move|delete> --account X ... [--yes]
+#   gcal test                     run the pytest suite (no network)
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+MOD="$(cd "$(dirname "$SOURCE")/.." && pwd -P)"
+VENV="$MOD/.venv"
+
+ensure_venv() {
+  # Healthy = venv python runs AND the google client libs import.
+  if "$VENV/bin/python" -c 'import googleapiclient, google_auth_oauthlib' >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "gcal: (re)building venv at $VENV …" >&2
+  rm -rf "$VENV"
+  python3 -m venv "$VENV"
+  "$VENV/bin/pip" install --quiet -r "$MOD/requirements.txt"
+}
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  auth|calendars|agenda|event)
+    ensure_venv
+    exec "$VENV/bin/python" "$MOD/scripts/$cmd.py" "$@"
+    ;;
+  test)
+    ensure_venv
+    exec "$VENV/bin/python" -m pytest "$MOD/tests" "$@"
+    ;;
+  help|--help|-h)
+    sed -n '2,17{s/^# \{0,1\}//p;}' "$SOURCE"
+    ;;
+  *)
+    echo "gcal: unknown command '$cmd' (auth|calendars|agenda|event|test|help)" >&2
+    exit 2
+    ;;
+esac

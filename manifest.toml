@@ -284,6 +284,14 @@ cli = ["agt gmail"]
 skills = ["gmail"]
 works_in = "C Cu Cx Ag Dsh"
 
+[[tool]]
+name = "gcal"
+group = "act"
+summary = "Reads a merged agenda across the person's Google Calendar accounts and creates, moves, answers or deletes events, each change a logged dry run until `--yes` (the `gcal` shim is the same command; config, token cache and data in `$AGT_GCAL_HOME`)."
+cli = ["agt gcal"]
+skills = ["gcal"]
+works_in = "C Cu Cx Ag Dsh"
+
 # --- Keep going
 
 [[tool]]
@@ -420,6 +428,9 @@ engines = ["claude", "cursor", "agy", "dsh"]
 engines = ["claude", "cursor", "codex", "hermes", "agy", "dsh"]
 
 [skill.gmail]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.gcal]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.session-waker]
