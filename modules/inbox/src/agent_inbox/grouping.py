@@ -1,10 +1,12 @@
-"""Topic paths on feed rows: the context line, the intent filter and Group by. No I/O."""
+"""Topic paths and feed grouping: context lines, intent filtering, and Group by. No I/O."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
-GROUPS = ("none", "intent", "tree")
+GROUPS = ("none", "project", "topic", "intent", "tree")
 NO_TOPIC = "No topic"
+NO_PROJECT = "No project"
 
 
 def path_of(row: dict) -> list[dict]:
@@ -33,6 +35,11 @@ def intent_of(path: list[dict]) -> dict | None:
         if node.get("kind") == "intent":
             return node
     return path[0] if path else None
+
+
+def topic_of(path: list[dict]) -> dict | None:
+    """The entry's own topic: the last node in its topic path."""
+    return path[-1] if path else None
 
 
 def intents_in(rows: list[dict]) -> list[tuple[str, str]]:
@@ -69,13 +76,38 @@ def _ordered(groups: list[Group]) -> list[Group]:
     return sorted(groups, key=lambda g: (g.key is None, not g.has_question()))
 
 
+def _project_labels(rows: list[dict]) -> dict[str, str]:
+    """Each project's folder name, or parent/name when two distinct paths share it."""
+    paths = list(dict.fromkeys(
+        p for row in rows if (p := (row.get("asker") or {}).get("project"))
+    ))
+    names = [Path(p).name or p for p in paths]
+    return {
+        p: (f"{Path(p).parent.name}/{label}" if names.count(label) > 1 else label)
+        for p, label in zip(paths, names)
+    }
+
+
 def group_rows(rows: list[dict], mode: str) -> list[Group]:
-    """intent: one section per asking intent. tree: one per root, forked intents nested one level."""
+    """project: by project. topic: by topic. intent: by asking intent. tree: nested under root."""
     top: dict[str | None, Group] = {}
+    if mode == "project":
+        labels = _project_labels(rows)
+        for row in rows:
+            project = (row.get("asker") or {}).get("project") or None
+            if not project:
+                top.setdefault(None, Group(None, NO_PROJECT, row)).rows.append(row)
+            else:
+                top.setdefault(project, Group(project, labels[project], row)).rows.append(row)
+        return _ordered(list(top.values()))
     for row in rows:
         path = path_of(row)
         if not path:
             top.setdefault(None, Group(None, NO_TOPIC, row)).rows.append(row)
+            continue
+        if mode == "topic":
+            topic = topic_of(path)
+            top.setdefault(topic["id"], Group(topic["id"], name(topic), row)).rows.append(row)
             continue
         intent = intent_of(path)
         if mode != "tree":
