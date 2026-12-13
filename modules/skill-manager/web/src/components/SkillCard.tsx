@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { DecisionButtons } from './DecisionButtons'
+import { LifecycleBadge } from './LifecycleBadge'
 import { ProvenanceBadge } from './ProvenanceBadge'
 import { INVOCATION_LABELS, SCOPE_LABELS } from '../decisions'
 import type { AppData, DecisionMeta, Group, Scope, Skill, ValueState } from '../types'
@@ -99,6 +100,7 @@ export function SkillCard({
               <span className="skill-name-row">
                 <span className="skill-name">{s.name}</span>
                 <ProvenanceBadge skill={s} />
+                <LifecycleBadge data={data} skill={s} />
               </span>
               {!open && <span className="skill-one-liner muted">{desc}</span>}
             </span>
