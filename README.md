@@ -9,7 +9,7 @@ git clone https://github.com/tjdsneto/agent-tools.git ~/projects/agent-tools
 cd ~/projects/agent-tools && ./install.sh
 ```
 
-macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, wires the module hooks (secret-guard, skill-sauce) into those harnesses, builds the Python modules' virtualenvs, and loads the launchd agents.
+macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, builds the Python modules' virtualenvs, and loads the launchd agents.
 
 ## The tools
 
@@ -47,6 +47,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | bookmarks | Snapshots the person's Chrome bookmarks into a data folder they own, reports dead links and duplicates, and writes approved edits back with Chrome closed (backup first, mass-deletion guard). The `bookmarks` shim is the same command. | `agt bookmarks`, `bookmarks` | `bookmarks` | C Cu Cx Ag Dsh |
 | chrome-bridge | A local daemon plus an unpacked Chrome extension: sends commands into the running Chrome (bookmark tree, count, and single-bookmark create, remove and update) and journals every bookmark change. The `chrome-bridge` shim is the same command. | `agt chrome-bridge`, `chrome-bridge` | `chrome-bridge` | C Cu Cx Ag Dsh |
 | whatsapp | Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send. | — | `whatsapp` | C Cu Cx H |
+| opc | Reads the person's 1Password through one long-lived tmux shell, so an agent's shells need one approval per cache window instead of a biometric prompt per call. An opt-in `op` shim routes plain `op` reads through it. | `agt opc`, `opc` | `opc` | C Cu Cx Ag Dsh |
 | gmail | Reviews, archives, labels and unsubscribes the person's Gmail over IMAP, each change a logged dry run until `--yes` (the `gmail` shim is the same command; config and data in `$AGT_GMAIL_HOME`). | `agt gmail`, `gmail` | `gmail` | C Cu Cx Ag Dsh |
 | gcal | Reads a merged agenda across the person's Google Calendar accounts and creates, moves, answers or deletes events, each change a logged dry run until `--yes` (the `gcal` shim is the same command; config, token cache and data in `$AGT_GCAL_HOME`). | `agt gcal`, `gcal` | `gcal` | C Cu Cx Ag Dsh |
 | drive | Inventories the person's locally mounted Google Drive accounts read-only (categories, biggest folders and files, duplicate and same-name candidates, native docs) into a report and a draft taxonomy (the `drive` shim is the same command; mounts and reports in `$AGT_DRIVE_HOME`). | `agt drive`, `drive` | `drive` | C Cu Cx Ag Dsh |
@@ -104,7 +105,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 - **`agt/agt`** dispatches each subcommand to its module. **`shims/`** keep the old names on `PATH`.
 - **`modules/<name>/`** holds a tool's code, tests and design docs (`docs/`). The Python modules have their own `.venv`.
 - **`skills/<name>/SKILL.md`** is what an agent reads; `install.sh` links each into the `skill_root` of every enabled harness it works in (`manifest.toml [harness.*]`), keeping the `[skill.*].engines` list as the per-skill gate.
-- **Engine hooks:** the registry ships a plugin per harness (`modules/registry/plugin/`): Claude Code, Cursor and Codex keep presence current, Antigravity gets an `agy plugin install` plugin with the bundled skill, and DeepSeek Harness mounts a Cordis plugin into every profile including `desktop`. The conversation core is injected at session start where the harness supports it. Other hooks live in their own module with a per-harness `install` that `install.sh` runs: `modules/secret-guard/` (Claude Code, Antigravity, DeepSeek Harness) and `modules/skill-sauce/` (Claude Code).
+- **Engine hooks:** the registry ships a plugin per harness (`modules/registry/plugin/`): Claude Code, Cursor and Codex keep presence current, Antigravity gets an `agy plugin install` plugin with the bundled skill, and DeepSeek Harness mounts a Cordis plugin into every profile including `desktop`. The conversation core is injected at session start where the harness supports it.
 - **launchd agents:** inbox delivery and backup, the weekly glue-miner, and the waker's monitor (loaded only while a session is registered).
 
 Architecture: [`docs/superpowers/specs/2026-11-19-agent-tools-design.md`](docs/superpowers/specs/2026-11-19-agent-tools-design.md).

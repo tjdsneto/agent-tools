@@ -4,7 +4,7 @@
   scripts/manifest skills           name<TAB>dest roots, for install.sh to link
   scripts/manifest harnesses [--all] [--json]  enabled harnesses + engines for setup/ana
   scripts/manifest readme [--check] write the README's tool tables (--check: exit 1 if stale)
-  scripts/manifest check            exit 1 if the manifest drifted from skills/ or agt/agt
+  scripts/manifest check            exit 1 if the manifest drifted from skills/, agt/agt or shims/
 """
 import os
 import re

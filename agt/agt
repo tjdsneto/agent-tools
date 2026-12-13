@@ -90,6 +90,9 @@ case "$cmd" in
   skill-sauce)
     exec "$ROOT/modules/skill-sauce/bin/skill-sauce" "$@"
     ;;
+  opc)
+    exec "$ROOT/modules/opc/bin/opc" "$@"
+    ;;
   models)
     exec python3 "$ROOT/modules/models/models.py" "$@"
     ;;
@@ -124,6 +127,7 @@ agt — agent-tools
   agt chrome-bridge …     chrome-bridge: command channel to a running Chrome (extension + daemon)
   agt secret-guard …      check a shell command for a printed secret (the harness hooks run it)
   agt skill-sauce home    where your skill sauce lives (the Claude Code Skill hooks read it)
+  agt opc …               opc: the 1Password CLI through a cached tmux session
   agt glue scan …         glue-miner
   agt models …          model discovery + a generation probe per harness
   agt harnesses …       the enabled harness registry (roots, engines, providers, ana targets)

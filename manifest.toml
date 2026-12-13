@@ -301,6 +301,14 @@ skills = ["whatsapp"]
 works_in = "C Cu Cx H"
 
 [[tool]]
+name = "opc"
+group = "act"
+summary = "Reads the person's 1Password through one long-lived tmux shell, so an agent's shells need one approval per cache window instead of a biometric prompt per call. An opt-in `op` shim routes plain `op` reads through it."
+cli = ["agt opc", "opc"]
+skills = ["opc"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
 name = "gmail"
 group = "act"
 summary = "Reviews, archives, labels and unsubscribes the person's Gmail over IMAP, each change a logged dry run until `--yes` (the `gmail` shim is the same command; config and data in `$AGT_GMAIL_HOME`)."
@@ -554,6 +562,9 @@ engines = ["claude", "cursor", "codex", "agy", "dsh"]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.drive]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.opc]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.session-waker]
