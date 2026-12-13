@@ -17,7 +17,11 @@ section at the top of `detail` (any heading level; Context, Contexto, Background
 Remember the context, Relembrar o contexto). The check sees that the layer is there
 and long enough, not that it explains well.
 
-A pass means none of those habits showed up, not that the ask reads well.
+The title checks flag excess length, a missing question mark, leading IDs,
+project prefixes, and phrases that point back to an earlier answer. Set
+`project` in the draft to identify a project whose name is a plain word.
+
+Read the title and the rest of the ask yourself before sending.
 """
 from __future__ import annotations
 
@@ -49,7 +53,9 @@ def main() -> int:
     )
     parser.add_argument("--text-attached", action="store_true", help="the referenced text will be attached")
     args = parser.parse_args()
-    result = measure(load(args.file), attached=args.attached, text_attached=args.text_attached)
+    entry = load(args.file)
+    entry.setdefault("project", Path.cwd().name)
+    result = measure(entry, attached=args.attached, text_attached=args.text_attached, question=True)
     over = False
     for name, value in result.items():
         limit = LIMITS[name]
