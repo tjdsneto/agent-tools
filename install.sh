@@ -27,9 +27,13 @@ link_bin agt "$ROOT/agt/agt"
 for s in agent-registry session-waker claude-budget session-report active-sessions \
          rename-session list-sessions rename-claude-sessions session-context session-review \
          session-waker-deregister session-locate session-search play-stop-sound tool-registry \
-         agent-say agent-read agent-inbox browser-harness; do
+         agent-say agent-read agent-inbox browser-harness opc; do
   link_bin "$s" "$ROOT/shims/$s"
 done
+# The op shim stands in for the real 1Password CLI on PATH, so it is linked only while
+# opc's config.toml says op_shim = true (modules/opc/README.md).
+. "$ROOT/modules/opc/lib/install-shim.sh"
+opc_install_shim "$ROOT" "$BIN_DIR"
 
 # link_skill <name> <dest roots...>
 link_skill() {

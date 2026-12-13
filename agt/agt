@@ -66,6 +66,9 @@ case "$cmd" in
   browser)
     exec "$ROOT/modules/browser/bin/browser-harness" "$@"
     ;;
+  opc)
+    exec "$ROOT/modules/opc/bin/opc" "$@"
+    ;;
   models)
     exec python3 "$ROOT/modules/models/models.py" "$@"
     ;;
@@ -92,6 +95,7 @@ agt — agent-tools
   agt read …              agent-read
   agt inbox …             agent-inbox
   agt browser …           browser-harness: drive the already-running Chrome over CDP
+  agt opc …               opc: the 1Password CLI through a cached tmux session
   agt glue scan …         glue-miner
   agt models …          model discovery + a generation probe per harness
   agt harnesses …       the enabled harness registry (roots, engines, providers, ana targets)
