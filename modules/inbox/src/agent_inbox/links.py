@@ -1,30 +1,25 @@
 from __future__ import annotations
 
-import json
 import os
-import subprocess
+import plistlib
+from pathlib import Path
 
 from agent_inbox.constants import HTTP_PORT
 
-# install.sh serves the UI over Tailscale on this port.
-TAILNET_UI_PORT = 8444
-
 
 def ui_origin() -> str:
-    """Where Tiago opens the inbox: INBOX_UI_ORIGIN, else this Mac's tailnet name, else localhost.
-
-    serve has INBOX_UI_ORIGIN from its LaunchAgent; an agent's shell usually does not,
-    so the CLI asks Tailscale the way install.sh does.
-    """
+    """Use the shell override, the installed UI origin, or loopback."""
     configured = os.environ.get("INBOX_UI_ORIGIN")
     if configured:
         return configured.rstrip("/")
+
+    plist = Path.home() / "Library/LaunchAgents/com.tjdsneto.agent-inbox.plist"
     try:
-        proc = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=3)
-        name = json.loads(proc.stdout)["Self"]["DNSName"].rstrip(".")
-        if name:
-            return f"https://{name}:{TAILNET_UI_PORT}"
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        with plist.open("rb") as stream:
+            configured = plistlib.load(stream)["EnvironmentVariables"]["INBOX_UI_ORIGIN"]
+        if isinstance(configured, str) and configured:
+            return configured.rstrip("/")
+    except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException):
         pass
     return f"http://127.0.0.1:{HTTP_PORT}"
 

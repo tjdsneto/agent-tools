@@ -46,7 +46,19 @@ assert [env["INBOX_UI_ORIGIN"], env["INBOX_FRAME_ORIGIN"]] == sys.argv[2:], env
 PY
 }
 
+assert_entry_url() {
+  env -u INBOX_UI_ORIGIN PYTHONPATH="$ROOT/modules/inbox/src" python3 - "$1" <<'PYTHON'
+import sys
+
+from agent_inbox.links import entry_url
+
+actual = entry_url("ib-example")
+assert actual == sys.argv[1], actual
+PYTHON
+}
+
 bash "$repo/install.sh" > "$fixture/base.log"
+assert_entry_url http://127.0.0.1:8797/e/ib-example
 if [ -e "$TAILSCALE_CALLS" ]; then
   echo "FAIL base install called Tailscale"
   exit 1
@@ -68,6 +80,8 @@ serve --bg --yes --https=8445 http://127.0.0.1:8798
 CALLS
 diff -u "$fixture/expected" "$TAILSCALE_CALLS"
 assert_origins https://test-node.example.ts.net:8444 https://test-node.example.ts.net:8445
+
+assert_entry_url https://test-node.example.ts.net:8444/e/ib-example
 
 bash "$repo/install.sh" > "$fixture/reinstall.log"
 diff -u "$fixture/expected" "$TAILSCALE_CALLS"
