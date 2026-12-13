@@ -10,7 +10,7 @@ COPY="$(mktemp -d)"
 trap 'rm -rf "$COPY"' EXIT
 fresh() {
   rm -rf "${COPY:?}"/*
-  cp -R "$ROOT/manifest.toml" "$ROOT/README.md" "$ROOT/scripts" "$ROOT/skills" "$ROOT/agt" "$COPY/"
+  cp -R "$ROOT/manifest.toml" "$ROOT/README.md" "$ROOT/scripts" "$ROOT/lib" "$ROOT/skills" "$ROOT/agt" "$COPY/"
 }
 must_fail() {
   local what="$1"; shift
