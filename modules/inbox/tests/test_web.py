@@ -1496,11 +1496,11 @@ def test_tabs_order_and_old_urls_land_on_matching_tab(conn, http):
     _, body = _get(http, "/")
     nav = body[body.index('<nav class="tabs"'):body.index("</nav>", body.index('<nav class="tabs"'))]
     labels = re.findall(r"<a [^>]*>(.*?)</a>", nav)
-    assert labels == ["To answer", "Updates", "Activity", "Done"]
+    assert labels == ["To answer", "Updates", "Runs", "Done"]
     assert (
         '<a href="/" aria-current="page">To answer</a>'
         '<a href="/?kind=post">Updates</a>'
-        '<a href="/?activity=1">Activity</a>'
+        '<a href="/?activity=1">Runs</a>'
         '<a href="/?history=1">Done</a>'
     ) in nav
     assert 'href="/topics"' not in nav
@@ -1688,7 +1688,7 @@ def test_activity_groups_by_local_day_and_project(conn, http):
     assert web.new_since_count(conn, datetime(2020, 1, 1, tzinfo=timezone.utc)) == 1
     status, activity_page = _get(http, "/?activity=1")
     assert status == 200
-    assert '<a href="/?activity=1" aria-current="page">Activity</a>' in activity_page
+    assert '<a href="/?activity=1" aria-current="page">Runs</a>' in activity_page
     assert activity_page.count('class="day"') == 2
     assert activity_page.count('class="activity-group"') == 3
     assert "<b>ana</b> <span>· 2 runs · 1 failed</span>" in activity_page
@@ -1709,6 +1709,6 @@ def test_activity_groups_by_local_day_and_project(conn, http):
 
     _, detail = _get(http, f"/e/{failed['id']}?activity=1")
     assert "Run notice" in detail
-    assert '<a href="/?activity=1" aria-current="page">Activity</a>' in detail
+    assert '<a href="/?activity=1" aria-current="page">Runs</a>' in detail
     assert '<a href="/?kind=post"' in detail
     assert 'data-state="unread"' not in detail

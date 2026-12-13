@@ -1593,7 +1593,7 @@ def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool =
 TABS = (
     ("To answer", "/", {}),
     ("Updates", "/?kind=post", {"kind": "post"}),
-    ("Activity", "/?activity=1", {"activity": "1"}),
+    ("Runs", "/?activity=1", {"activity": "1"}),
     ("Done", "/?history=1", {"history": "1"}),
 )
 

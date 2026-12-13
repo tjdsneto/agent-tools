@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from agent_inbox import web
+from agent_inbox import store, web
+from agent_inbox.validate import validate_request
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "tabs.mjs"
@@ -23,11 +24,16 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def measured(conn, monkeypatch):
     monkeypatch.setenv("INBOX_ALLOW_INSECURE", "1")
+    # Exercise the backlog that originally clipped Done on the Activity page.
+    monkeypatch.setattr(web, "tab_counts", lambda *_: (11, 1319))
+    for title in ("ana/worker finished (schedule)", "ana/shipper failed: exit 1"):
+        payload = validate_request({"title": title, "class": "activity"}, "post")
+        store.create_entry(conn, "post", payload, script="autopilot", cwd="/work/ana")
     server = web.make_server("127.0.0.1", 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         out = subprocess.check_output(
-            ["node", str(DRIVER), f"http://127.0.0.1:{server.server_address[1]}/", *map(str, WIDTHS)],
+            ["node", str(DRIVER), f"http://127.0.0.1:{server.server_address[1]}/?activity=1", *map(str, WIDTHS)],
             text=True, env={**os.environ, "CHROME": CHROME}, timeout=90,
         )
     finally:
