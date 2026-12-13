@@ -36,6 +36,8 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | say | A macOS prompt for attention, a choice or short text; can speak. | `agt say` | `agent-say` | C Cu |
 | read | Reads text or a file aloud (Kokoro). | `agt read` | `agent-read` | C Cu |
 | recover-pasted-files | Saves an image or file pasted into the chat as a real file. | — | `recover-pasted-files` | C |
+| grilling | Interviews the person about a plan or decision in rounds over a design tree, each question with a recommended answer, until nothing is left assumed. `grill-me` is its slash-command alias. | — | `grilling`, `grill-me` | C Cu Cx Ag Dsh |
+| polish-prompt | Sharpens a raw prompt before it runs: restates the intent, asks one round about the gaps (a full grilling with `--deep`), and returns a prompt ready to copy. | — | `polish-prompt` | C Cu Cx Ag Dsh |
 
 ### Act — as the person, in their own apps
 
@@ -44,6 +46,16 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | browser | Drives the already-running Chrome as the person, logged-in sessions included, over CDP. Installs the upstream browser-harness package; the `browser-harness` shim is the same command. | `agt browser` | `chrome-as-me` | C Cu |
 | whatsapp | Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send. | — | `whatsapp` | C Cu Cx H |
 | skill-manager | Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only). | — | `skill-manager` | C Cu Cx |
+| sentry | Fetches a Sentry issue and its latest event (exception, app frames, breadcrumbs, request) through the Sentry API with the person's own token. | — | `sentry` | C Cu Cx Ag Dsh |
+
+### Reach — a capability the agent lacks, handed to a script or CLI
+
+| Tool | What it does | CLI | Skill | Works in |
+|---|---|---|---|---|
+| download-video | Downloads a video from YouTube, Instagram, Reddit, X or any other yt-dlp site to a file, with its metadata and a provenance note. Browser cookies only when asked; a Reddit CDN fallback. | — | `download-video` | C Cu Cx Ag Dsh |
+| transcribe-video | Turns a video into an LLM-ready package: timestamped transcript, keyframes from scene cuts plus a density floor, numbered contact sheets, and one timeline. | — | `transcribe-video` | C Cu Cx Ag Dsh |
+| browser-use | Headless, throwaway browsing through the upstream `browser-use` CLI: open, inspect, click, fill and screenshot pages that need no real login. | — | `browser-use` | C Cu Cx Ag Dsh |
+| vendor-inspector | Reads a dependency's real source in `vendor/` or `node_modules/` before code uses its API, so signatures are checked rather than guessed. | — | `vendor-inspector` | C Cu Cx Ag Dsh |
 
 ### Keep going — across token limits, sleep and full context
 
@@ -61,6 +73,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | closing-session-sweep | Recaps the session (intent, topics, what finished) and lists loose ends before stopping. | — | `closing-session-sweep` | C Cu |
 | end-session | Ends the Claude Code process, on an explicit request only. | — | `end-session` | C |
 | session hooks | Titles the session and plays a sound when a turn ends; deregisters from the waker on exit. | `agt sessions autorename`, `agt sessions stop-sound`, `agt waker-deregister` | — | C |
+| park | Parks a session thread for later and recalls it by topic or time: a small parking lot plus a graveyard for stale ideas, in one JSON file in the park home folder. | `agt park`, `park` | `parked-ideas` | C Cu Cx Ag Dsh |
 
 ### Learn — improve the tools from how sessions went
 
@@ -69,6 +82,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | glue-miner | Mines transcripts for glue code that keeps being rewritten and commands that keep failing; weekly report. | `agt glue` | `glue-miner` | C Cu (reads Cx transcripts too) |
 | session-review | Finds redundant reads, excess tool calls and bloated context in a transcript. | `agt sessions review` | `session-review` | C |
 | tool-registry | What CLIs, models and skills are actually available in this environment. | `agt tools` | `tool-registry` | C Cu |
+| audit-skill | Audits one skill for drift (contradictions, duplicated rules, step-number scars, dangling references) and proposes a rewrite that accounts for every rule. | — | `audit-skill` | C Cu Cx Ag Dsh |
 
 <!-- tools:end -->
 

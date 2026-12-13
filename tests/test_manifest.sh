@@ -10,7 +10,7 @@ COPY="$(mktemp -d)"
 trap 'rm -rf "$COPY"' EXIT
 fresh() {
   rm -rf "${COPY:?}"/*
-  cp -R "$ROOT/manifest.toml" "$ROOT/README.md" "$ROOT/scripts" "$ROOT/skills" "$ROOT/agt" "$COPY/"
+  cp -R "$ROOT/manifest.toml" "$ROOT/README.md" "$ROOT/scripts" "$ROOT/skills" "$ROOT/agt" "$ROOT/shims" "$COPY/"
 }
 must_fail() {
   local what="$1"; shift
@@ -28,6 +28,9 @@ must_fail "agt command not in the manifest" "$COPY/scripts/manifest" check
 
 fresh; sed -i '' 's/^  agt glue scan/  agt glu scan/' "$COPY/agt/agt"
 must_fail "agt command missing from agt help" "$COPY/scripts/manifest" check
+
+fresh; rm "$COPY/shims/park"
+must_fail "bare cli name with no shim" "$COPY/scripts/manifest" check
 
 fresh; sed -i '' 's/Reads text or a file aloud/Reads text aloud/' "$COPY/README.md"
 must_fail "README edited by hand" "$COPY/scripts/manifest" readme --check

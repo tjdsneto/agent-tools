@@ -166,6 +166,10 @@ tagline = "between the person and their sessions"
 title = "Act"
 tagline = "as the person, in their own apps"
 
+[group.reach]
+title = "Reach"
+tagline = "a capability the agent lacks, handed to a script or CLI"
+
 [group.keep-going]
 title = "Keep going"
 tagline = "across token limits, sleep and full context"
@@ -364,6 +368,70 @@ summary = "Multi-harness skill inventory, groupings, and dry-run uninstall via m
 skills = ["skill-manager"]
 works_in = "C Cu Cx"
 
+[[tool]]
+name = "park"
+group = "wrap-up"
+summary = "Parks a session thread for later and recalls it by topic or time: a small parking lot plus a graveyard for stale ideas, in one JSON file in the park home folder."
+cli = ["agt park", "park"]
+skills = ["parked-ideas"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "grilling"
+group = "talk"
+summary = "Interviews the person about a plan or decision in rounds over a design tree, each question with a recommended answer, until nothing is left assumed. `grill-me` is its slash-command alias."
+skills = ["grilling", "grill-me"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "polish-prompt"
+group = "talk"
+summary = "Sharpens a raw prompt before it runs: restates the intent, asks one round about the gaps (a full grilling with `--deep`), and returns a prompt ready to copy."
+skills = ["polish-prompt"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "sentry"
+group = "act"
+summary = "Fetches a Sentry issue and its latest event (exception, app frames, breadcrumbs, request) through the Sentry API with the person's own token."
+skills = ["sentry"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "download-video"
+group = "reach"
+summary = "Downloads a video from YouTube, Instagram, Reddit, X or any other yt-dlp site to a file, with its metadata and a provenance note. Browser cookies only when asked; a Reddit CDN fallback."
+skills = ["download-video"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "transcribe-video"
+group = "reach"
+summary = "Turns a video into an LLM-ready package: timestamped transcript, keyframes from scene cuts plus a density floor, numbered contact sheets, and one timeline."
+skills = ["transcribe-video"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "browser-use"
+group = "reach"
+summary = "Headless, throwaway browsing through the upstream `browser-use` CLI: open, inspect, click, fill and screenshot pages that need no real login."
+skills = ["browser-use"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "vendor-inspector"
+group = "reach"
+summary = "Reads a dependency's real source in `vendor/` or `node_modules/` before code uses its API, so signatures are checked rather than guessed."
+skills = ["vendor-inspector"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "audit-skill"
+group = "learn"
+summary = "Audits one skill for drift (contradictions, duplicated rules, step-number scars, dangling references) and proposes a rewrite that accounts for every rule."
+skills = ["audit-skill"]
+works_in = "C Cu Cx Ag Dsh"
+
 # --- Skills: which engines' skill dirs install.sh links each into.
 
 [skill.session-awareness]
@@ -445,4 +513,34 @@ engines = ["claude", "cursor", "agy", "dsh"]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.add-harness]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.parked-ideas]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.download-video]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.transcribe-video]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.browser-use]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.sentry]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.vendor-inspector]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.grilling]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.grill-me]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.audit-skill]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.polish-prompt]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
