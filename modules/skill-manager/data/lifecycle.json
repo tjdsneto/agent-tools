@@ -857,6 +857,10 @@
       "kind": "knowledge",
       "why": "Analisar transcripts de sessão do Claude Code atrás de desperdício; ferramenta do agent-tools."
     },
+    "session-search": {
+      "kind": "knowledge",
+      "why": "Busca nas transcrições de sessão do Claude Code, Cursor e Codex desta máquina, com o CLI do agent-tools."
+    },
     "session-waker": {
       "kind": "knowledge",
       "why": "agt waker: acordar sessões depois do reset de tokens."
@@ -884,6 +888,10 @@
     "songwriting-and-ai-music": {
       "kind": "scaffold",
       "why": "Ofício de composição e de prompts para música gerada."
+    },
+    "spec-diagrams": {
+      "kind": "knowledge",
+      "why": "Convenção dos diagramas das specs do Tiago: fonte .diagram.json, SVG gerado e a checagem que acusa deriva entre os dois."
     },
     "spike": {
       "kind": "scaffold",
