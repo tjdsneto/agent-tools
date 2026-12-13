@@ -24,3 +24,10 @@ allow	grep -n dotenv.load_env app.py
 allow	op read op://vault/item/credential | head -c 4
 # Known gap, kept on purpose: a reader inside a command substitution is not in command position.
 allow	echo "$(cat .env)"
+deny	cat .env 2>/dev/null
+deny	cat .env 2>/tmp/err
+allow	cat .env 1>/tmp/x
+allow	cat .env >> /tmp/x
+allow	cat .env > /dev/null 2>&1
+deny	base64 server.pem
+allow	base64 server.pem > /tmp/cert.b64
