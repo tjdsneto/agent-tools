@@ -34,6 +34,28 @@ def test_ask_answer_get_roundtrip(inbox_db, monkeypatch, capsys):
     assert got["answer"]["value"] == "b" and got["state"] == "answered"
 
 
+@pytest.mark.parametrize("kind, flags", [("ask", ASKER), ("post", ["--script", "nightly"])])
+def test_send_warns_about_bare_local_file_without_blocking(kind, flags, inbox_db, monkeypatch, capsys):
+    payload = {"title": "Review the rollout?", "detail": "Item: `/Users/example/projects/rollout.md`"}
+    if kind == "ask":
+        payload["control"] = CHOICE
+    stdin(monkeypatch, payload)
+    assert main([kind, *flags]) == EXIT_OK
+    result = capsys.readouterr()
+    assert json.loads(result.out)["entry"]
+    assert "warning: inbox clarity: file_pointer_only" in result.err
+
+
+def test_text_attachment_counts_as_material(inbox_db, monkeypatch, capsys, tmp_path):
+    report = tmp_path / "rollout.md"
+    report.write_text("The rollout finished in staging. The error rate stayed flat.")
+    stdin(monkeypatch, {"title": "Rollout report", "detail": f"Item: `{report}`"})
+    assert main(["post", "--script", "nightly", "--attach", str(report)]) == EXIT_OK
+    result = capsys.readouterr()
+    assert json.loads(result.out)["entry"]
+    assert "file_pointer_only" not in result.err
+
+
 def test_multi_answer_repeats_value(inbox_db, monkeypatch, capsys):
     multi = {"type": "multi", "options": [{"id": "x", "label": "X"}, {"id": "y", "label": "Y"}]}
     stdin(monkeypatch, {"title": "Which ones?", "control": multi})
