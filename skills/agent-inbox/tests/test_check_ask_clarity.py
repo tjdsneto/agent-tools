@@ -167,8 +167,30 @@ def test_design_proposals_without_ui_words_need_a_picture():
         assert over(run({"title": title, "context": CONTEXT})) == {"visual_without_picture"}, title
 
 
+def test_design_proposal_in_detail_needs_a_picture():
+    data = {
+        "title": "Should the scheduler keep failed jobs?",
+        "detail": "I propose adding a table to keep failed jobs.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+
+
+def test_ownership_transfer_needs_a_picture():
+    data = {
+        "title": "Move retry ownership from the scheduler to the worker?",
+        "detail": "The worker would decide when to retry failed jobs.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+
+
 def test_existing_service_approval_needs_no_picture():
-    data = {"title": "Approve restarting the existing service?", "context": CONTEXT}
+    data = {
+        "title": "Approve restarting the existing service?",
+        "detail": "The service reads failed jobs from the existing retry table.",
+        "context": CONTEXT,
+    }
     assert run(data).returncode == 0
 
 

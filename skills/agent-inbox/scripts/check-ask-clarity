@@ -68,7 +68,8 @@ DESIGN_CHANGE = re.compile(
     r"|\b(?:approv(?:e|ing)|recommend(?:ing)?|propos(?:e|ing))\s+"
     r"(?:[\w-]+\s+){0,3}(?:new|separate|additive)\s+(?:[\w-]+\s+){0,4}"
     r"(?:table|schema|service|flow|workflow)\b"
-    r"|\b(?:change|changing)\s+(?:who\s+owns|ownership\s+of)\b",
+    r"|\b(?:change|changing)\s+(?:who\s+owns|ownership\s+of)\b"
+    r"|\b(?:move|moving|transfer|transferring|shift|shifting)\s+(?:[\w-]+\s+){0,5}ownership\b",
     re.I,
 )
 
@@ -202,8 +203,9 @@ def context_missing(entry: dict) -> int:
 def looks_visual(title: str, summary: str, detail: str) -> bool:
     blob = " ".join([title or "", summary or "", detail or ""])
     cleaned = VISUAL_NOISE.sub(" ", blob)
-    framing = f"{title or ''}\n{summary or ''}"
-    return bool(VISUAL.search(cleaned) or DESIGN_CHANGE.search(framing))
+    return bool(VISUAL.search(cleaned) or any(
+        DESIGN_CHANGE.search(text or "") for text in (title, summary, detail)
+    ))
 
 
 def unexplained_jargon(text: str) -> int:
