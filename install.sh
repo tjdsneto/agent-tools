@@ -95,7 +95,7 @@ done
 
 # Hooks that live in their modules: each installer wires the enabled harnesses it serves and
 # keeps every other hook in those harnesses' settings.
-for mod in secret-guard; do
+for mod in secret-guard skill-sauce; do
   "$ROOT/modules/$mod/install" || echo "warning: $mod hooks not wired (see above)" >&2
 done
 

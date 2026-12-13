@@ -9,7 +9,7 @@ git clone https://github.com/tjdsneto/agent-tools.git ~/projects/agent-tools
 cd ~/projects/agent-tools && ./install.sh
 ```
 
-macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, wires the module hooks (secret-guard) into those harnesses, builds the Python modules' virtualenvs, and loads the launchd agents.
+macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, wires the module hooks (secret-guard, skill-sauce) into those harnesses, builds the Python modules' virtualenvs, and loads the launchd agents.
 
 ## The tools
 
@@ -45,11 +45,12 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | whatsapp | Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send. | — | `whatsapp` | C Cu Cx H |
 | skill-manager | Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only). | — | `skill-manager` | C Cu Cx |
 
-### Steer — what a session may run
+### Steer — what a session may run and what a skill adds
 
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | secret-guard | Blocks a shell command that would print a secret file's contents into the transcript (`cat .env`, `grep KEY .env`); value-stripping checks pass. A pre-shell hook in each harness, wired by `install.sh`. | `agt secret-guard` | — | C Ag Dsh |
+| skill-sauce | Layers your own prompt or script onto any skill when the Skill tool loads it, without editing the skill: one folder per skill in your sauce home. A Claude Code hook, wired by `install.sh`. | `agt skill-sauce` | — | C |
 
 ### Keep going — across token limits, sleep and full context
 
@@ -84,7 +85,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 - **`agt/agt`** dispatches each subcommand to its module. **`shims/`** keep the old names on `PATH`.
 - **`modules/<name>/`** holds a tool's code, tests and design docs (`docs/`). The Python modules have their own `.venv`.
 - **`skills/<name>/SKILL.md`** is what an agent reads; `install.sh` links each into the `skill_root` of every enabled harness it works in (`manifest.toml [harness.*]`), keeping the `[skill.*].engines` list as the per-skill gate.
-- **Engine hooks:** the registry ships a plugin per harness (`modules/registry/plugin/`): Claude Code, Cursor and Codex keep presence current, Antigravity gets an `agy plugin install` plugin with the bundled skill, and DeepSeek Harness mounts a Cordis plugin into every profile including `desktop`. The conversation core is injected at session start where the harness supports it. Other hooks live in their own module with a per-harness `install` that `install.sh` runs: `modules/secret-guard/` (Claude Code, Antigravity, DeepSeek Harness).
+- **Engine hooks:** the registry ships a plugin per harness (`modules/registry/plugin/`): Claude Code, Cursor and Codex keep presence current, Antigravity gets an `agy plugin install` plugin with the bundled skill, and DeepSeek Harness mounts a Cordis plugin into every profile including `desktop`. The conversation core is injected at session start where the harness supports it. Other hooks live in their own module with a per-harness `install` that `install.sh` runs: `modules/secret-guard/` (Claude Code, Antigravity, DeepSeek Harness) and `modules/skill-sauce/` (Claude Code).
 - **launchd agents:** inbox delivery and backup, the weekly glue-miner, and the waker's monitor (loaded only while a session is registered).
 
 Architecture: [`docs/superpowers/specs/2026-11-19-agent-tools-design.md`](docs/superpowers/specs/2026-11-19-agent-tools-design.md).

@@ -168,7 +168,7 @@ tagline = "as the person, in their own apps"
 
 [group.steer]
 title = "Steer"
-tagline = "what a session may run"
+tagline = "what a session may run and what a skill adds"
 
 [group.keep-going]
 title = "Keep going"
@@ -289,6 +289,14 @@ summary = "Blocks a shell command that would print a secret file's contents into
 cli = ["agt secret-guard"]
 skills = []
 works_in = "C Ag Dsh"
+
+[[tool]]
+name = "skill-sauce"
+group = "steer"
+summary = "Layers your own prompt or script onto any skill when the Skill tool loads it, without editing the skill: one folder per skill in your sauce home. A Claude Code hook, wired by `install.sh`."
+cli = ["agt skill-sauce"]
+skills = []
+works_in = "C"
 
 # --- Keep going
 
