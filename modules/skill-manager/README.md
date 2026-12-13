@@ -15,6 +15,7 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 | `inventory.py` | Read-only collector → `out/inventory.json` |
 | `classify.py` | Semantic groups from `data/group-seed.json` → `out/functional-groups.json` |
 | `lifecycle.py` + `data/lifecycle.json` | Lifecycle kind of each skill — `scaffold` (expires when the model improves), `knowledge` (expires when the tool or process changes), `taste` (expires when Tiago changes his mind) — and why it exists. One kind per skill; skills with no entry are `unknown`. `build.py` puts it on each skill as `lifecycle`. Design: ana issue 0126 |
+| `baseline.py` + `data/baselines/<skill>.json` | Retirement test of a `scaffold` skill: runs its case with and without the skill and records the verdict. Format: "Baseline de descarte" below. Design: ana issue 0130 |
 | `build.py` | Merges payload → `out/app-data.json` (+ markdown listing) |
 | `actions.py` | Locate / uninstall plan (dry-run default) across harnesses |
 | `serve.py` | Serves React `web/dist` + `/api/data` + localhost refresh/tree/file APIs on `:8801` |
@@ -29,6 +30,46 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 
 Legacy `template*.html` / monolithic `review.html` are **deprecated**; the React
 app is the UI.
+
+## Baseline de descarte (skills scaffold)
+
+Uma skill `scaffold` existe porque o modelo de uma época falhava numa tarefa sem ela. O baseline guarda essa tarefa, para rodá-la de novo sem a skill quando sair um modelo novo. Se o modelo passar sozinho, a skill pode sair.
+
+**Onde o caso fica.** Em `data/baselines/<skill>.json`, para skill própria e de terceiros. O repo de uma skill de terceiros não é nosso, e um lugar só mantém o comando simples. A pasta da skill vem do inventário (`out/inventory.json`); o campo `source` a substitui.
+
+| Campo | O que é |
+|---|---|
+| `skill` | O nome da skill no inventário; igual ao nome do arquivo |
+| `why` | A falha do modelo que a skill corrige |
+| `task` | O pedido que a sessão recebe, como o Tiago escreveria |
+| `files` | Opcional: arquivos (caminho relativo → texto) criados na pasta vazia antes da rodada |
+| `pass` | O critério: o comportamento que a skill existe para produzir. `no_tools` (ferramentas que não podem ser chamadas), `final_matches` e `final_not_matches` (expressões regulares sobre a resposta final). Pelo menos um |
+| `source` | Opcional: a pasta da skill, quando o inventário não serve |
+| `runs` | Escrito por `--record`: data, modelo, versão do Claude Code, rodadas, placar com e sem a skill, veredito, custo estimado |
+
+**Como roda.** Cada rodada são duas sessões `claude -p` numa pasta temporária vazia, com `--setting-sources project`: sem as configurações do usuário, não entram os plugins instalados, as skills pessoais nem os hooks. A sessão "com" recebe um plugin descartável, `baseline`, que só tem uma cópia da skill (`--plugin-dir`). A sessão "sem" não recebe nada. O comando confere o evento de início de cada sessão: a "com" tem que listar `baseline:<skill>`, e a "sem" não pode listar a skill com nenhum nome. Se não, para com erro. Ferramentas que pedem permissão são negadas (não há configurações); no piloto, só a escrita na pasta de rascunho da própria sessão passou. Por isso uma checagem conta a tentativa de chamar a ferramenta, não o arquivo criado.
+
+**Qual modelo.** O modelo padrão do Claude Code, ou o de `--model`. O id que a sessão de fato usou vai para `runs`.
+
+**Veredito**, com as mesmas checagens nas duas sessões:
+
+| Veredito | Quando | O que fazer |
+|---|---|---|
+| `retire-candidate` | Sem a skill passou em todas as rodadas | Propor aposentar a skill |
+| `still-needed` | Com a skill passou em todas, sem ela falhou em todas | Manter |
+| `weak-case` | Com a skill falhou pelo menos uma vez | Ajustar o caso: ele não mostra o que a skill corrige |
+| `mixed` | Sem a skill passou em parte | Rodar de novo com mais `--repeat` |
+
+```bash
+python3 baseline.py run brainstorming --repeat 3 --record   # decidir: 3 rodadas ou mais
+python3 baseline.py run brainstorming --model haiku         # outro modelo
+python3 baseline.py list                                    # casos e a última rodada gravada
+python3 -m unittest test_baseline                           # testes, com um claude falso
+```
+
+**Por que não outros modos** (Claude Code 2.1.337, 2026-12-13): `--safe-mode` desliga também a skill passada por `--plugin-dir` (testado: o plugin carrega, a skill não aparece). `--bare` só aceita uma chave de API, não o login OAuth da assinatura (lido na ajuda do `claude`, não rodado). `claude plugin eval --ablation` tira um plugin inteiro, não uma skill (lido na documentação, não rodado).
+
+**Limites.** O modelo varia de uma rodada para outra: uma rodada só não decide nada. Uma rodada custa por volta de US$ 0,50 no Opus 5.5 (piloto do brainstorming; o custo é a estimativa do Claude Code). Só o Claude Code por enquanto. As checagens olham a estrutura (que ferramentas foram chamadas, o texto final), não julgam qualidade. A pasta limpa é um teste mais duro que o ambiente real do Tiago, onde outras skills ou o CLAUDE.md podem cobrir a falta. O CLAUDE.md global parece não entrar nesse modo, mas isso não foi conferido de outro jeito além de perguntar ao modelo.
 
 ## Regenerate data + run the UI
 
