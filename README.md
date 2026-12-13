@@ -45,6 +45,9 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 |---|---|---|---|---|
 | browser | Drives the already-running Chrome as the person, logged-in sessions included, over CDP. Installs the upstream browser-harness package; the `browser-harness` shim is the same command. | `agt browser` | `chrome-as-me` | C Cu |
 | whatsapp | Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send. | — | `whatsapp` | C Cu Cx H |
+| gmail | Reviews, archives, labels and unsubscribes the person's Gmail over IMAP, each change a logged dry run until `--yes` (the `gmail` shim is the same command; config and data in `$AGT_GMAIL_HOME`). | `agt gmail`, `gmail` | `gmail` | C Cu Cx Ag Dsh |
+| gcal | Reads a merged agenda across the person's Google Calendar accounts and creates, moves, answers or deletes events, each change a logged dry run until `--yes` (the `gcal` shim is the same command; config, token cache and data in `$AGT_GCAL_HOME`). | `agt gcal`, `gcal` | `gcal` | C Cu Cx Ag Dsh |
+| drive | Inventories the person's locally mounted Google Drive accounts read-only (categories, biggest folders and files, duplicate and same-name candidates, native docs) into a report and a draft taxonomy (the `drive` shim is the same command; mounts and reports in `$AGT_DRIVE_HOME`). | `agt drive`, `drive` | `drive` | C Cu Cx Ag Dsh |
 | skill-manager | Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only). | — | `skill-manager` | C Cu Cx |
 | sentry | Fetches a Sentry issue and its latest event (exception, app frames, breadcrumbs, request) through the Sentry API with the person's own token. | — | `sentry` | C Cu Cx Ag Dsh |
 

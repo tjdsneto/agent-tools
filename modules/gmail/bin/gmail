@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# gmail — assisted inbox review over IMAP.
+#
+# Thin wrapper over the Python scripts in modules/gmail/scripts. There is no venv
+# to keep alive: this tool talks IMAP via the stdlib (imaplib), so it runs on
+# system python3 (3.11+, for tomllib) with no dependencies. Only the test run
+# needs pytest, and it borrows gcal's venv when that exists.
+#
+# Config and data live in $AGT_GMAIL_HOME (default
+# ${XDG_CONFIG_HOME:-~/.config}/agent-tools/gmail): config.toml, data/.
+#
+# Usage:
+#   gmail probe [--account X]     verify IMAP + app password + labels
+#   gmail review [--days N] [--query Q] [--limit N] [--json]
+#                                 metadata-only inbox review, grouped by sender
+#   gmail archive <uids|--query Q> [--yes] [--force]
+#                                 remove from inbox (never deletes); dry-run by default
+#   gmail label|unlabel <uids|--query Q> --label L [--yes]
+#                                 add/remove a label; dry-run by default
+#   gmail subscriptions [--limit N] [--all] [--json]
+#                                 bulk senders ranked by unread; hides handled ones
+#   gmail unsubscribe --from A [--from B] [--yes]
+#                                 RFC 8058 one-click unsubscribe, journalled
+#   gmail unsub-check             did any unsubscribed sender start sending again?
+#   gmail unsub-pending           unsubscribes that never landed + what to try next
+#   gmail test                    run the pytest suite (no network)
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+MOD="$(cd "$(dirname "$SOURCE")/.." && pwd -P)"
+SCRIPTS="$MOD/scripts"
+GCAL_VENV="$MOD/../gcal/.venv"
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  probe|review|subscriptions)
+    exec python3 "$SCRIPTS/$cmd.py" "$@"
+    ;;
+  unsubscribe|unsub-check|unsub-pending)
+    exec python3 "$SCRIPTS/unsubscribe.py" "$cmd" "$@"
+    ;;
+  archive|label|unlabel)
+    # One script handles all three; the action is its first argument.
+    exec python3 "$SCRIPTS/mutate.py" "$cmd" "$@"
+    ;;
+  test)
+    if [[ -x "$GCAL_VENV/bin/python" ]]; then
+      exec "$GCAL_VENV/bin/python" -m pytest "$MOD/tests" "$@"
+    fi
+    exec python3 -m pytest "$MOD/tests" "$@"
+    ;;
+  help|--help|-h)
+    sed -n '2,26{s/^# \{0,1\}//p;}' "$SOURCE"
+    ;;
+  *)
+    echo "gmail: unknown command '$cmd' (probe|review|subscriptions|archive|label|unlabel|unsubscribe|unsub-check|unsub-pending|test|help)" >&2
+    exit 2
+    ;;
+esac

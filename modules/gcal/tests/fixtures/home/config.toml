@@ -1,0 +1,24 @@
+# Fake gcal home for the tests. No real account, vault, client or calendar id.
+[defaults]
+days = 7
+timezone = ""
+
+[secrets]
+account = "personal.1password.example"
+vault = "Private"
+client_id = "op://Private/Google OAuth Client/Client ID"
+client_secret = "op://Private/Google OAuth Client/Client Secret"
+
+[accounts.personal]
+email = "me@example.com"
+refresh_token = "op://Private/Google Calendar Token - personal/refresh_token"
+mute = ["holidays@group.v.calendar.google.com"]
+
+[accounts.work]
+email = "me@work.example"
+op_account = "work.1password.example"
+vault = "Work"
+client_id = "op://Work/Work Google OAuth Client/Client ID"
+client_secret = "op://Work/Work Google OAuth Client/Client Secret"
+refresh_token = "op://Work/Google Calendar Token - work/refresh_token"
+mute = []
