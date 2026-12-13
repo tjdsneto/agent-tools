@@ -83,6 +83,11 @@ def build_parser() -> argparse.ArgumentParser:
     activity = sub.add_parser("backfill-activity", help="count historical autopilot notices eligible for Activity")
     activity.add_argument("--apply", action="store_true", help="reclassify the matching notices")
 
+    projects = sub.add_parser("backfill-worktree-projects", help="preview historical worktree project corrections")
+    projects.add_argument("--apply", action="store_true", help="apply the project corrections")
+    projects.add_argument("--map", action="append", nargs=2, default=[], metavar=("OLD", "REPO"),
+                          help="map an exact removed worktree path to its main repository path")
+
     get = sub.add_parser("get")
     get.add_argument("id")
 
@@ -266,6 +271,9 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             print(json.dumps({"entry": entry["id"], "url": url}), file=sys.stderr, flush=True)
         elif cmd == "backfill-activity":
             return {"matched": store.backfill_activity(conn, apply=args.apply), "applied": args.apply}, EXIT_OK
+        elif cmd == "backfill-worktree-projects":
+            changes = store.backfill_worktree_projects(conn, dict(args.map), apply=args.apply)
+            return {"changes": changes, "applied": args.apply}, EXIT_OK
         elif cmd == "get":
             return store.get_entry(conn, args.id), EXIT_OK
         elif cmd == "list":

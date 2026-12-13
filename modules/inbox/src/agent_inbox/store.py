@@ -57,18 +57,54 @@ def _jsonb(value: Any) -> Jsonb | None:
     return None if value is None else Jsonb(value)
 
 
-def project_root(cwd: str | None) -> str | None:
-    if not cwd:
-        return None
+def _git_project_roots(cwd: str) -> tuple[str, str] | None:
+    """Return the checkout root and the repository root used for display."""
     try:
         out = subprocess.run(
-            ["git", "-C", cwd, "rev-parse", "--show-toplevel"],
+            ["git", "-C", cwd, "rev-parse", "--path-format=absolute",
+             "--show-toplevel", "--git-dir", "--git-common-dir"],
             capture_output=True, text=True, timeout=5,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return cwd
-    root = out.stdout.strip()
-    return root if out.returncode == 0 and root else cwd
+        return None
+    paths = out.stdout.splitlines()
+    if out.returncode != 0 or len(paths) != 3:
+        return None
+    root, git_dir, common_dir = paths
+    return root, os.path.dirname(common_dir) if git_dir != common_dir else root
+
+
+def project_root(cwd: str | None) -> str | None:
+    roots = _git_project_roots(cwd) if cwd else None
+    return roots[1] if roots else cwd
+
+
+def backfill_worktree_projects(
+    conn: psycopg.Connection, removed: dict[str, str], *, apply: bool = False,
+) -> list[dict]:
+    """Preview or replace historical project paths, leaving the sender's cwd intact."""
+    changes = []
+    with conn.transaction():
+        for row in conn.execute(
+            "SELECT project, count(*) AS entries FROM entries "
+            "WHERE project IS NOT NULL GROUP BY project ORDER BY project"
+        ).fetchall():
+            old = row["project"]
+            new = removed.get(old)
+            if new is None and os.path.isabs(old):
+                roots = _git_project_roots(old)
+                if roots and roots[0] == old:
+                    new = roots[1]
+            if not new or new == old:
+                continue
+            count = row["entries"]
+            if apply:
+                count = conn.execute(
+                    "UPDATE entries SET project = %s WHERE project = %s", (new, old),
+                ).rowcount
+            if count:
+                changes.append({"from": old, "to": new, "entries": count})
+    return changes
 
 
 def _row(conn: psycopg.Connection, entry_id: str, *, lock: bool = False) -> dict:
