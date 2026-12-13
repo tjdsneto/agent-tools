@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "__BIN__ claude",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

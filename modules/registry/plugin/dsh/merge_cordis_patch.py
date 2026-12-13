@@ -1,7 +1,8 @@
-"""Merge the agent-registry Cordis insert into a profile cordis.patch.yml body.
+"""Merge a managed Cordis insert into a profile cordis.patch.yml body.
 
-Preserves every non-managed sequence entry. Only the agent-registry insert is
-removed and re-appended. A leading comment header alone must not wipe patches.
+Preserves every non-managed sequence entry. Only the managed insert (agent-registry
+by default; other modules pass their own plugin id and marker) is removed and
+re-appended. A leading comment header alone must not wipe patches.
 """
 
 from __future__ import annotations
@@ -17,14 +18,22 @@ STOCK_HEADER = (
     "# overrides, disables, and insert lists; `!!js` expressions allowed).\n"
 )
 
-_MANAGED_RE = re.compile(
-    rf"(?:^|\n)# {re.escape(MARKER)}[^\n]*\n- insert:\n(?:[ \t]+[^\n]*\n)+",
-    re.M,
-)
-_BARE_INSERT_RE = re.compile(
-    r"(?:^|\n)- insert:\n(?:[ \t]+[^\n]*\n)*?[ \t]+- id: agent-registry\n(?:[ \t]+[^\n]*\n)*",
-    re.M,
-)
+PLUGIN_ID = "agent-registry"
+MANAGED_BY = "modules/registry/plugin/install"
+
+
+def _managed_re(marker: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"(?:^|\n)# {re.escape(marker)}[^\n]*\n- insert:\n(?:[ \t]+[^\n]*\n)+",
+        re.M,
+    )
+
+
+def _bare_insert_re(plugin_id: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"(?:^|\n)- insert:\n(?:[ \t]+[^\n]*\n)*?[ \t]+- id: {re.escape(plugin_id)}\n(?:[ \t]+[^\n]*\n)*",
+        re.M,
+    )
 
 
 def _has_sequence_entries(body: str) -> bool:
@@ -45,12 +54,18 @@ def entry_point(plugin_path: str | Path) -> str:
     return path.resolve().as_posix()
 
 
-def insert_block(plugin_path: str | Path) -> str:
+def insert_block(
+    plugin_path: str | Path,
+    *,
+    plugin_id: str = PLUGIN_ID,
+    marker: str = MARKER,
+    managed_by: str = MANAGED_BY,
+) -> str:
     path = entry_point(plugin_path)
     return (
-        f"# {MARKER} (managed by modules/registry/plugin/install)\n"
+        f"# {marker} (managed by {managed_by})\n"
         "- insert:\n"
-        "    - id: agent-registry\n"
+        f"    - id: {plugin_id}\n"
         f"      name: '{path}'\n"
     )
 
@@ -60,16 +75,21 @@ def merge_cordis_patch(
     plugin_path: str | Path,
     *,
     header: str = STOCK_HEADER,
+    plugin_id: str = PLUGIN_ID,
+    marker: str = MARKER,
+    managed_by: str = MANAGED_BY,
 ) -> str:
     """Return a cordis.patch.yml body with our insert merged in.
 
-    Non-managed entries are kept. Empty / comments-only bodies get the stock
-    header plus the insert. Bodies that start with '#' but still hold sequence
-    entries keep those entries.
+    Non-managed entries are kept, including other modules' managed inserts. Empty /
+    comments-only bodies get the stock header plus the insert. Bodies that start with
+    '#' but still hold sequence entries keep those entries.
     """
-    insert_yaml = insert_block(plugin_path)
-    body = _MANAGED_RE.sub("\n", existing or "")
-    body = _BARE_INSERT_RE.sub("\n", body)
+    insert_yaml = insert_block(
+        plugin_path, plugin_id=plugin_id, marker=marker, managed_by=managed_by
+    )
+    body = _managed_re(marker).sub("\n", existing or "")
+    body = _bare_insert_re(plugin_id).sub("\n", body)
     # Drop an empty-sequence stub so the file is a single sequence of patches.
     body = re.sub(r"(?m)^\s*\[\s*\]\s*$", "", body)
     body = re.sub(r"\n{3,}", "\n\n", body).strip()

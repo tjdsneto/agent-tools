@@ -166,6 +166,10 @@ tagline = "between the person and their sessions"
 title = "Act"
 tagline = "as the person, in their own apps"
 
+[group.steer]
+title = "Steer"
+tagline = "what a session may run"
+
 [group.keep-going]
 title = "Keep going"
 tagline = "across token limits, sleep and full context"
@@ -275,6 +279,16 @@ group = "act"
 summary = "Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send."
 skills = ["whatsapp"]
 works_in = "C Cu Cx H"
+
+# --- Steer
+
+[[tool]]
+name = "secret-guard"
+group = "steer"
+summary = "Blocks a shell command that would print a secret file's contents into the transcript (`cat .env`, `grep KEY .env`); value-stripping checks pass. A pre-shell hook in each harness, wired by `install.sh`."
+cli = ["agt secret-guard"]
+skills = []
+works_in = "C Ag Dsh"
 
 # --- Keep going
 

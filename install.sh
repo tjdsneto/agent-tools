@@ -93,6 +93,12 @@ for pair in topic-awareness:conversation visual-ask:agent-inbox; do
   done
 done
 
+# Hooks that live in their modules: each installer wires the enabled harnesses it serves and
+# keeps every other hook in those harnesses' settings.
+for mod in secret-guard; do
+  "$ROOT/modules/$mod/install" || echo "warning: $mod hooks not wired (see above)" >&2
+done
+
 if [ -d "$HOME/.hermes/skills" ]; then
   # Linked, not enabled: `hermes plugins enable inbox-buttons` writes Hermes config, which Cockpit owns.
   mkdir -p "$HOME/.hermes/plugins"
