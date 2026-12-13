@@ -4,6 +4,11 @@ from __future__ import annotations
 import re
 
 LIMITS = {
+    "title_characters": 80,
+    "title_missing_question_mark": 0,
+    "title_leading_id": 0,
+    "title_project_prefix": 0,
+    "title_earlier_answer": 0,
     "summary_words": 70,  # two or three sentences that introduce the topic
     "context_missing": 0,  # no context layer, or one under CONTEXT_MIN_WORDS words
     "mechanism_hits": 0,  # field dumps, branch/worktree paths, config keys as content
@@ -12,6 +17,17 @@ LIMITS = {
     "file_pointer_only": 0,  # detail points at tmp/file instead of holding the judged text
     "prose_compare_missing_arms": 0,  # style/prose A/B without the arms on the page
 }
+
+LEADING_ID = re.compile(
+    r"^(?:(?:close|ship)\s+)?(?:issue\s+)?(?:#?\d{4}|#\d+|(?:ib|tp)-[a-z0-9]+)\b",
+    re.I,
+)
+PROJECT_SLUG = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)+", re.I)
+EARLIER_ANSWER = re.compile(
+    r"""\b(?:as discussed|after\s+(?:"[^"]+"|'[^']+'|“[^”]+”|‘[^’]+’))""",
+    re.I,
+)
+
 
 # Patterns that usually mean the agent pasted its scratchpad, not the decision material.
 MECHANISM = [
@@ -227,7 +243,25 @@ def entry_text(entry: dict, key: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def measure(entry: dict, attached: bool = False, text_attached: bool = False) -> dict:
+def title_measures(title: str, project: str) -> dict[str, int]:
+    title = title.strip()
+    prefix, colon, _ = title.partition(":")
+    prefix = prefix.rstrip()
+    project_prefix = bool(colon and prefix) and (
+        prefix.casefold() == project.casefold() or bool(PROJECT_SLUG.fullmatch(prefix))
+    )
+    return {
+        "title_characters": len(title),
+        "title_missing_question_mark": int(not title.endswith("?")),
+        "title_leading_id": int(bool(LEADING_ID.match(title))),
+        "title_project_prefix": int(project_prefix),
+        "title_earlier_answer": int(bool(EARLIER_ANSWER.search(title))),
+    }
+
+
+def measure(
+    entry: dict, attached: bool = False, text_attached: bool = False, *, question: bool = False,
+) -> dict:
     title = entry_text(entry, "title")
     summary = entry_text(entry, "summary")
     detail = entry_text(entry, "detail")
@@ -237,6 +271,7 @@ def measure(entry: dict, attached: bool = False, text_attached: bool = False) ->
     if looks_visual(title, summary, detail) and not has_picture(entry, attached):
         visual_gap = 1
     return {
+        **(title_measures(title, entry_text(entry, "project")) if question else {}),
         "summary_words": words(summary),
         "context_missing": context_missing(entry),
         "mechanism_hits": mechanism_hits(body),

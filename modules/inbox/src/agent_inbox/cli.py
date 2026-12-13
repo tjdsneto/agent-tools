@@ -221,10 +221,11 @@ def _table(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _warn_clarity(request: dict, files: list[dict]) -> None:
+def _warn_clarity(request: dict, files: list[dict], *, question: bool) -> None:
     kinds = {file["kind"] for file in files}
     measures = clarity.measure(
         request, attached=bool(kinds & {"image", "video", "embed"}), text_attached="text" in kinds,
+        question=question,
     )
     for name, value in measures.items():
         limit = clarity.LIMITS[name]
@@ -248,7 +249,7 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             asker = _asker(args)
             files = _files(args)
             wait = cmd == "ask" and args.wait
-            _warn_clarity({**raw, **req}, files)
+            _warn_clarity({"project": Path(asker["cwd"]).name, **raw, **req}, files, question=cmd == "ask")
             entry = store.create_entry(
                 conn, cmd, req, mode="wait" if wait else "resume", script=args.script,
                 files=files, **asker,
