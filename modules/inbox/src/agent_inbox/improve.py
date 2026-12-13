@@ -392,14 +392,17 @@ def _finish(conn, entry_id: str, imp: dict, status: str, error: str | None = Non
     return status
 
 
+def _entry_changed(events: list[dict]) -> bool:
+    return any(
+        event["type"] == "revise" or (event["type"] == "update" and (event["body"] or {}).get("fields"))
+        for event in events
+    )
+
+
 def _apply_result(conn, entry_id: str, row: dict, imp: dict, cur: dict, result: dict) -> str:
     if not improvable(row):
         return _finish(conn, entry_id, imp, "failed", f"entry became {row['state']}")
-    # Apply the same revision guard before either response can change the entry.
-    events = _events_after(conn, entry_id, int(cur.get("start_seq") or 0))
-    if any(event["type"] == "revise" or (
-        event["type"] == "update" and (event["body"] or {}).get("fields")
-    ) for event in events):
+    if _entry_changed(_events_after(conn, entry_id, int(cur.get("start_seq") or 0))):
         return _finish(conn, entry_id, imp, "failed", "entry changed during the rewrite. Try Improve again.")
     if set(result) == {"update"}:
         try:
@@ -553,9 +556,12 @@ def advance_entry(conn: psycopg.Connection, entry_id: str) -> str | None:
         if not improvable(row):
             return _finish(conn, entry_id, imp, "failed", f"entry became {row['state']} while waiting")
         followup_seq = int(cur.get("followup_seq") or 0)
+        events = _events_after(conn, entry_id, followup_seq)
+        if _entry_changed(events):
+            return _finish(conn, entry_id, imp, "failed", "entry changed while waiting for facts. Try Improve again.")
         token = cur.get("reply_token")
         replies = [
-            event for event in _events_after(conn, entry_id, followup_seq)
+            event for event in events
             if token and event["type"] == "reply" and (event["body"] or {}).get("reply_token") == token
         ]
         if not replies:

@@ -613,6 +613,38 @@ def test_choice_change_makes_inflight_followup_stale(conn, monkeypatch):
     assert improve.request_improve(conn, eid)["round"] == 2
 
 
+@pytest.mark.parametrize("edit_choices", [False, True])
+def test_waiting_round_preserves_edits_after_matching_reply(conn, monkeypatch, edit_choices):
+    entry = store.create_entry(
+        conn, "ask", validate_request({"title": "Vague?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    eid = entry["id"]
+    launched = _stub_launch(monkeypatch, alive=False)
+    improve.request_improve(conn, eid)
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "Can you clarify?"})
+    assert improve.advance_entry(conn, eid) == "waiting"
+    followup = store.get_entry(conn, eid)["thread"][-1]
+
+    if edit_choices:
+        store.revise(conn, eid, {
+            "type": "choice", "options": [{"id": "take", "label": "Take"}, {"id": "wait", "label": "Wait"}],
+        })
+    else:
+        store.update_entry(conn, eid, {"title": "Keep this title?"})
+    edited = store.get_entry(conn, eid)
+    store.add_reply(conn, eid, "Here are the facts.", reply_token=followup["reply_token"])
+
+    assert improve.advance_entry(conn, eid) == "failed"
+    assert len(launched) == 1
+    saved = store.get_entry(conn, eid)
+    assert saved["title"] == edited["title"]
+    assert saved["control"] == edited["control"]
+    assert "entry changed" in saved["improve"]["rounds"][-1]["error"]
+    assert improve.request_improve(conn, eid)["round"] == 2
+    assert len(launched) == 2
+
+
 @pytest.mark.parametrize("reach_at_launch, reach_at_result", [
     ("unreachable", "unreachable"),
     ("unreachable", "live"),
