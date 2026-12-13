@@ -72,6 +72,9 @@ case "$cmd" in
   gcal)
     exec "$ROOT/modules/gcal/bin/gcal" "$@"
     ;;
+  drive)
+    exec "$ROOT/modules/drive/bin/drive" "$@"
+    ;;
   models)
     exec python3 "$ROOT/modules/models/models.py" "$@"
     ;;
@@ -100,6 +103,7 @@ agt — agent-tools
   agt browser …           browser-harness: drive the already-running Chrome over CDP
   agt gmail …             gmail: assisted inbox review over IMAP (config: $AGT_GMAIL_HOME)
   agt gcal …              gcal: multi-account Google Calendar (config: $AGT_GCAL_HOME)
+  agt drive …             drive: read-only inventory of mounted Google Drives (config: $AGT_DRIVE_HOME)
   agt glue scan …         glue-miner
   agt models …          model discovery + a generation probe per harness
   agt harnesses …       the enabled harness registry (roots, engines, providers, ana targets)

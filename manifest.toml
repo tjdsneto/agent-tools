@@ -292,6 +292,14 @@ cli = ["agt gcal"]
 skills = ["gcal"]
 works_in = "C Cu Cx Ag Dsh"
 
+[[tool]]
+name = "drive"
+group = "act"
+summary = "Inventories the person's locally mounted Google Drive accounts read-only (categories, biggest folders and files, duplicate and same-name candidates, native docs) into a report and a draft taxonomy (the `drive` shim is the same command; mounts and reports in `$AGT_DRIVE_HOME`)."
+cli = ["agt drive"]
+skills = ["drive"]
+works_in = "C Cu Cx Ag Dsh"
+
 # --- Keep going
 
 [[tool]]
@@ -431,6 +439,9 @@ engines = ["claude", "cursor", "codex", "hermes", "agy", "dsh"]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.gcal]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.drive]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.session-waker]
