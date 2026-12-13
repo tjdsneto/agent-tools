@@ -42,16 +42,26 @@ const evaluate = async (expression) =>
 	(await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.result.value;
 
 const MEASURE = `(() => {
+	const box = (sel) => {
+		const el = document.querySelector(sel);
+		if (!el) return null;
+		const r = el.getBoundingClientRect();
+		return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
+	};
 	const split = document.body.classList.contains("split");
 	const strip = document.querySelector("nav.tabs");
 	const s = strip.getBoundingClientRect();
 	const tabs = [...strip.querySelectorAll("a")].map((a) => {
 		const r = a.getBoundingClientRect();
-		return { label: a.innerText.trim(), left: r.left, right: r.right };
+		return { label: a.innerText.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom };
 	});
 	return {
 		split,
-		strip: { left: s.left, right: s.right, scrollWidth: strip.scrollWidth, clientWidth: strip.clientWidth },
+		bar: box("header.bar"),
+		lead: box(".bar-in > .lead"),
+		select: box(".proj select"),
+		tools: box(".bar-in > .tools"),
+		strip: { left: s.left, right: s.right, top: s.top, bottom: s.bottom, scrollWidth: strip.scrollWidth, clientWidth: strip.clientWidth },
 		tabs,
 	};
 })()`;

@@ -43,7 +43,7 @@ def ask(conn, title):
 def test_the_topics_tab_follows_history(conn, http, fake_registry):
     serve(fake_registry)
     _, _, feed = get(http, "/")
-    assert '<a href="/?history=1">History</a><a href="/topics">Topics</a></nav>' in feed
+    assert '<a href="/?history=1">Done</a><a href="/topics">Topics</a></nav>' in feed
     status, _, page = get(http, "/topics")
     assert status == 200 and '<a href="/topics" aria-current="page">Topics</a>' in page
     assert fake_registry.calls == [["topics", "--tree", "--events"]]
