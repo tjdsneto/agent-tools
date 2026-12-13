@@ -194,6 +194,37 @@ def test_existing_service_approval_needs_no_picture():
     assert run(data).returncode == 0
 
 
+def test_plain_language_ownership_transfer_needs_a_picture():
+    data = {
+        "title": "Should the worker take over retries from the scheduler?",
+        "detail": "Today the scheduler decides when to retry a job. Under the proposal the worker would make that decision.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+
+
+def test_negated_design_change_needs_no_picture():
+    data = {
+        "title": "Approve restarting the existing service?",
+        "detail": "We do not need to add a table for this restart.",
+        "context": CONTEXT,
+    }
+    assert run(data).returncode == 0
+    data["detail"] += " I propose adding a new service."
+    assert over(run(data)) == {"visual_without_picture"}
+
+
+def test_incidental_parenthetical_does_not_explain_jargon():
+    data = {
+        "title": "Use disposable Postgres for the test run?",
+        "detail": "We tested disposable Postgres (on Friday) and would like to repeat the run.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"unexplained_jargon"}
+    data["detail"] = "We tested disposable Postgres (a temporary database for tests)."
+    assert run(data).returncode == 0
+
+
 def test_jargon_can_be_explained_in_context():
     data = {
         "title": "Use disposable Postgres for the test run?",

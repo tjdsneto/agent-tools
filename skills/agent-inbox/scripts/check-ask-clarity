@@ -69,7 +69,14 @@ DESIGN_CHANGE = re.compile(
     r"(?:[\w-]+\s+){0,3}(?:new|separate|additive)\s+(?:[\w-]+\s+){0,4}"
     r"(?:table|schema|service|flow|workflow)\b"
     r"|\b(?:change|changing)\s+(?:who\s+owns|ownership\s+of)\b"
-    r"|\b(?:move|moving|transfer|transferring|shift|shifting)\s+(?:[\w-]+\s+){0,5}ownership\b",
+    r"|\b(?:move|moving|transfer|transferring|shift|shifting)\s+(?:[\w-]+\s+){0,5}ownership\b"
+    r"|\b(?:take|taking)\s+over\s+(?:[\w-]+\s+){1,5}from\s+\w+",
+    re.I,
+)
+
+NEGATED_PROPOSAL = re.compile(
+    r"\b(?:not|never|no\s+need\s+to|without|avoid(?:ing)?|\w+n['’]t)"
+    r"\s+(?:(?:need\s+to|plan\s+to|intend\s+to|have\s+to|want\s+to|be)\s+)?$",
     re.I,
 )
 
@@ -79,7 +86,10 @@ JARGON = (
     r"additive\s+migrations?",
 )
 # Accept common inline glosses. The cold read still decides if they explain the term.
-GLOSS = r"[`\"]?\s*(?:\(|:\s|[—–]\s|(?:is|are|means?|meaning)\s+)\s*\w+\s+\w+"
+GLOSS = (
+    r"[`\"]?\s*(?:\(\s*(?!(?:on|at|in|during|before|after|since|until|last|next)\b)"
+    r"|:\s|[—–]\s|(?:is|are|means?|meaning)\s+)\s*\w+\s+\w+"
+)
 
 
 FILE_POINTER = re.compile(
@@ -204,7 +214,9 @@ def looks_visual(title: str, summary: str, detail: str) -> bool:
     blob = " ".join([title or "", summary or "", detail or ""])
     cleaned = VISUAL_NOISE.sub(" ", blob)
     return bool(VISUAL.search(cleaned) or any(
-        DESIGN_CHANGE.search(text or "") for text in (title, summary, detail)
+        not NEGATED_PROPOSAL.search(text[:match.start()])
+        for text in (title, summary, detail)
+        for match in DESIGN_CHANGE.finditer(text or "")
     ))
 
 
