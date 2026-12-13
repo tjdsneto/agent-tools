@@ -39,7 +39,7 @@ def measured(conn, monkeypatch):
 def test_tabs_tap_target_is_44px(measured):
     for width in WIDTHS:
         tabs = measured[width]["tabs"]
-        assert len(tabs) == 3, (width, tabs)
+        assert len(tabs) == 4, (width, tabs)
         for tab in tabs:
             assert tab["bottom"] - tab["top"] >= 36, (width, tab)
             assert tab["hitAbove"] and tab["hitBelow"], (width, tab)

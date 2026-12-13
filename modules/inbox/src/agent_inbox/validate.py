@@ -179,6 +179,11 @@ def validate_request(raw: Any, kind: str) -> dict:
         if "control" not in raw:
             raise ValidationError("ask needs a control")
         out["control"] = validate_control(raw["control"])
-    elif "control" in raw:
-        raise ValidationError("post takes no control")
+    else:
+        if "control" in raw:
+            raise ValidationError("post takes no control")
+        post_class = raw.get("class", "report")
+        if post_class not in ("report", "activity"):
+            raise ValidationError("post class must be report or activity")
+        out["class"] = post_class
     return out

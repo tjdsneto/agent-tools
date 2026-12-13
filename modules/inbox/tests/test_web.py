@@ -1496,10 +1496,11 @@ def test_tabs_order_and_old_urls_land_on_matching_tab(conn, http):
     _, body = _get(http, "/")
     nav = body[body.index('<nav class="tabs"'):body.index("</nav>", body.index('<nav class="tabs"'))]
     labels = re.findall(r"<a [^>]*>(.*?)</a>", nav)
-    assert labels == ["To answer", "Updates", "Done"]
+    assert labels == ["To answer", "Updates", "Activity", "Done"]
     assert (
         '<a href="/" aria-current="page">To answer</a>'
         '<a href="/?kind=post">Updates</a>'
+        '<a href="/?activity=1">Activity</a>'
         '<a href="/?history=1">Done</a>'
     ) in nav
     assert 'href="/topics"' not in nav
@@ -1657,3 +1658,57 @@ def test_group_by_project_and_topic_render_sections_on_feed(conn, http, fake_reg
         < by_topic.index(loose_q["id"])
     )
     assert ag_q["id"] in by_topic
+
+
+def test_activity_groups_by_local_day_and_project(conn, http):
+    from agent_inbox import web
+
+    def post(title, cwd="/work/ana", activity=True):
+        raw = {"title": title}
+        if activity:
+            raw["class"] = "activity"
+        return store.create_entry(conn, "post", validate_request(raw, "post"), script="autopilot", cwd=cwd)
+
+    finished = post("ana/worker finished (schedule)")
+    failed = post("ana/shipper failed: exit 1")
+    other_day = post("ana/worker finished: wrote a report")
+    other_project = post("agent-tools/worker finished: updated the inbox", "/work/agent-tools")
+    report = post("Worker completion report", activity=False)
+    for entry, at in (
+        (finished, "2026-12-12T23:00:00Z"),
+        (failed, "2026-12-13T02:59:59Z"),
+        (other_day, "2026-12-13T03:00:00Z"),
+        (other_project, "2026-12-13T01:00:00Z"),
+    ):
+        conn.execute("UPDATE entries SET created_at = %s WHERE id = %s", (at, entry["id"]))
+
+    assert finished["class"] == "activity"
+    assert finished["state"] != "unread"
+    assert web.tab_counts(conn) == (0, 1)
+    assert web.new_since_count(conn, datetime(2020, 1, 1, tzinfo=timezone.utc)) == 1
+    status, activity_page = _get(http, "/?activity=1")
+    assert status == 200
+    assert '<a href="/?activity=1" aria-current="page">Activity</a>' in activity_page
+    assert activity_page.count('class="day"') == 2
+    assert activity_page.count('class="activity-group"') == 3
+    assert "<b>ana</b> <span>· 2 runs · 1 failed</span>" in activity_page
+    assert "<b>ana</b> <span>· 1 run · 0 failed</span>" in activity_page
+    assert "<b>agent-tools</b> <span>· 1 run · 0 failed</span>" in activity_page
+    assert report["title"] not in activity_page
+
+    _, scoped = _get(http, "/?activity=1", {"Cookie": "ib_project=%2Fwork%2Fana"})
+    assert scoped.count('class="activity-group"') == 2
+    assert other_project["title"] not in scoped
+
+    for path in ("/?kind=post", "/?history=1"):
+        _, feed = _get(http, path)
+        assert finished["title"] not in feed
+        assert failed["title"] not in feed
+    _, updates = _get(http, "/?kind=post")
+    assert report["title"] in updates
+
+    _, detail = _get(http, f"/e/{failed['id']}?activity=1")
+    assert "Run notice" in detail
+    assert '<a href="/?activity=1" aria-current="page">Activity</a>' in detail
+    assert '<a href="/?kind=post"' in detail
+    assert 'data-state="unread"' not in detail
