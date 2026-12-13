@@ -14,6 +14,7 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 |---|---|
 | `inventory.py` | Read-only collector → `out/inventory.json` |
 | `classify.py` | Semantic groups from `data/group-seed.json` → `out/functional-groups.json` |
+| `lifecycle.py` + `data/lifecycle.json` | Lifecycle kind of each skill — `scaffold` (expires when the model improves), `knowledge` (expires when the tool or process changes), `taste` (expires when Tiago changes his mind) — and why it exists. One kind per skill; skills with no entry are `unknown`. `build.py` puts it on each skill as `lifecycle`. Design: ana issue 0126 |
 | `build.py` | Merges payload → `out/app-data.json` (+ markdown listing) |
 | `actions.py` | Locate / uninstall plan (dry-run default) across harnesses |
 | `serve.py` | Serves React `web/dist` + `/api/data` + localhost refresh/tree/file APIs on `:8801` |
