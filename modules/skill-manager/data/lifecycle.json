@@ -1,0 +1,37 @@
+{
+  "about": "Tipo de ciclo de vida de cada skill: o que a torna obsoleta (ana issue 0126). scaffold: compensa um limite do modelo, expira quando o modelo melhora. knowledge: descreve o que o modelo não vê, expira quando a ferramenta ou o processo muda. taste: escolha do Tiago, expira quando ele muda de ideia. Uma skill, um tipo; 'why' diz por que a skill existe, porque o mesmo texto pode ser de tipos diferentes. Chave: o mesmo nome de skill de group-seed.json. Validado por lifecycle.py.",
+  "skills": {
+    "brainstorming": {
+      "kind": "scaffold",
+      "why": "Obriga a explorar intenção e alternativas antes de criar algo; compensa o modelo que pula direto para a implementação. O CLAUDE.md global já o dispensa em tarefas pequenas."
+    },
+    "writing-plans": {
+      "kind": "scaffold",
+      "why": "Obriga um plano escrito antes de trabalho com muitos passos; compensa o modelo que perde a ordem em tarefas longas. O CLAUDE.md global já o dispensa em tarefas pequenas."
+    },
+    "systematic-debugging": {
+      "kind": "scaffold",
+      "why": "Método de achar a causa antes de propor correção; compensa o modelo que chuta a causa e corrige o sintoma."
+    },
+    "opc": {
+      "kind": "knowledge",
+      "why": "Como usar o wrapper do Tiago para o 1Password CLI (sessão tmux persistente); ferramenta própria, fora de qualquer treino."
+    },
+    "ana-project": {
+      "kind": "knowledge",
+      "why": "O protocolo .ana do Tiago (issues, learnings, autopilot); processo privado."
+    },
+    "goflow-cli": {
+      "kind": "knowledge",
+      "why": "Comandos do GoFlow, app de time tracking que o próprio Tiago escreveu; ferramenta privada."
+    },
+    "caveman": {
+      "kind": "taste",
+      "why": "Estilo de resposta terso que o Tiago escolheu; nenhum modelo deduz essa preferência."
+    },
+    "conversation": {
+      "kind": "taste",
+      "why": "Como o Tiago quer que os agentes falem com ele: cards de decisão, densidade, fim de resposta."
+    }
+  }
+}
