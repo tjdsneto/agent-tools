@@ -278,6 +278,14 @@ skills = ["bookmarks"]
 works_in = "C Cu Cx Ag Dsh"
 
 [[tool]]
+name = "chrome-bridge"
+group = "act"
+summary = "A local daemon plus an unpacked Chrome extension: sends commands into the running Chrome (bookmark tree, count, and single-bookmark create, remove and update) and journals every bookmark change. The `chrome-bridge` shim is the same command."
+cli = ["agt chrome-bridge"]
+skills = ["chrome-bridge"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
 name = "whatsapp"
 group = "act"
 summary = "Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send."
@@ -417,6 +425,9 @@ engines = ["claude"]
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.bookmarks]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.chrome-bridge]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.whatsapp]

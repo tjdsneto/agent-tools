@@ -69,6 +69,9 @@ case "$cmd" in
   bookmarks)
     exec "$ROOT/modules/bookmarks/bin/bookmarks" "$@"
     ;;
+  chrome-bridge)
+    exec "$ROOT/modules/chrome-bridge/bin/chrome-bridge" "$@"
+    ;;
   models)
     exec python3 "$ROOT/modules/models/models.py" "$@"
     ;;
@@ -96,6 +99,7 @@ agt — agent-tools
   agt inbox …             agent-inbox
   agt browser …           browser-harness: drive the already-running Chrome over CDP
   agt bookmarks …         bookmarks: snapshot, report on and write back Chrome bookmarks
+  agt chrome-bridge …     chrome-bridge: command channel to a running Chrome (extension + daemon)
   agt glue scan …         glue-miner
   agt models …          model discovery + a generation probe per harness
   agt harnesses …       the enabled harness registry (roots, engines, providers, ana targets)

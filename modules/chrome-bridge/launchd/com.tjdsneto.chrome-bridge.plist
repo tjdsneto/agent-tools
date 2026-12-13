@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template. install.sh substitutes __ROOT__ for the agent-tools checkout and
+  __CHROME_BRIDGE_HOME__ for the tool's home folder ($AGT_CHROME_BRIDGE_HOME, else
+  ${XDG_CONFIG_HOME:-$HOME/.config}/agent-tools/chrome-bridge), and writes the result to
+  ~/Library/LaunchAgents/. The home is also passed in the environment, because launchd does
+  not see the shell's XDG_CONFIG_HOME or AGT_CHROME_BRIDGE_HOME.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.tjdsneto.chrome-bridge</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__ROOT__/modules/chrome-bridge/bin/chrome-bridge</string>
+		<string>start</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>AGT_CHROME_BRIDGE_HOME</key>
+		<string>__CHROME_BRIDGE_HOME__</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<!--
+	  30s, not the 1s default. `chrome-bridge start` exits 2 when data/extension-id is
+	  missing, and launchd cannot tell that apart from a crash by anything but the exit
+	  code — so any KeepAlive policy that restarts on failure will loop in that case.
+	  install.sh refuses to load this agent until the id exists, which makes the loop an
+	  edge case (the id was deleted later); the throttle keeps it to one log line every
+	  30s instead of a spin, and it self-heals the moment the id comes back.
+	-->
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>StandardOutPath</key>
+	<string>__CHROME_BRIDGE_HOME__/data/daemon.log</string>
+	<key>StandardErrorPath</key>
+	<string>__CHROME_BRIDGE_HOME__/data/daemon.log</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>
