@@ -69,7 +69,13 @@ def test_a_pick_from_the_frame_preselects_and_a_new_picture_keeps_the_answer(con
         assert store.get_entry(conn, e["id"])["state"] == "open"
         assert driver.wait(timeout=20) == 0
     finally:
-        driver.kill()
+        if driver.poll() is None:
+            driver.terminate()
+            try:
+                driver.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                driver.kill()
+                driver.wait()
         for server in (ui, pic):
             server.shutdown()
             server.server_close()
