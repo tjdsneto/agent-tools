@@ -168,7 +168,7 @@ def test_opening_a_branch_offers_the_reload_instead_of_folding_it_back(conn, htt
     _, _, page = get(http, "/topics")
     assert (
         'document.addEventListener("click", (e) => { '
-        'if (e.target.closest(".tree summary, .activity-group summary")) dirty = true; });'
+        'if (e.target.closest(".tree summary, .activity-group summary, .bg > summary")) dirty = true; });'
     ) in page
     assert '"toggle"' not in page  # browsers fire toggle for every open branch on load
 
