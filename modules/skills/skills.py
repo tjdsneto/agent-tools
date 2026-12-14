@@ -87,7 +87,8 @@ def collect(
         }))
     for raw, source in zip(_raw_source_paths(cfg), user_config.sources(cfg, config_file)):
         if not source.path.is_dir():
-            warnings.append(f"skill source {raw} does not exist ({source.path}); skipped")
+            problem = "is not a folder" if os.path.lexists(source.path) else "does not exist"
+            warnings.append(f"skill source {raw} {problem} ({source.path}); skipped")
             continue
         if source.engines is None:
             harnesses = [h for h in enabled if _accepts_user_sources(catalog.get(h, {}))]
@@ -200,8 +201,11 @@ def _replace_symlink(dest: Path, target: Path) -> None:
     os.replace(temp, dest)
 
 
-def apply(actions: list[Action], ledger: dict) -> dict:
-    """Make the planned changes; return the new ledger (owned links only)."""
+def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = None) -> dict:
+    """Make the planned changes; return the new ledger (owned links only).
+
+    Each action that fails is printed and, when `failures` is given, appended to it.
+    """
     owned = _owned(ledger)
     links = []
     for action in actions:
@@ -222,7 +226,10 @@ def apply(actions: list[Action], ledger: dict) -> dict:
         except OSError as exc:
             # Keep going, so the ledger still records every link that was made.
             print(f"agt skills: {action.kind} {action.dest}: {exc}", file=sys.stderr)
-            if action.kind == "remove" and str(action.dest) in owned:
+            if failures is not None:
+                failures.append(action)
+            # A link we owned and could not change is still ours, pointing where it did.
+            if action.kind in ("remove", "retarget") and str(action.dest) in owned:
                 links.append(owned[str(action.dest)])
     return {"version": LEDGER_VERSION, "links": links}
 
@@ -246,6 +253,10 @@ def load_ledger(path: Path) -> dict:
         raise LedgerError(f"{path}: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("links"), list):
         raise LedgerError(f"{path}: expected an object with a links array")
+    for number, entry in enumerate(data["links"], 1):
+        if not (isinstance(entry, dict)
+                and isinstance(entry.get("dest"), str) and isinstance(entry.get("target"), str)):
+            raise LedgerError(f"{path}: link {number} needs a dest and a target")
     return data
 
 
@@ -315,10 +326,15 @@ def main(argv: list[str], root: Path | None = None) -> int:
             line += f"  source: {action.source or '-'}; harnesses: {', '.join(action.harnesses) or '-'}"
         print(line)
     if command == "install" and not dry_run:
+        failed: list[Action] = []
+        new_ledger = apply(actions, ledger, failed)
         try:
-            save_ledger(path, apply(actions, ledger))
+            save_ledger(path, new_ledger)
         except OSError as exc:
             print(f"agt skills: {exc}", file=sys.stderr)
+            return 1
+        if failed:
+            print(f"agt skills: {len(failed)} change(s) failed; see above", file=sys.stderr)
             return 1
     return 0
 

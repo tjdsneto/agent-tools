@@ -350,6 +350,56 @@ def test_bad_config_stops_before_linking(w):
     assert not os.path.lexists(w["home"] / ".claude")
 
 
+def test_failed_action_exits_nonzero_and_keeps_ledger(w):
+    default_config(w, harnesses=("claude", "cursor"))
+    (w["home"] / ".cursor").mkdir()
+    (w["home"] / ".cursor/skills").write_text("a file where the skill root should be\n")
+    code, _, err = run(w)
+    assert code == 1, (code, err)
+    assert "create" in err and ".cursor/skills" in err, err
+    # The links that could be made are still made and recorded.
+    assert {e["dest"] for e in ledger(w)} == {
+        str(w["home"] / ".claude/skills/alpha"), str(w["home"] / ".claude/skills/beta"),
+    }
+
+
+def test_failed_retarget_keeps_ownership(w):
+    default_config(w, harnesses=("claude",))
+    run(w)
+    moved = w["tmp"] / "moved"
+    w["source"].rename(moved)
+    write_config(w, f'harnesses = ["claude"]\n[[skills.source]]\npath = "{moved}"\n')
+    skill_root = w["home"] / ".claude/skills"
+    skill_root.chmod(0o555)  # the retarget's temp link cannot be made
+    try:
+        code, _, err = run(w)
+    finally:
+        skill_root.chmod(0o755)
+    assert code == 1 and "retarget" in err, err
+    beta = next(e for e in ledger(w) if e["dest"] == str(skill_root / "beta"))
+    assert beta["target"] == str(w["source"] / "beta"), beta
+    # Next run, with the folder writable again, retargets it.
+    code, out, _ = run(w)
+    assert code == 0 and os.readlink(skill_root / "beta") == str(moved / "beta"), out
+
+
+def test_ledger_entry_without_dest_is_a_ledger_error(w):
+    default_config(w)
+    w["ledger"].parent.mkdir(parents=True)
+    w["ledger"].write_text('{"links": [{"target": "/x"}]}\n')
+    code, _, err = run(w)
+    assert code == 1 and str(w["ledger"]) in err and "Traceback" not in err, err
+    assert not os.path.lexists(w["home"] / ".claude")
+
+
+def test_source_that_is_a_file_says_so(w):
+    not_a_folder = w["tmp"] / "a-file"
+    not_a_folder.write_text("x\n")
+    write_config(w, f'harnesses = ["claude"]\n[[skills.source]]\npath = "{not_a_folder}"\n')
+    code, _, err = run(w)
+    assert code == 0 and "is not a folder" in err and "does not exist" not in err, err
+
+
 if __name__ == "__main__":
     failed = 0
     for name, test in list(globals().items()):
