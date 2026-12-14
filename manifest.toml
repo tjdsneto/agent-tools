@@ -221,6 +221,14 @@ skills = []
 works_in = "C Cu Cx Ag Dsh H"
 
 [[tool]]
+name = "instructions"
+group = "see"
+summary = "Links each enabled harness's global instruction file (CLAUDE.md, AGENTS.md, GEMINI.md) to the copy the user config names, backing up a real file once."
+cli = ["agt instructions"]
+skills = []
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
 name = "sessions"
 group = "see"
 summary = "List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit; search transcripts by keyword, tool, or host."
