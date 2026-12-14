@@ -39,7 +39,7 @@ Run every step as the disposable user, in Terminal, from their home.
 | T1 | `python3` on PATH imports `tomllib` | 3.11+ | 3.9 (stock). A fail in phase A is expected; it passes 0118's first criterion only when L1 shows the install stopping with a message naming what to install | 0118 audit blocker 1 · Mech, done (manifest prints `needs Python 3.11+ (tomllib); try: brew install python`) |
 | T2 | `scripts/manifest harnesses` runs | exit 0 | exits non-zero | as T1 |
 | T3 | `bash` on PATH is 4+ | major ≥ 4 | 3.2 (stock): `session-locate` fails on `declare -A` | 0118 audit §5 · Mech, no child yet |
-| T4 | `jq` on PATH | present | missing: secret-guard stays off | 0118 audit §5 · Mech (macOS 15+ ships `/usr/bin/jq`) |
+| T4 | `jq` on PATH | present | missing: secret-guard stays off | 0118 audit §5 · Mech (this Mac, Darwin 27, has `/usr/bin/jq`; older macOS may not) |
 | T5 | `/opt/homebrew/bin/python3` exists | present | missing: the skill-manager agent cannot start | 0118 audit §5 · Mech, no child yet |
 | T6 | `claude` on PATH | present | missing: H1, R1 cannot pass | 0142 (shipped): install prints the command to run later |
 | T7 | `npm` on PATH | info only | — | 0118 audit §5: skill-manager web build |
