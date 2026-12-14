@@ -51,5 +51,16 @@ class DirectoryPluginSource(unittest.TestCase):
         self.assertIsNone(inventory.directory_plugin_source("tn@local", self.home))
 
 
+class WalkSkipsTrash(unittest.TestCase):
+    def test_a_removed_skill_in_the_trash_is_not_listed(self):
+        # Claude Code moves a removed skill to <skills>/.trash/<id>/<name>/ and no longer loads it.
+        base = Path(tempfile.mkdtemp())
+        for rel in ("kept", ".trash/1796403367132-abc/removed"):
+            (base / rel).mkdir(parents=True)
+            (base / rel / "SKILL.md").write_text(f"---\nname: {Path(rel).name}\ndescription: d\n---\nbody\n")
+        occurrences, _ = inventory.walk_skills([(base, "Claude Code", ".claude/skills", "disponível")])
+        self.assertEqual([o["name"] for o in occurrences], ["kept"])
+
+
 if __name__ == "__main__":
     unittest.main()

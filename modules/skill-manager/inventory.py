@@ -33,6 +33,8 @@ SKIP_DIRS = {
     "tests",
     "docs",
     "examples",
+    # Claude Code moves a removed skill to <skills>/.trash/<id>/<name>/ and stops loading it.
+    ".trash",
 }
 
 GLOBAL_SKILL_ROOTS = {

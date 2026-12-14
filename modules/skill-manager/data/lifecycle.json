@@ -57,10 +57,6 @@
       "kind": "scaffold",
       "why": "Ofício de desenhar diagramas SVG de arquitetura; compensa diagramas fracos do modelo."
     },
-    "artifact-emulator": {
-      "kind": "knowledge",
-      "why": "Abrir artifacts no visualizador real e capturar com Playwright. Está na lixeira de skills (.trash): candidata a sair do inventário."
-    },
     "arxiv": {
       "kind": "knowledge",
       "why": "Busca e API do arXiv; ferramenta pública de nicho; aplicar também o teste de scaffold."
