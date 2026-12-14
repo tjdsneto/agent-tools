@@ -615,6 +615,104 @@ def test_legacy_link_survives_replacement_with_indirect_source_dependency(w):
     assert (old / "SKILL.md").is_file() and (dest / "SKILL.md").is_file()
 
 
+def loop_world(w):
+    """Cursor's alpha links a declared source's alpha; agent-tools' alpha, which wins the name,
+    reads its SKILL.md through that same link, so pointing the link at it would loop."""
+    default_config(w, harnesses=("cursor",))
+    source_alpha = w["source"] / "alpha"
+    source_alpha.mkdir()
+    (source_alpha / "SKILL.md").write_text("source alpha\n")
+    dest = w["home"] / ".cursor/skills/alpha"
+    dest.parent.mkdir(parents=True)
+    dest.symlink_to(source_alpha)
+    skill_md = w["root"] / "skills/alpha/SKILL.md"
+    skill_md.unlink()
+    skill_md.symlink_to(dest / "SKILL.md")
+    assert skill_md.is_file()
+    return dest, source_alpha
+
+
+def assert_loop_refused(w, dest, source_alpha):
+    code, out, err = run(w, "install", "--dry-run")
+    assert code == 0 and line_for(out, dest).startswith("skip"), out
+    code, out, err = run(w)
+    assert code == 1 and line_for(out, dest).startswith("skip"), (code, out, err)
+    assert os.readlink(dest) == str(source_alpha) and (dest / "SKILL.md").is_file()
+
+
+def test_adopted_link_is_not_retargeted_into_a_loop(w):
+    dest, source_alpha = loop_world(w)
+    assert_loop_refused(w, dest, source_alpha)
+    assert str(dest) not in {e["dest"] for e in ledger(w)}
+
+
+def test_owned_link_is_not_retargeted_into_a_loop(w):
+    dest, source_alpha = loop_world(w)
+    entry = {"dest": str(dest), "target": str(source_alpha), "source": str(w["source"]), "harnesses": ["cursor"]}
+    skills.save_ledger(w["ledger"], {"version": 1, "links": [entry]})
+    assert_loop_refused(w, dest, source_alpha)
+    assert entry in ledger(w)
+
+
+def chain_world(w):
+    """beta is for Cursor only. The old Cursor link reads through an old Claude link, which is
+    no longer wanted; the Cursor one points into another harness, so it is not this tool's."""
+    write_config(w, f'harnesses = ["claude", "cursor"]\n[[skills.source]]\npath = "{w["source"]}"\n'
+                    'engines = ["cursor"]\n')
+    claude = w["home"] / ".claude/skills/beta"
+    claude.parent.mkdir(parents=True)
+    claude.symlink_to(w["source"] / "beta")
+    old, dest = legacy_beta(w, target=claude)
+    return claude, old, dest
+
+
+def test_blocked_move_keeps_the_link_the_old_install_reads_through(w):
+    claude, old, dest = chain_world(w)
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b"real file")
+    code, out, err = run(w)
+    assert code == 1 and line_for(out, claude).startswith("skip"), (code, out, err)
+    assert str(old) in line_for(out, claude), out
+    assert os.readlink(claude) == str(w["source"] / "beta") and (old / "SKILL.md").is_file()
+
+
+def test_unwanted_link_waits_for_the_foreign_link_that_reads_through_it(w):
+    claude, old, dest = chain_world(w)
+    code, out, err = run(w)
+    assert code == 1 and line_for(out, claude).startswith("skip"), (code, out, err)
+    assert (dest / "SKILL.md").is_file() and (old / "SKILL.md").is_file()
+    old.unlink()  # the user clears the foreign link
+    code, out, err = run(w)
+    assert code == 0 and not os.path.lexists(claude), (code, out, err)
+
+
+def test_new_link_keeps_the_old_link_it_reads_through(w):
+    write_config(w, f'harnesses = ["claude", "cursor"]\n[[skills.source]]\npath = "{w["source"]}"\n'
+                    'engines = ["cursor"]\n')
+    claude_beta = w["home"] / ".claude/skills/beta"
+    claude_beta.parent.mkdir(parents=True)
+    claude_beta.symlink_to(w["source"] / "beta")
+    skill_md = w["root"] / "skills/alpha/SKILL.md"
+    skill_md.unlink()
+    skill_md.symlink_to(claude_beta / "SKILL.md")
+    code, out, err = run(w)
+    assert code == 1 and line_for(out, claude_beta).startswith("skip"), (code, out, err)
+    for harness in (".claude", ".cursor"):
+        assert (w["home"] / harness / "skills/alpha/SKILL.md").is_file()
+
+
+def test_legacy_link_kept_while_a_foreign_link_reads_through_it(w):
+    default_config(w)
+    old, dest = legacy_beta(w)
+    gamma = w["home"] / ".claude/skills/gamma"
+    gamma.parent.mkdir(parents=True)
+    gamma.symlink_to(old)
+    code, out, err = run(w)
+    assert code == 1 and line_for(out, old).startswith("skip"), (code, out, err)
+    assert str(gamma) in line_for(out, old), out
+    assert (gamma / "SKILL.md").is_file() and (dest / "SKILL.md").is_file()
+
+
 def test_legacy_move_to_shared_root(w):
     default_config(w, extra='[harness.claude]\nskill_root = "~/.cursor/skills"\n')
     old, dest = legacy_beta(w)

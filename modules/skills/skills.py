@@ -216,32 +216,59 @@ def _symlinked_directory(path: Path) -> Path | None:
     return next((folder for folder in (*reversed(path.parents), path) if folder.is_symlink()), None)
 
 
-def _uses_install(path: Path, install: Path) -> bool:
-    """Check whether path reaches the old install while resolving symlinks."""
+class Walk(NamedTuple):
+    reached: Path | None  # the real path it ends at; None when the links loop or an entry is gone
+    visited: list[Path]  # every entry passed on the way, links included
+    gone: Path | None = None  # the entry the plan removes that stopped it
+
+
+def _walk(path: Path, overlay: Mapping[Path, Path | None] | None = None) -> Walk:
+    """Resolve path one name at a time, as the filesystem will be after the changes in overlay:
+    an entry mapped to a target becomes a link to it, one mapped to None is gone."""
+    overlay = overlay or {}
     current = Path(path.anchor)
     pending = list(reversed(path.parts[1:]))
+    visited: list[Path] = []
     followed = 0
     while pending:
         part = pending.pop()
         if part == "..":
             current = current.parent
             continue
+        if part == ".":
+            continue
         entry = current / part
-        if entry == install:
-            return True
-        text = _link_text(entry)
+        visited.append(entry)
+        if entry in overlay:
+            if overlay[entry] is None:
+                return Walk(None, visited, entry)
+            text = str(overlay[entry])
+        else:
+            text = _link_text(entry)
         if text is None:
             current = entry
             continue
         followed += 1
         if followed > 40:
-            return True
+            return Walk(None, visited)
         target = Path(text)
         if target.is_absolute():
             current = Path(target.anchor)
             target = target.relative_to(current)
         pending.extend(reversed(target.parts))
-    return False
+    return Walk(current, visited)
+
+
+def _uses_install(path: Path, install: Path) -> bool:
+    """Check whether path reaches the old install while resolving symlinks."""
+    walk = _walk(path)
+    return walk.reached is None or install in walk.visited
+
+
+def _works(install: Path, overlay: Mapping[Path, Path | None] | None = None) -> bool:
+    """install/SKILL.md reads as a file, now or (with overlay) after the planned changes."""
+    reached = _walk(install / "SKILL.md", overlay).reached
+    return reached is not None and reached.is_file()
 
 
 def _usable_replacement(action: Action, legacy: Path) -> bool:
@@ -254,9 +281,10 @@ def _usable_replacement(action: Action, legacy: Path) -> bool:
     )
 
 
-def _guard_legacy_removals(
+def _attach_replacements(
     actions: list[Action], wanted: set[str], scan_roots: dict[str, list[Path]],
 ) -> list[Action]:
+    """A removal from a legacy root waits for the link that replaces it in the current root."""
     planned = {action.dest: action for action in actions if str(action.dest) in wanted}
     # A folder can be the legacy root for more than one harness.
     current_roots: dict[Path, set[Path]] = {}
@@ -270,23 +298,77 @@ def _guard_legacy_removals(
             planned[dest] for root in sorted(current_roots[action.dest.parent])
             if (dest := root / action.dest.name) in planned
         )
-        if not replacements:
-            continue
-        blocked = next((
-            replacement for replacement in replacements
-            if replacement.kind == "skip"
-            or _uses_install(replacement.target / "SKILL.md", action.dest)
-            or (replacement.kind in ("noop", "adopt") and not _usable_replacement(replacement, action.dest))
-        ), None)
-        if blocked is not None:
-            actions[index] = action._replace(
-                kind="skip", blocked=True, reason=f"kept legacy install; replacement unavailable at {blocked.dest}",
-            )
-        else:
+        if replacements:
             actions[index] = action._replace(
                 replacements=replacements, reason="left by an old linker; remove after replacement is usable",
             )
     return actions
+
+
+_INSTALLS = ("create", "retarget", "migrate")
+
+
+def _overlay(actions: list[Action]) -> dict[Path, Path | None]:
+    """The planned end state: each changed destination, mapped to its new target or to None."""
+    found: dict[Path, Path | None] = {}
+    for action in actions:
+        if action.kind in _INSTALLS:
+            found[action.dest] = action.target
+        elif action.kind == "remove":
+            found[action.dest] = None
+    return found
+
+
+def _settle(actions: list[Action], scan_roots: dict[str, list[Path]]) -> list[Action]:
+    """Refuse every planned change that would leave a skill unreadable once the whole plan is
+    applied: a new link that loops or rests on a link this run removes, a legacy link removed
+    before its replacement works, or a removal or retarget that a skill working now reads through.
+    A refused change becomes a blocked skip, which keeps what is there and fails the install."""
+    actions = list(actions)
+    # Every skill that works now, and the entries it is read through.
+    survivors: dict[Path, list[Path]] = {}
+    candidates = [action.dest for action in actions]
+    for folders in scan_roots.values():
+        for folder in folders:
+            if folder.is_dir() and not _symlinked_directory(folder):
+                candidates += [entry for entry in sorted(folder.iterdir()) if not entry.name.startswith(".")]
+    for entry in dict.fromkeys(candidates):
+        walk = _walk(entry / "SKILL.md")
+        if walk.reached is not None and walk.reached.is_file():
+            survivors[entry] = walk.visited
+    while True:
+        overlay = _overlay(actions)
+        at = {action.dest: index for index, action in enumerate(actions) if action.dest in overlay}
+        blocks: dict[int, str] = {}
+        # A legacy link goes only once its replacement is in place and works without it.
+        for index, action in enumerate(actions):
+            if action.kind != "remove" or not action.replacements:
+                continue
+            for replacement in action.replacements:
+                now = next(a for a in actions if a.dest == replacement.dest)
+                if now.kind == "skip" or not _works(replacement.dest, overlay):
+                    blocks.setdefault(index, f"kept legacy install; replacement unavailable at {replacement.dest}")
+                    break
+        # A skill that works now keeps working: keep every change on the way it is read.
+        for entry, visited in survivors.items():
+            if entry in overlay or _works(entry, overlay):
+                continue
+            for path in visited:
+                if path in at:
+                    blocks.setdefault(at[path], f"kept: {entry} is read through it")
+        # What this run links must work: keep a removed link it rests on, or refuse the link.
+        for index, action in enumerate(actions):
+            if action.kind not in _INSTALLS:
+                continue
+            walk = _walk(action.dest / "SKILL.md", overlay)
+            if walk.gone is not None:
+                blocks.setdefault(at[walk.gone], f"kept: {action.dest} is read through it")
+            elif walk.reached is None or not walk.reached.is_file():
+                blocks.setdefault(index, f"{action.target} would not give a readable SKILL.md here; left as it is")
+        if not blocks:
+            return actions
+        for index, reason in blocks.items():
+            actions[index] = actions[index]._replace(kind="skip", blocked=True, reason=reason)
 
 
 def plan(
@@ -402,7 +484,7 @@ def plan(
             elif shape == "mixed":
                 actions.append(Action("skip", dest, None, harnesses, None,
                                       "a real directory mixing old links with other files"))
-    return _guard_legacy_removals(actions, wanted, scan_roots or {})
+    return _settle(_attach_replacements(actions, wanted, scan_roots or {}), scan_roots or {})
 
 
 def _check_per_file(dest: Path, skill: Path) -> None:
@@ -482,6 +564,10 @@ def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = N
                 os.symlink(action.target, action.dest)
                 links.append(_entry(action))
             elif action.kind == "retarget":
+                # Re-check right before replacing: the new target must not read through this link.
+                skill_md = action.target / "SKILL.md"
+                if not skill_md.is_file() or _uses_install(skill_md, action.dest):
+                    raise OSError(f"{action.target} has no readable SKILL.md independent of this link")
                 _replace_symlink(action.dest, action.target)
                 links.append(_entry(action))
             elif action.kind == "noop" and str(action.dest) in owned:
