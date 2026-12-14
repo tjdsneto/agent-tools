@@ -102,6 +102,9 @@ case "$cmd" in
   skills)
     exec python3 "$ROOT/modules/skills/skills.py" "$@"
     ;;
+  instructions)
+    exec python3 "$ROOT/modules/skills/instructions.py" "$@"
+    ;;
   glue)
     sub="${1:-}"; [ $# -gt 0 ] && shift || true
     case "$sub" in
@@ -135,6 +138,7 @@ agt — agent-tools
   agt models …          model discovery + a generation probe per harness
   agt harnesses …       the enabled harness registry (roots, engines, providers, ana targets)
   agt skills install|status  link agent-tools' and your own skill folders into each enabled harness
+  agt instructions install   link each enabled harness's instruction file to the one your config names
 EOF
     exit 0
     ;;

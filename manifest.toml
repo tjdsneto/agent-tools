@@ -23,7 +23,7 @@ harnesses = ["claude", "cursor", "codex", "agy", "dsh", "hermes"]
 #
 # A harness gets a surface from `capabilities` and from which keys it defines:
 #   skill_root + [skill.*].engines  → global skills
-#   instruction                     → global instruction file (setup repo)
+#   instruction                     → global instruction file (agt instructions links it)
 #   [harness.*.engines]             → agt models, registry providers, ana engines
 #   [harness.*.agents]              → ana project subagents
 # ---------------------------------------------------------------------------
@@ -219,6 +219,14 @@ summary = "Links agent-tools' skills and the user's own skill folders into every
 cli = ["agt skills"]
 skills = []
 works_in = "C Cu Cx Ag Dsh H"
+
+[[tool]]
+name = "instructions"
+group = "see"
+summary = "Links each enabled harness's global instruction file (CLAUDE.md, AGENTS.md, GEMINI.md) to the copy the user config names, backing up a real file once."
+cli = ["agt instructions"]
+skills = []
+works_in = "C Cu Cx Ag Dsh"
 
 [[tool]]
 name = "sessions"

@@ -38,3 +38,18 @@ engines = ["claude"]                   # optional; omitted = every enabled harne
 ```
 
 One entry per destination; `source` is `agent-tools` or the source path as written in the config. Only a link in the ledger is ever retargeted or removed, and only while it still points where the ledger says. Anything else at a destination (a real file or folder, someone else's link) is skipped and left alone, and the linker never writes inside a symlinked folder. A ledger entry that is no longer wanted (skill deleted, source or harness removed, root moved) is removed on the next run. The file is replaced atomically.
+
+## agt instructions
+
+```
+agt instructions install [--dry-run]   # link each enabled harness's instruction file; --dry-run changes nothing
+```
+
+The destination is `[harness.<name>].instruction` in `manifest.toml` (`~/.claude/CLAUDE.md`, `~/AGENTS.md`, …); the source is the user config's `[instructions]` table, relative paths resolved like source paths:
+
+```toml
+[instructions]
+claude = "../instructions/claude/CLAUDE.md"
+```
+
+A harness with no entry, or not enabled, is left alone. Destination absent: `create` the link. Already a link to the same file: `noop`. A real file: `backup` copies it to `<dest>.backup` once and puts the link in its place; when that backup already exists, the file is skipped instead, so a backup is never overwritten. A link elsewhere, a folder, or a missing source: `skip`. No config: nothing happens (`agt skills install` writes the starter).

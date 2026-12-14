@@ -25,6 +25,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | models | Lists the models each enabled harness accepts, and probes one generation. | `agt models` | — | C Cu Cx Ag Dsh |
 | harnesses | The enabled harness registry: roots, engines, providers, and ana project-agent targets. | `agt harnesses` | — | C Cu Cx Ag Dsh |
 | skills | Links agent-tools' skills and the user's own skill folders into every enabled harness, and removes only links it made. | `agt skills` | — | C Cu Cx Ag Dsh H |
+| instructions | Links each enabled harness's global instruction file (CLAUDE.md, AGENTS.md, GEMINI.md) to the copy the user config names, backing up a real file once. | `agt instructions` | — | C Cu Cx Ag Dsh |
 | sessions | List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit; search transcripts by keyword, tool, or host. | `agt sessions` | `session-awareness`, `claude-session-mngr`, `session-locate`, `session-search` | C |
 
 ### Talk — between the person and their sessions
