@@ -2,6 +2,7 @@
 
 import importlib.util
 import shutil
+import sys
 import tomllib
 from pathlib import Path
 
@@ -48,6 +49,8 @@ def test_standalone_copy_without_user_config_reads_enabled(tmp_path, monkeypatch
 
     spec = importlib.util.spec_from_file_location("reach_standalone", target)
     module = importlib.util.module_from_spec(spec)
+    # @dataclass looks its module up in sys.modules on Python 3.14; register the copy first.
+    monkeypatch.setitem(sys.modules, spec.name, module)
     spec.loader.exec_module(module)
 
     want = _enabled_providers()
