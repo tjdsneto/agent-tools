@@ -10,8 +10,7 @@ from typing import Callable
 
 HELD_PCT = 88
 
-# Harness → historical billing default, from agent-tools/manifest.toml (the canonical
-# registry) with a fallback for a standalone copy of this module.
+
 def _enabled_harnesses(manifest: dict, root) -> set[str]:
     """The harnesses the user config enables, read through ROOT/lib/user_config.py.
 
@@ -36,6 +35,8 @@ def _enabled_harnesses(manifest: dict, root) -> set[str]:
         return fallback
 
 
+# Harness → historical billing default, from agent-tools/manifest.toml (the canonical
+# registry) with a fallback for a standalone copy of this module.
 def _load_providers() -> dict[str, str]:
     try:
         import tomllib
