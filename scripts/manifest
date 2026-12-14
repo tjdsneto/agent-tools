@@ -5,7 +5,7 @@
   scripts/manifest harnesses [--all] [--json]  enabled harnesses + engines for setup/ana
   scripts/manifest readme [--check] write the README's tool tables (--check: exit 1 if stale)
   scripts/manifest config check     check the per-user configuration
-  scripts/manifest check            exit 1 if the manifest drifted from skills/ or agt/agt
+  scripts/manifest check            exit 1 if the manifest drifted from skills/, agt/agt or shims/
 """
 import os
 import re
@@ -232,6 +232,11 @@ def cmd_check(m):
     for t in m["tool"]:
         for c in t.get("cli", []):
             words = c.split()
+            if len(words) == 1 and words[0] != "agt":
+                # A bare name is a shim that keeps a command's old name on PATH.
+                if not os.path.isfile(os.path.join(ROOT, "shims", words[0])):
+                    errors.append(f"tool {t['name']}: cli {c!r} has no shims/{words[0]}")
+                continue
             if words[0] != "agt" or len(words) < 2:
                 errors.append(f"tool {t['name']}: cli {c!r} is not an agt command")
                 continue

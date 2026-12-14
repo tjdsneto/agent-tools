@@ -12,6 +12,7 @@ build/
 .ana/
 .superpowers/
 .worktrees/
+.claude/worktrees/
 modules/skill-manager/out/
 
 # chrome-as-me problem log: written by agents at run time, reviewed locally (0089)

@@ -2,6 +2,16 @@ export type Scope = 'global' | 'project' | 'on-demand'
 /** Draft intent in the UI — not authorization to change disk. */
 export type ValueState = 'enable' | 'disable' | 'uninstall'
 
+/** What makes a skill obsolete (ana 0126); `unknown` until data/lifecycle.json has an entry. */
+export type LifecycleKind = 'scaffold' | 'knowledge' | 'taste' | 'unknown'
+
+export type LifecycleLabel = {
+  id: LifecycleKind
+  title: string
+  expires: string
+  description: string
+}
+
 export type Group = {
   id: string
   title: string
@@ -30,6 +40,7 @@ export type Skill = {
     is_symlink?: boolean
   }>
   adapted_fork?: boolean
+  lifecycle?: { kind: LifecycleKind; why: string | null }
   provenance?: {
     proposed_canonical?: {
       kind: string
@@ -68,6 +79,7 @@ export type AppData = {
     scope_labels: Record<Scope, string>
   }
   scope_overrides?: Record<string, { scope: Scope; reason: string }>
+  lifecycle_kinds?: LifecycleLabel[]
   export_disclaimer?: string
 }
 

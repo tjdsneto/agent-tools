@@ -1,0 +1,1062 @@
+{
+  "about": "Tipo de ciclo de vida de cada skill: o que a torna obsoleta (ana issue 0126). scaffold: compensa um limite do modelo, expira quando o modelo melhora. knowledge: descreve o que o modelo não vê, expira quando a ferramenta ou o processo muda. taste: escolha do Tiago, expira quando ele muda de ideia. Uma skill, um tipo; 'why' diz por que a skill existe, porque o mesmo texto pode ser de tipos diferentes. Chave: o mesmo nome de skill de group-seed.json. Validado por lifecycle.py.",
+  "skills": {
+    "add-findings-to-conventions": {
+      "kind": "knowledge",
+      "why": "Formato, tiers e caminhos dos ledgers de convenções do processo de review do Tiago."
+    },
+    "add-harness": {
+      "kind": "knowledge",
+      "why": "Checklist do agent-tools para suportar um harness, provedor ou família de modelo novo."
+    },
+    "address-pr-review": {
+      "kind": "knowledge",
+      "why": "Fluxo do Tiago para responder review no GitHub: gh, threads, um commit por item."
+    },
+    "agent-inbox": {
+      "kind": "knowledge",
+      "why": "Como usar o inbox do agent-tools (agt inbox) e o formato das perguntas que o Tiago lê."
+    },
+    "agent-read": {
+      "kind": "knowledge",
+      "why": "CLI agt read do agent-tools (leitura em voz alta com Kokoro)."
+    },
+    "agent-registry": {
+      "kind": "knowledge",
+      "why": "Registro de presença de sessões do agent-tools (agt registry)."
+    },
+    "agent-say": {
+      "kind": "knowledge",
+      "why": "CLI agt say do agent-tools (modal de pergunta, Kokoro)."
+    },
+    "ai-api-keys": {
+      "kind": "knowledge",
+      "why": "Referências op:// das chaves OpenAI e Gemini do Tiago no 1Password."
+    },
+    "alisson": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "ana-project": {
+      "kind": "knowledge",
+      "why": "O protocolo .ana do Tiago (issues, learnings, autopilot); processo privado."
+    },
+    "animated-shorts-lab": {
+      "kind": "knowledge",
+      "why": "Pipeline local de animação em código (Remotion) com os comandos desta máquina."
+    },
+    "apple-notes": {
+      "kind": "knowledge",
+      "why": "CLI memo para Apple Notes; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "apple-reminders": {
+      "kind": "knowledge",
+      "why": "CLI remindctl para Apple Reminders; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "architecture-diagram": {
+      "kind": "scaffold",
+      "why": "Ofício de desenhar diagramas SVG de arquitetura; compensa diagramas fracos do modelo."
+    },
+    "artifact-emulator": {
+      "kind": "knowledge",
+      "why": "Abrir artifacts no visualizador real e capturar com Playwright. Está na lixeira de skills (.trash): candidata a sair do inventário."
+    },
+    "arxiv": {
+      "kind": "knowledge",
+      "why": "Busca e API do arXiv; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "ascii-video": {
+      "kind": "knowledge",
+      "why": "Pipeline de vídeo ASCII com ferramentas locais; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "atena": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "audit-conventions": {
+      "kind": "knowledge",
+      "why": "Auditoria contra os ledgers de convenções (do repo e universal) do processo de review do Tiago."
+    },
+    "audit-skill": {
+      "kind": "scaffold",
+      "why": "Método para achar e corrigir deriva de coerência numa skill; ofício geral de revisão de texto."
+    },
+    "audit-spec": {
+      "kind": "scaffold",
+      "why": "Método para avaliar a qualidade de uma spec antes de confiar nela."
+    },
+    "automate": {
+      "kind": "knowledge",
+      "why": "Recurso Automations do Codex; produto específico."
+    },
+    "baoyu-infographic": {
+      "kind": "scaffold",
+      "why": "Ofício de layouts e estilos de infográfico; compensa design genérico do modelo."
+    },
+    "bete": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "beto": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "blast-radius": {
+      "kind": "scaffold",
+      "why": "Lente de review para bugs fora do diff (co-inquilinos de um recurso compartilhado); método geral."
+    },
+    "blender-scene-pilot": {
+      "kind": "knowledge",
+      "why": "Caminho de render no Blender desta máquina (versão, threads, Cycles) e regras dos arquivos de origem."
+    },
+    "blocked-page-recovery": {
+      "kind": "scaffold",
+      "why": "Método para quando uma busca falha (403, 429, paywall); tarefa geral."
+    },
+    "bookmarks": {
+      "kind": "knowledge",
+      "why": "Snapshot e organização dos bookmarks do Chrome no repo tjdsneto-setup."
+    },
+    "brag": {
+      "kind": "knowledge",
+      "why": "Plugin brag: vídeo de lançamento com Hyperframes; ferramenta de terceiros."
+    },
+    "brainstorming": {
+      "kind": "scaffold",
+      "why": "Obriga a explorar intenção e alternativas antes de criar algo; compensa o modelo que pula direto para a implementação. O CLAUDE.md global já o dispensa em tarefas pequenas."
+    },
+    "browser-use": {
+      "kind": "knowledge",
+      "why": "CLI browser-use para automação de navegador; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "built-in-browser": {
+      "kind": "knowledge",
+      "why": "Ferramentas do navegador embutido do app Claude; recurso do produto."
+    },
+    "cavecrew": {
+      "kind": "knowledge",
+      "why": "Quando delegar para os subagentes cavecrew do plugin caveman; recurso do plugin."
+    },
+    "caveman": {
+      "kind": "taste",
+      "why": "Estilo de resposta terso que o Tiago escolheu; nenhum modelo deduz essa preferência."
+    },
+    "caveman-commit": {
+      "kind": "taste",
+      "why": "Mensagem de commit comprimida só na intenção; estilo escolhido."
+    },
+    "caveman-compress": {
+      "kind": "knowledge",
+      "why": "Comando do Caveman que comprime arquivos de memória pelo provedor configurado; produto Caveman."
+    },
+    "caveman-discover": {
+      "kind": "knowledge",
+      "why": "Caveman Cloud: rotular os workflows de LLM de um repo; produto específico."
+    },
+    "caveman-evidence-review": {
+      "kind": "knowledge",
+      "why": "Caveman Cloud: ler custo, traces e economia; produto específico."
+    },
+    "caveman-explore": {
+      "kind": "knowledge",
+      "why": "Subagente explorador read-only do plugin caveman; recurso do plugin."
+    },
+    "caveman-help": {
+      "kind": "knowledge",
+      "why": "Cartão de referência dos comandos caveman."
+    },
+    "caveman-learn": {
+      "kind": "knowledge",
+      "why": "Caveman Cloud: relatório learn e correções de custo com consentimento."
+    },
+    "caveman-manage": {
+      "kind": "knowledge",
+      "why": "Caveman Cloud: ciclo de vida de experimentos."
+    },
+    "caveman-optimize": {
+      "kind": "knowledge",
+      "why": "Caveman Cloud: candidatos de otimização com baseline pareado."
+    },
+    "caveman-review": {
+      "kind": "taste",
+      "why": "Review comprimido, uma linha por achado; estilo escolhido."
+    },
+    "caveman-setup": {
+      "kind": "knowledge",
+      "why": "Caveman Cloud: ligar um repo ao gateway."
+    },
+    "caveman-stats": {
+      "kind": "knowledge",
+      "why": "Comando caveman-stats de uso de tokens da sessão."
+    },
+    "chatgpt-handoff": {
+      "kind": "knowledge",
+      "why": "Handoff para o ChatGPT Remote via Tray; fluxo próprio do Tiago."
+    },
+    "chatgpt-pickup": {
+      "kind": "knowledge",
+      "why": "Lado ChatGPT do handoff via Tray; fluxo próprio do Tiago."
+    },
+    "check-pr-mergeable": {
+      "kind": "knowledge",
+      "why": "Sinais de prontidão para merge do processo de PR do Tiago (pre-review, CI, aprovação) via gh."
+    },
+    "check-usage": {
+      "kind": "knowledge",
+      "why": "Janelas de rate limit da conta do Tiago no Claude Code; ferramenta do agent-tools."
+    },
+    "chrome-as-me": {
+      "kind": "knowledge",
+      "why": "Dirigir o Chrome real do Tiago via CDP com browser-harness; ferramenta e máquina próprias."
+    },
+    "chrome-bridge": {
+      "kind": "knowledge",
+      "why": "Daemon e extensão chrome-bridge do Tiago."
+    },
+    "chrome-browser": {
+      "kind": "knowledge",
+      "why": "Ferramentas do Claude in Chrome; recurso do produto."
+    },
+    "ckm:banner-design": {
+      "kind": "scaffold",
+      "why": "Ofício de design de banners; compensa design genérico do modelo."
+    },
+    "ckm:brand": {
+      "kind": "scaffold",
+      "why": "Ofício de identidade e voz de marca."
+    },
+    "ckm:design": {
+      "kind": "scaffold",
+      "why": "Ofício de design (identidade, tokens, logos); compensa design genérico do modelo."
+    },
+    "ckm:design-system": {
+      "kind": "scaffold",
+      "why": "Ofício de arquitetura de tokens e specs de componentes."
+    },
+    "ckm:slides": {
+      "kind": "scaffold",
+      "why": "Ofício de apresentações em HTML."
+    },
+    "ckm:ui-styling": {
+      "kind": "scaffold",
+      "why": "Ofício de UI com shadcn e Tailwind, bibliotecas públicas bem conhecidas."
+    },
+    "claude-code": {
+      "kind": "knowledge",
+      "why": "Delegar ao CLI do Claude Code a partir do Hermes; flags e fluxo do produto."
+    },
+    "claude-design": {
+      "kind": "scaffold",
+      "why": "Ofício de artifacts HTML (landing, deck, protótipo)."
+    },
+    "claude-session-mngr": {
+      "kind": "knowledge",
+      "why": "Relatório das sessões e tokens do Tiago; ferramenta do agent-tools."
+    },
+    "closing-session-sweep": {
+      "kind": "knowledge",
+      "why": "Varredura de fim de sessão com as ferramentas do Tiago (timers, dev-env, registry, handoffs)."
+    },
+    "cockpit-management": {
+      "kind": "knowledge",
+      "why": "Administração do Cockpit e do Hermes do Tiago."
+    },
+    "code": {
+      "kind": "taste",
+      "why": "Estilo de código base do Tiago (tabs, named exports) e o encaminhamento para o processo do projeto."
+    },
+    "code-architect": {
+      "kind": "taste",
+      "why": "Roteador do Tiago para escrever specs e docs de padrões de código."
+    },
+    "codebase-inspection": {
+      "kind": "knowledge",
+      "why": "pygount para contar linhas e linguagens; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "codex": {
+      "kind": "knowledge",
+      "why": "Operar o Codex; produto específico."
+    },
+    "comfyui-local-image": {
+      "kind": "knowledge",
+      "why": "Comando imgen e o ComfyUI do desktop do Tiago via Tailscale."
+    },
+    "competitor-news-monitor": {
+      "kind": "scaffold",
+      "why": "Método de monitorar notícias de empresas com fonte primária."
+    },
+    "compounding-conventions": {
+      "kind": "knowledge",
+      "why": "Promover violações recorrentes para os ledgers de convenções do processo de review do Tiago."
+    },
+    "compras-casa": {
+      "kind": "knowledge",
+      "why": "Montar o carrinho da casa: quem pede, login no cofre, histórico de pedidos; as preferências de marca ficam em references/preferencias.md."
+    },
+    "computer-use": {
+      "kind": "knowledge",
+      "why": "Ferramentas de computer use do app Claude; recurso do produto."
+    },
+    "conduct": {
+      "kind": "scaffold",
+      "why": "Método de orquestrar os agentes que uma sessão dispara; ofício geral que um modelo melhor deve fazer sozinho."
+    },
+    "confianca-supermercados": {
+      "kind": "knowledge",
+      "why": "Como comprar no Confiança (site, carrinho, conferência); processo privado de compras."
+    },
+    "conversation": {
+      "kind": "taste",
+      "why": "Como o Tiago quer que os agentes falem com ele: cards de decisão, densidade, fim de resposta."
+    },
+    "create-pr": {
+      "kind": "knowledge",
+      "why": "Formato da descrição de PR que o pre-review-pr confere e a equipe Lindris lê; muda quando o processo da equipe muda. A escrita só com evidência e o board de PR são divisões à parte (issues 0016 e 0017 do tjdsneto-setup)."
+    },
+    "cursor-open-link": {
+      "kind": "taste",
+      "why": "Regra do Tiago sobre quais links abrir no navegador do Cursor e quais deixar para o Chrome."
+    },
+    "cursor-workspace-maintenance": {
+      "kind": "knowledge",
+      "why": "Diagnóstico de extension host e caches do Cursor; ferramenta específica."
+    },
+    "dante": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "decide": {
+      "kind": "knowledge",
+      "why": "Roteador para os decisores Jev e Laya do Tiago."
+    },
+    "deep-research": {
+      "kind": "scaffold",
+      "why": "Método de pesquisa em várias fontes; compensa pesquisa rasa do modelo."
+    },
+    "denis": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "design": {
+      "kind": "taste",
+      "why": "Roteador do Tiago entre impeccable e design-taste-frontend."
+    },
+    "design-taste-frontend": {
+      "kind": "scaffold",
+      "why": "Ofício anti-slop de sites; compensa o design genérico de IA."
+    },
+    "desktop-ssh": {
+      "kind": "knowledge",
+      "why": "ssh desktop para o PC Windows do Tiago via Tailscale."
+    },
+    "diagnosing-superpowers": {
+      "kind": "knowledge",
+      "why": "Diagnosticar sessões do plugin superpowers; recurso do plugin."
+    },
+    "dispatching-parallel-agents": {
+      "kind": "scaffold",
+      "why": "Quando e como paralelizar subagentes; método geral."
+    },
+    "document-to-action-items": {
+      "kind": "scaffold",
+      "why": "Método de extrair obrigações e prazos citados de documentos."
+    },
+    "docx": {
+      "kind": "knowledge",
+      "why": "Biblioteca e scripts para .docx; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "dogfood": {
+      "kind": "scaffold",
+      "why": "Método de QA exploratório de apps web."
+    },
+    "dotfiles": {
+      "kind": "knowledge",
+      "why": "Repo tjdsneto-setup: instalar configs e skills, puxar o estado de volta."
+    },
+    "download-video": {
+      "kind": "knowledge",
+      "why": "yt-dlp com metadados e o sidecar de proveniência no formato do Tiago."
+    },
+    "drive": {
+      "kind": "knowledge",
+      "why": "Contas do Google Drive do Tiago e o modelo propor, decidir, executar."
+    },
+    "easy-win-sweep": {
+      "kind": "knowledge",
+      "why": "Varredura de PRs easy-win da lindris-monorepo pelo pr-review-oracle."
+    },
+    "email-inbox-triage": {
+      "kind": "scaffold",
+      "why": "Método de triagem de inbox com rascunhos seguros."
+    },
+    "end-session": {
+      "kind": "knowledge",
+      "why": "Encerrar o processo do Claude Code com SIGTERM; comando próprio."
+    },
+    "env-setup": {
+      "kind": "knowledge",
+      "why": "Ambientes do Cloud Agent; produto específico."
+    },
+    "executing-plans": {
+      "kind": "scaffold",
+      "why": "Disciplina de executar um plano passo a passo; método geral."
+    },
+    "find-skills": {
+      "kind": "knowledge",
+      "why": "Descobrir e instalar skills do catálogo; ferramenta específica."
+    },
+    "findmy": {
+      "kind": "knowledge",
+      "why": "FindMy.app no macOS por automação; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "finishing-a-development-branch": {
+      "kind": "scaffold",
+      "why": "Como integrar um branch pronto; método geral."
+    },
+    "fix-github-pr-extension": {
+      "kind": "knowledge",
+      "why": "Correção de um bug específico da extensão GitHub Pull Requests do VS Code e do Cursor."
+    },
+    "fluidvoice-transcription": {
+      "kind": "knowledge",
+      "why": "Avaliação e integração de transcrição de voz com a receita de deploy do Cockpit."
+    },
+    "fresh-continuation": {
+      "kind": "knowledge",
+      "why": "Banco de continuação de sessão do agent-tools."
+    },
+    "gcal": {
+      "kind": "knowledge",
+      "why": "CLI gcal nas duas contas do Tiago."
+    },
+    "gemma": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "gh-lookup": {
+      "kind": "knowledge",
+      "why": "Scripts gh-* do Tiago para PRs, issues e project views."
+    },
+    "github": {
+      "kind": "taste",
+      "why": "Roteador do Tiago para trabalho de PR e issue no GitHub (quais skills usar)."
+    },
+    "glue-miner": {
+      "kind": "knowledge",
+      "why": "Minerar os transcripts das sessões do Tiago atrás de glue code; ferramenta do agent-tools."
+    },
+    "gmail": {
+      "kind": "knowledge",
+      "why": "CLI gmail e as regras Apps Script das duas contas do Tiago."
+    },
+    "goal": {
+      "kind": "knowledge",
+      "why": "Recurso de metas do Codex; produto específico."
+    },
+    "goflow-cli": {
+      "kind": "knowledge",
+      "why": "Comandos do GoFlow, app de time tracking que o próprio Tiago escreveu; ferramenta privada."
+    },
+    "goflow-work-session": {
+      "kind": "knowledge",
+      "why": "Timers do GoFlow por workspace do Tiago e as regras de quando iniciar e parar."
+    },
+    "google-workspace": {
+      "kind": "knowledge",
+      "why": "Conectores Google do app Claude; recurso do produto."
+    },
+    "grill-me": {
+      "kind": "scaffold",
+      "why": "Entrevista dura para afiar um plano; técnica de conversa."
+    },
+    "grilling": {
+      "kind": "scaffold",
+      "why": "Técnica de interrogar um plano até o fim."
+    },
+    "grounded-citations": {
+      "kind": "scaffold",
+      "why": "Método de ancorar respostas em fontes citáveis."
+    },
+    "handoff": {
+      "kind": "knowledge",
+      "why": "Formato e ciclo do handoff do plugin handoff (jtsternberg)."
+    },
+    "health": {
+      "kind": "knowledge",
+      "why": "Dados de saúde do Tiago em ~/projects/atlas/health."
+    },
+    "hermes-agent": {
+      "kind": "knowledge",
+      "why": "Usar e configurar o Hermes Agent; produto específico."
+    },
+    "hermes-manage": {
+      "kind": "knowledge",
+      "why": "Aplicar mudanças do Cockpit ao Hermes e ligar bots."
+    },
+    "hermes-runtime": {
+      "kind": "knowledge",
+      "why": "Fronteira entre o runtime do Hermes e o Cockpit e o ana."
+    },
+    "hermes-setup": {
+      "kind": "knowledge",
+      "why": "Instalar o Hermes a partir do Cockpit."
+    },
+    "himalaya": {
+      "kind": "knowledge",
+      "why": "CLI himalaya para IMAP e SMTP; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "hotline-dial": {
+      "kind": "knowledge",
+      "why": "Plugin hotline: chamadas entre workspaces."
+    },
+    "hotline-pickup": {
+      "kind": "knowledge",
+      "why": "Plugin hotline: identidade do workspace."
+    },
+    "hotline-ringing": {
+      "kind": "knowledge",
+      "why": "Plugin hotline: handshake do lado que recebe."
+    },
+    "humanizer": {
+      "kind": "scaffold",
+      "why": "Ofício de tirar vícios de IA de um texto."
+    },
+    "i-have-adhd": {
+      "kind": "taste",
+      "why": "Formato de saída para leitor com TDAH; preferência de leitura escolhida."
+    },
+    "imagegen": {
+      "kind": "knowledge",
+      "why": "Geração de imagens do Codex; produto específico."
+    },
+    "imessage": {
+      "kind": "knowledge",
+      "why": "CLI imsg para iMessage; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "impeccable": {
+      "kind": "scaffold",
+      "why": "Ofício de design de interface; compensa a UI genérica do modelo."
+    },
+    "import-memory": {
+      "kind": "knowledge",
+      "why": "Importar memória de outro assistente para o Claude; recurso do produto."
+    },
+    "inbox": {
+      "kind": "knowledge",
+      "why": "Respostas do Hermes a cards do inbox via agt inbox."
+    },
+    "inbox-craft": {
+      "kind": "taste",
+      "why": "Como escrever uma pergunta do inbox que o Tiago entende sem contexto; o jeito que ele quer ler."
+    },
+    "inbox-reviews": {
+      "kind": "knowledge",
+      "why": "Ler o feedback do botão Review do inbox e virar ana issues."
+    },
+    "investigate-first": {
+      "kind": "scaffold",
+      "why": "Diagnosticar antes de editar; método geral."
+    },
+    "isa": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "jev-browse": {
+      "kind": "knowledge",
+      "why": "Agente de navegador Jev Ultrafast do Tiago."
+    },
+    "jev-decide": {
+      "kind": "knowledge",
+      "why": "Decisor Jev (backend hospedado) do Tiago."
+    },
+    "journal": {
+      "kind": "knowledge",
+      "why": "Formato e lugar dos JOURNAL.md do Tiago."
+    },
+    "journal-review-perspectives": {
+      "kind": "knowledge",
+      "why": "Corpus human-review-observations do processo de review do Tiago."
+    },
+    "karen": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "laya-decide": {
+      "kind": "knowledge",
+      "why": "Decisor Laya (modelo local) do Tiago."
+    },
+    "lean-build": {
+      "kind": "scaffold",
+      "why": "Construir sem inflar o escopo; método geral."
+    },
+    "learning-intake": {
+      "kind": "knowledge",
+      "why": "Trilha de aprendizado do Cockpit (LEARN-NNN, learning-track.md)."
+    },
+    "lindris-local-dev": {
+      "kind": "knowledge",
+      "why": "Layout dos clones e roteamento de teste local da Lindris."
+    },
+    "local-db": {
+      "kind": "knowledge",
+      "why": "Bancos locais da Lindris: tabelas pesadas e limpeza de dados."
+    },
+    "local-gpt": {
+      "kind": "knowledge",
+      "why": "Comando local-gpt e o modelo Ollama do Mac do Tiago."
+    },
+    "local-sites": {
+      "kind": "knowledge",
+      "why": "Registro de portas, hosts, Caddy e túneis desta máquina."
+    },
+    "loop": {
+      "kind": "knowledge",
+      "why": "Recurso /loop do harness; produto específico."
+    },
+    "manim-video": {
+      "kind": "knowledge",
+      "why": "Manim CE para vídeos de matemática; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "maps": {
+      "kind": "knowledge",
+      "why": "OpenStreetMap e OSRM para geocodificação e rotas; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "mara": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "marcia": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "meeting-action-items": {
+      "kind": "scaffold",
+      "why": "Método de virar notas de reunião em decisões e donos citados."
+    },
+    "megacave": {
+      "kind": "taste",
+      "why": "Variante do caveman em chinês clássico; estilo escolhido."
+    },
+    "mempalace": {
+      "kind": "knowledge",
+      "why": "Instalar e operar o MemPalace; ferramenta específica."
+    },
+    "mempalace-recall": {
+      "kind": "knowledge",
+      "why": "Protocolo de busca no MemPalace."
+    },
+    "mempalace-task": {
+      "kind": "knowledge",
+      "why": "Tarefas de agente pelo logstream do MemPalace."
+    },
+    "mental-model-review": {
+      "kind": "scaffold",
+      "why": "Painel de lentes de modelo mental para review; método geral."
+    },
+    "microsoft-office": {
+      "kind": "knowledge",
+      "why": "Bibliotecas para Word, PowerPoint e Excel; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "migrate-to-builds": {
+      "kind": "knowledge",
+      "why": "Builds de ambiente do Cloud Agent; produto específico."
+    },
+    "migration": {
+      "kind": "scaffold",
+      "why": "Transições reversíveis e compatíveis; método geral."
+    },
+    "morning": {
+      "kind": "knowledge",
+      "why": "Brief da manhã do app Claude como artifact; recurso do produto."
+    },
+    "needs-a-look": {
+      "kind": "knowledge",
+      "why": "Pilha de runs falhas do autopilot do ana."
+    },
+    "new-repo": {
+      "kind": "knowledge",
+      "why": "Repo hospedado no Codex (origin); produto específico."
+    },
+    "obsidian": {
+      "kind": "knowledge",
+      "why": "Vault do Obsidian; ferramenta específica."
+    },
+    "onboard": {
+      "kind": "knowledge",
+      "why": "Onboarding do Codex; produto específico."
+    },
+    "op-ssh-cache": {
+      "kind": "knowledge",
+      "why": "Registro do cache de SSH do 1Password, aposentado em 2026-11-01; candidata a sair."
+    },
+    "opc": {
+      "kind": "knowledge",
+      "why": "Como usar o wrapper do Tiago para o 1Password CLI (sessão tmux persistente); ferramenta própria, fora de qualquer treino."
+    },
+    "openai-docs": {
+      "kind": "knowledge",
+      "why": "Documentação do Codex e da OpenAI; produto específico."
+    },
+    "origin": {
+      "kind": "knowledge",
+      "why": "CLI origin do Codex; produto específico."
+    },
+    "oscar": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "p5js": {
+      "kind": "scaffold",
+      "why": "Ofício de arte generativa com p5.js, biblioteca popular; compensa sketches fracos do modelo."
+    },
+    "parked-ideas": {
+      "kind": "knowledge",
+      "why": "CLI park e o arquivo parked-ideas.json do Tiago."
+    },
+    "patient-waiting": {
+      "kind": "scaffold",
+      "why": "Esperar sem gastar tokens nem fazer polling; compensa o modelo que fica checando."
+    },
+    "pdf": {
+      "kind": "knowledge",
+      "why": "Bibliotecas e scripts para PDF; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "pedro": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "phone-trays": {
+      "kind": "knowledge",
+      "why": "Publicar artifacts legíveis no celular via Tray."
+    },
+    "pickup-handoff": {
+      "kind": "knowledge",
+      "why": "Retomar um handoff do plugin handoff."
+    },
+    "polish-prompt": {
+      "kind": "scaffold",
+      "why": "Técnica de afiar um prompt antes de rodá-lo."
+    },
+    "popular-web-designs": {
+      "kind": "knowledge",
+      "why": "Catálogo de 54 design systems reais (Stripe, Linear, Vercel) como referência."
+    },
+    "position-check": {
+      "kind": "knowledge",
+      "why": "Mensagem de position-check no Slack a partir dos timers do GoFlow."
+    },
+    "pptx": {
+      "kind": "knowledge",
+      "why": "Bibliotecas e scripts para .pptx; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "pre-review-pr": {
+      "kind": "knowledge",
+      "why": "Checklist de higiene de PR do processo de review do Tiago e da Lindris."
+    },
+    "probe": {
+      "kind": "knowledge",
+      "why": "Como o protocolo de conversa do Tiago trata trabalho lateral limitado (intent, topic, subagente)."
+    },
+    "product-price-monitor": {
+      "kind": "scaffold",
+      "why": "Método de monitorar preços com normalização; tarefa geral."
+    },
+    "project-repos": {
+      "kind": "knowledge",
+      "why": "Onde mora cada repo do Tiago (setup/repos.json)."
+    },
+    "promote-review-perspectives": {
+      "kind": "knowledge",
+      "why": "Sintetizar o corpus de observações de review nas camadas do processo do Tiago."
+    },
+    "quarterly-self-review": {
+      "kind": "knowledge",
+      "why": "Self-review trimestral na Awesome Motive com dados do GoFlow."
+    },
+    "quicksnip-upload": {
+      "kind": "knowledge",
+      "why": "Upload para o QuickSnip; ferramenta específica."
+    },
+    "raycast-setup": {
+      "kind": "knowledge",
+      "why": "Script Commands e Quicklinks do Raycast versionados em tjdsneto-setup."
+    },
+    "receiving-code-review": {
+      "kind": "scaffold",
+      "why": "Rigor técnico ao receber review, sem concordar por educação; compensa o modelo bajulador."
+    },
+    "recover-pasted-files": {
+      "kind": "knowledge",
+      "why": "Recuperar como arquivo uma imagem colada no chat do Claude Code; detalhe do harness."
+    },
+    "rename-chat": {
+      "kind": "knowledge",
+      "why": "Comando /rename-chat do harness."
+    },
+    "requesting-code-review": {
+      "kind": "scaffold",
+      "why": "Pedir review antes de fechar um trabalho; método geral."
+    },
+    "review": {
+      "kind": "knowledge",
+      "why": "Subagentes Bugbot e Security Review; produto específico."
+    },
+    "review-agent": {
+      "kind": "scaffold",
+      "why": "Review read-only focado em defeitos, embutido no Codex; método geral."
+    },
+    "review-bugbot": {
+      "kind": "knowledge",
+      "why": "Subagente Bugbot; produto específico."
+    },
+    "review-pr": {
+      "kind": "knowledge",
+      "why": "Processo de review de PR do Tiago e da Lindris (agentes, severidades, recomendação de merge)."
+    },
+    "review-pr-queue": {
+      "kind": "knowledge",
+      "why": "Fila pessoal de review de PRs da Lindris (prioridades P0 a P4, staleness)."
+    },
+    "review-pr-walkthrough": {
+      "kind": "scaffold",
+      "why": "Walkthrough interativo de um diff, unidade por unidade; método de review."
+    },
+    "review-security": {
+      "kind": "knowledge",
+      "why": "Subagente Security Review; produto específico."
+    },
+    "safe-refactor": {
+      "kind": "scaffold",
+      "why": "Refatorar preservando comportamento; método geral."
+    },
+    "sara": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "sdk": {
+      "kind": "knowledge",
+      "why": "SDK do Codex e do Cursor; produto específico."
+    },
+    "sdlc-review": {
+      "kind": "knowledge",
+      "why": "Revisar handoffs do Kanban do Hermes; ferramenta específica."
+    },
+    "sentry": {
+      "kind": "knowledge",
+      "why": "Scripts para buscar e analisar relatórios do Sentry da Lindris."
+    },
+    "session-awareness": {
+      "kind": "knowledge",
+      "why": "agt sessions: sessões ativas do Tiago."
+    },
+    "session-locate": {
+      "kind": "knowledge",
+      "why": "Atribuir um caminho, branch ou commit à sessão que trabalhou nele (agent-registry)."
+    },
+    "session-review": {
+      "kind": "knowledge",
+      "why": "Analisar transcripts de sessão do Claude Code atrás de desperdício; ferramenta do agent-tools."
+    },
+    "session-search": {
+      "kind": "knowledge",
+      "why": "Busca nas transcrições de sessão do Claude Code, Cursor e Codex desta máquina, com o CLI do agent-tools."
+    },
+    "session-waker": {
+      "kind": "knowledge",
+      "why": "agt waker: acordar sessões depois do reset de tokens."
+    },
+    "share": {
+      "kind": "knowledge",
+      "why": "Salvar o projeto como repo no Codex; produto específico."
+    },
+    "simplify-code": {
+      "kind": "scaffold",
+      "why": "Limpeza paralela de mudanças recentes; método geral."
+    },
+    "skill-creator": {
+      "kind": "knowledge",
+      "why": "Criar, testar e medir skills com o fluxo e os scripts da Anthropic."
+    },
+    "skill-installer": {
+      "kind": "knowledge",
+      "why": "Instalar skills do Codex; produto específico."
+    },
+    "skill-manager": {
+      "kind": "knowledge",
+      "why": "Inventário, grupos e ciclo de vida das skills do Tiago (agent-tools)."
+    },
+    "songwriting-and-ai-music": {
+      "kind": "scaffold",
+      "why": "Ofício de composição e de prompts para música gerada."
+    },
+    "spec-diagrams": {
+      "kind": "knowledge",
+      "why": "Convenção dos diagramas das specs do Tiago: fonte .diagram.json, SVG gerado e a checagem que acusa deriva entre os dois."
+    },
+    "spike": {
+      "kind": "scaffold",
+      "why": "Experimentos descartáveis antes de construir; método geral."
+    },
+    "split-to-prs": {
+      "kind": "scaffold",
+      "why": "Dividir trabalho em PRs pequenos e revisáveis; método geral."
+    },
+    "subagent-driven-development": {
+      "kind": "scaffold",
+      "why": "Executar planos com um subagente por tarefa e review entre elas; método geral."
+    },
+    "subscribe": {
+      "kind": "knowledge",
+      "why": "Ferramentas MCP cursor-subscriptions para esperar eventos; produto específico."
+    },
+    "suggest-reviewers": {
+      "kind": "knowledge",
+      "why": "Roster da equipe Lindris e a regra de que o humano escolhe o revisor."
+    },
+    "supabase": {
+      "kind": "knowledge",
+      "why": "Produtos e bibliotecas do Supabase; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "supabase-postgres-best-practices": {
+      "kind": "scaffold",
+      "why": "Boas práticas de performance de Postgres; conhecimento público que um modelo melhor tende a dominar."
+    },
+    "surgical-patch": {
+      "kind": "scaffold",
+      "why": "Corrigir no nível mais estreito com prova de regressão; método geral."
+    },
+    "systematic-debugging": {
+      "kind": "scaffold",
+      "why": "Método de achar a causa antes de propor correção; compensa o modelo que chuta a causa e corrige o sintoma."
+    },
+    "teams-meeting-pipeline": {
+      "kind": "knowledge",
+      "why": "Pipeline de reuniões do Teams via Graph; ferramenta específica."
+    },
+    "test-driven-development": {
+      "kind": "scaffold",
+      "why": "Compensa o modelo que escreve o código antes do teste. Se TDD for regra do Tiago, ela mora no CLAUDE.md, como as outras escolhas dele."
+    },
+    "tool-registry": {
+      "kind": "knowledge",
+      "why": "Registro das capacidades disponíveis neste ambiente (agent-tools)."
+    },
+    "transcribe-video": {
+      "kind": "knowledge",
+      "why": "Pacote de transcrição e keyframes do Tiago para colar em outro chat."
+    },
+    "translate-to-english": {
+      "kind": "knowledge",
+      "why": "Tradução para inglês simples com o modelo Ollama local."
+    },
+    "tray-cli": {
+      "kind": "knowledge",
+      "why": "CLI tray do Tiago para inboxes, itens e handoffs."
+    },
+    "triage-findings": {
+      "kind": "taste",
+      "why": "Protocolo de triagem que o Tiago escolheu: um achado por resposta, vocabulário de veredito, formato de resposta."
+    },
+    "triage-issues": {
+      "kind": "knowledge",
+      "why": "Triagem de issues dos repos da Lindris (labels, tipos, prioridade, estimativa)."
+    },
+    "triage-prs": {
+      "kind": "knowledge",
+      "why": "Board Open PRs da Lindris e o arquivo de progresso da triagem."
+    },
+    "ui-test-pr": {
+      "kind": "knowledge",
+      "why": "Procedimento de teste de UI de PR com relatório no formato do Tiago."
+    },
+    "ui-ux-pro-max": {
+      "kind": "scaffold",
+      "why": "Ofício de UI/UX com catálogo de estilos e paletas; compensa design genérico."
+    },
+    "ultracave": {
+      "kind": "taste",
+      "why": "Caveman na compressão máxima; estilo escolhido."
+    },
+    "using-git-worktrees": {
+      "kind": "scaffold",
+      "why": "Isolar o trabalho num worktree antes de começar; método geral."
+    },
+    "using-superpowers": {
+      "kind": "scaffold",
+      "why": "Disciplina de checar skills antes de agir; compensa o modelo que esquece de usá-las."
+    },
+    "vendor-inspector": {
+      "kind": "scaffold",
+      "why": "Ler o código em vendor/ e node_modules/ antes de supor uma API; compensa o modelo que inventa APIs."
+    },
+    "verification-before-completion": {
+      "kind": "scaffold",
+      "why": "Compensa o modelo que afirma que terminou sem verificar. A regra do Tiago de revisar antes de entregar já mora no CLAUDE.md."
+    },
+    "verify-and-stop": {
+      "kind": "scaffold",
+      "why": "Provar critérios de aceite sem ampliar o escopo; método geral."
+    },
+    "verify-pr-review-addressed": {
+      "kind": "knowledge",
+      "why": "Conferir threads, respostas e commits de um review no GitHub, no processo do Tiago."
+    },
+    "visual-ask": {
+      "kind": "knowledge",
+      "why": "Perguntar ao Tiago com uma página visual; vai ser absorvida pelo inbox do agent-tools."
+    },
+    "visual-explainer": {
+      "kind": "scaffold",
+      "why": "Ofício de explicações visuais em HTML."
+    },
+    "watts": {
+      "kind": "taste",
+      "why": "Persona do Cockpit: papel, escopo e voz que o Tiago escolheu. Um modelo melhor não a aposenta; só ele desistir do papel. O texto comum às 15 é knowledge e vai para personas/_shared (issue 0002 do cockpit)."
+    },
+    "weekly-review-planning": {
+      "kind": "scaffold",
+      "why": "Método de revisão e planejamento semanal."
+    },
+    "whatsapp": {
+      "kind": "knowledge",
+      "why": "WhatsApp pessoal do Tiago via wacli."
+    },
+    "work-management": {
+      "kind": "knowledge",
+      "why": "Rotina de trabalho do Tiago com Tray e GoFlow."
+    },
+    "write-code-standards-docs": {
+      "kind": "knowledge",
+      "why": "Formato dos docs em docs/code-standards dos repos do Tiago."
+    },
+    "write-spec": {
+      "kind": "taste",
+      "why": "Forma de spec do Tiago: dois níveis, descida narrativa, linhas Realized by, diagramas pelo spec-diagrams."
+    },
+    "writing-plans": {
+      "kind": "scaffold",
+      "why": "Obriga um plano escrito antes de trabalho com muitos passos; compensa o modelo que perde a ordem em tarefas longas. O CLAUDE.md global já o dispensa em tarefas pequenas."
+    },
+    "writing-skills": {
+      "kind": "scaffold",
+      "why": "Método TDD para escrever skills (baseline falhando antes); compensa skills sem teste."
+    },
+    "xlsx": {
+      "kind": "knowledge",
+      "why": "Bibliotecas e scripts para planilhas; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "xurl": {
+      "kind": "knowledge",
+      "why": "CLI xurl para X/Twitter; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    },
+    "your-cue": {
+      "kind": "knowledge",
+      "why": "Briefing das sessões vivas do maestro (jtsternberg); ferramenta específica."
+    },
+    "youtube-content": {
+      "kind": "knowledge",
+      "why": "Transcrições do YouTube para resumos e posts; ferramenta pública de nicho; aplicar também o teste de scaffold."
+    }
+  },
+  "pending": {}
+}

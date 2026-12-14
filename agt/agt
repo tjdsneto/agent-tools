@@ -66,6 +66,33 @@ case "$cmd" in
   browser)
     exec "$ROOT/modules/browser/bin/browser-harness" "$@"
     ;;
+  park)
+    exec "$ROOT/modules/park/bin/park" "$@"
+    ;;
+  gmail)
+    exec "$ROOT/modules/gmail/bin/gmail" "$@"
+    ;;
+  gcal)
+    exec "$ROOT/modules/gcal/bin/gcal" "$@"
+    ;;
+  drive)
+    exec "$ROOT/modules/drive/bin/drive" "$@"
+    ;;
+  bookmarks)
+    exec "$ROOT/modules/bookmarks/bin/bookmarks" "$@"
+    ;;
+  chrome-bridge)
+    exec "$ROOT/modules/chrome-bridge/bin/chrome-bridge" "$@"
+    ;;
+  secret-guard)
+    exec "$ROOT/modules/secret-guard/bin/secret-guard" "$@"
+    ;;
+  skill-sauce)
+    exec "$ROOT/modules/skill-sauce/bin/skill-sauce" "$@"
+    ;;
+  opc)
+    exec "$ROOT/modules/opc/bin/opc" "$@"
+    ;;
   models)
     exec python3 "$ROOT/modules/models/models.py" "$@"
     ;;
@@ -92,6 +119,15 @@ agt — agent-tools
   agt read …              agent-read
   agt inbox …             agent-inbox
   agt browser …           browser-harness: drive the already-running Chrome over CDP
+  agt park …              park: park a session thread for later, recall it by topic or time
+  agt gmail …             gmail: assisted inbox review over IMAP (config: $AGT_GMAIL_HOME)
+  agt gcal …              gcal: multi-account Google Calendar (config: $AGT_GCAL_HOME)
+  agt drive …             drive: read-only inventory of mounted Google Drives (config: $AGT_DRIVE_HOME)
+  agt bookmarks …         bookmarks: snapshot, report on and write back Chrome bookmarks
+  agt chrome-bridge …     chrome-bridge: command channel to a running Chrome (extension + daemon)
+  agt secret-guard …      check a shell command for a printed secret (the harness hooks run it)
+  agt skill-sauce home    where your skill sauce lives (the Claude Code Skill hooks read it)
+  agt opc …               opc: the 1Password CLI through a cached tmux session
   agt glue scan …         glue-miner
   agt models …          model discovery + a generation probe per harness
   agt harnesses …       the enabled harness registry (roots, engines, providers, ana targets)
