@@ -6,18 +6,9 @@ BIN_DIR="${AGENT_TOOLS_BIN_DIR:-$HOME/.local/bin}"
 mkdir -p "$BIN_DIR"
 
 link_bin() {
-  local src="$1" dest="$BIN_DIR/${1##*/}"
-  if [ -L "$dest" ] && { [ "$(readlink "$dest")" = "$src" ] || [ "$dest" -ef "$src" ]; }; then
-    echo "already linked $dest -> $src"
-    return
-  fi
-  if [ -e "$dest" ] || [ -L "$dest" ]; then
-    printf 'warning: kept existing command entry: %s. Move it aside and rerun to link %s.\n' "$dest" "$src" >&2
-    return
-  fi
-  # Use the source basename in BIN_DIR so ln cannot descend into a command entry.
-  ln -s "$src" "$BIN_DIR/"
-  echo "linked $dest -> $src"
+  local name="$1" src="$2"
+  ln -sfn "$src" "$BIN_DIR/$name"
+  echo "linked $BIN_DIR/$name -> $src"
 }
 
 reload_agent() {
@@ -32,12 +23,12 @@ reload_agent() {
   echo "reloaded $label"
 }
 
-link_bin "$ROOT/agt/agt"
+link_bin agt "$ROOT/agt/agt"
 for s in agent-registry session-waker claude-budget session-report active-sessions \
          rename-session list-sessions rename-claude-sessions session-context session-review \
          session-waker-deregister session-locate session-search play-stop-sound tool-registry \
          agent-say agent-read agent-inbox browser-harness park gmail gcal drive bookmarks chrome-bridge opc; do
-  link_bin "$ROOT/shims/$s"
+  link_bin "$s" "$ROOT/shims/$s"
 done
 # The op shim stands in for the real 1Password CLI on PATH, so it is linked only while
 # opc's config.toml says op_shim = true (modules/opc/README.md).
