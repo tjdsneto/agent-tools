@@ -10,7 +10,7 @@ COPY="$(mktemp -d)"
 trap 'rm -rf "$COPY"' EXIT
 fresh() {
   rm -rf "${COPY:?}"/*
-  cp -R "$ROOT/manifest.toml" "$ROOT/README.md" "$ROOT/scripts" "$ROOT/skills" "$ROOT/agt" "$ROOT/shims" "$COPY/"
+  cp -R "$ROOT/manifest.toml" "$ROOT/README.md" "$ROOT/scripts" "$ROOT/lib" "$ROOT/skills" "$ROOT/agt" "$ROOT/shims" "$COPY/"
 }
 must_fail() {
   local what="$1"; shift
@@ -44,5 +44,58 @@ must_fail "cli shim name with no shims/ file" "$COPY/scripts/manifest" check
 
 fresh; sed -i '' 's/Reads text or a file aloud/Reads text aloud/' "$COPY/README.md"
 must_fail "README edited by hand" "$COPY/scripts/manifest" readme --check
+
+export XDG_CONFIG_HOME="$COPY/config"
+mkdir -p "$XDG_CONFIG_HOME/agent-tools"
+CONFIG="$XDG_CONFIG_HOME/agent-tools/config.toml"
+for invalid in '7' '"cursor"' '[["cursor"]]'; do
+  printf 'harnesses = %s\n' "$invalid" > "$CONFIG"
+  for subcommand in harnesses skills; do
+    status=0
+    output=$("$ROOT/scripts/manifest" "$subcommand" 2>&1) || status=$?
+    if [[ "$status" != 1 || "$output" != "manifest: harnesses: expected an array of harness names" ]]; then
+      echo "FAIL manifest $subcommand with harnesses = $invalid (exit $status): $output"
+      exit 1
+    fi
+  done
+done
+
+check_invalid_override() {
+  local override="$1" diagnostic="$2" status output
+  printf 'harnesses = ["cursor"]\n%b\n' "$override" > "$CONFIG"
+  for subcommand in harnesses skills; do
+    local args=("$subcommand")
+    if [[ "$subcommand" == harnesses ]]; then args+=(--json); fi
+    status=0
+    output=$("$ROOT/scripts/manifest" "${args[@]}" 2>&1) || status=$?
+    if [[ "$status" != 1 || "$output" != "manifest: $diagnostic" ]]; then
+      echo "FAIL manifest $subcommand with $override (exit $status): $output"
+      exit 1
+    fi
+  done
+  # Whatever stops the manifest commands, `config check` must reject too.
+  status=0
+  output=$("$ROOT/scripts/manifest" config check 2>&1) || status=$?
+  if [[ "$status" != 1 || "$output" != *"error: $diagnostic"* ]]; then
+    echo "FAIL manifest config check with $override (exit $status): $output"
+    exit 1
+  fi
+}
+
+check_invalid_override 'harness = 7' '[harness]: expected a table'
+check_invalid_override '[harness]\ncursor = 7' '[harness.cursor]: expected a table'
+check_invalid_override '[harness.cursor]\nskill_root = 7' '[harness.cursor].skill_root: expected a nonempty path string'
+check_invalid_override '[harness.cursor]\nskill_root = " "' '[harness.cursor].skill_root: expected a nonempty path string'
+check_invalid_override '[harness.cursor]\nskill_root = "~nonexistent_agt_review_user/skills"' \
+  '[harness.cursor].skill_root: cannot expand ~ in ~nonexistent_agt_review_user/skills'
+check_invalid_override '[harness.cursor]\nskill_root = "relative/skills"' \
+  '[harness.cursor].skill_root: expected an absolute path or one starting with ~'
+
+printf 'harnesses = ["cursor"]\n[harness.cursor]\nskill_root = "~/moved-skills"\n' > "$CONFIG"
+"$ROOT/scripts/manifest" config check || { echo "FAIL manifest config check rejected a ~/ skill root"; exit 1; }
+
+printf 'harnesses = ["cursor", "unknown-harness"]\n' > "$CONFIG"
+"$ROOT/scripts/manifest" harnesses --json | python3 -c \
+  'import json, sys; assert json.load(sys.stdin)["enabled"] == ["cursor"]'
 
 echo "OK test_manifest"
