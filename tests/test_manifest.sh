@@ -42,6 +42,14 @@ grep -q '"browser-harness"\]$' "$COPY/manifest.toml" || { echo "FAIL test setup:
 fresh; sed -i '' 's/^cli = \["agt browser"\]$/cli = ["agt browser", "no-such-shim"]/' "$COPY/manifest.toml"
 must_fail "cli shim name with no shims/ file" "$COPY/scripts/manifest" check
 
+fresh; sed -i '' 's|^legacy_skill_roots = .*|legacy_skill_roots = "~/.cursor/skills-cursor"|' "$COPY/manifest.toml"
+grep -q '^legacy_skill_roots = "' "$COPY/manifest.toml" || { echo "FAIL test setup: legacy_skill_roots not edited"; exit 1; }
+must_fail "legacy_skill_roots that is not a list" "$COPY/scripts/manifest" check
+
+fresh; sed -i '' 's/^personal_skills = false$/personal_skills = "no"/' "$COPY/manifest.toml"
+grep -q '^personal_skills = "no"' "$COPY/manifest.toml" || { echo "FAIL test setup: personal_skills not edited"; exit 1; }
+must_fail "personal_skills that is not a boolean" "$COPY/scripts/manifest" check
+
 fresh; sed -i '' 's/Reads text or a file aloud/Reads text aloud/' "$COPY/README.md"
 must_fail "README edited by hand" "$COPY/scripts/manifest" readme --check
 

@@ -174,6 +174,14 @@ def cmd_check(m):
                 errors.append(f"[harness.{harness}]: unknown capability {cap}")
         if spec.get("personal_skill_root") and not spec.get("skill_root"):
             errors.append(f"[harness.{harness}]: personal_skill_root without skill_root")
+        legacy = spec.get("legacy_skill_roots", [])
+        if not isinstance(legacy, list) or not all(isinstance(path, str) and path for path in legacy):
+            errors.append(f"[harness.{harness}]: legacy_skill_roots must be a list of paths")
+        elif legacy and not spec.get("skill_root"):
+            errors.append(f"[harness.{harness}]: legacy_skill_roots without skill_root")
+        for key in ("user_sources", "personal_skills"):
+            if key in spec and not isinstance(spec[key], bool):
+                errors.append(f"[harness.{harness}]: {key} must be true or false")
         for engine, route in spec.get("engines", {}).items():
             if engine in seen_engines:
                 errors.append(f"engine {engine} is under both {seen_engines[engine]} and {harness}")

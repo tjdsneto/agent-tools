@@ -21,7 +21,7 @@ def make_world(tmp: Path, alpha_engines=("claude", "cursor")) -> dict:
     # No engine binaries: detection must not depend on what is on this machine's PATH.
     (root / "manifest.toml").write_text(
         '[harness.claude]\nskill_root = "~/.claude/skills"\n'
-        '[harness.cursor]\nskill_root = "~/.cursor/skills"\n'
+        '[harness.cursor]\nskill_root = "~/.cursor/skills"\nlegacy_skill_roots = ["~/.cursor/skills-cursor"]\n'
         '[harness.hermes]\nskill_root = "~/.hermes/skills"\nuser_sources = false\n'
         f"[skill.alpha]\nengines = [{engines}]\n"
     )
@@ -142,7 +142,8 @@ def test_removed_skill_is_cleaned_foreign_kept(w):
     (w["source"] / "beta").rmdir()
     code, out, _ = run(w)
     assert code == 0
-    assert sorted(kinds(out)) == ["noop", "noop", "remove", "remove"], out
+    assert sorted(kinds(out)) == ["noop", "noop", "remove", "remove", "skip"], out
+    assert next(l for l in out.splitlines() if str(gamma) + " " in l).startswith("skip")
     for harness in (".claude", ".cursor"):
         assert not os.path.lexists(w["home"] / harness / "skills/beta")
     assert len(ledger(w)) == 2
@@ -398,6 +399,197 @@ def test_source_that_is_a_file_says_so(w):
     write_config(w, f'harnesses = ["claude"]\n[[skills.source]]\npath = "{not_a_folder}"\n')
     code, _, err = run(w)
     assert code == 0 and "is not a folder" in err and "does not exist" not in err, err
+
+
+def per_file_dir(dest: Path, skill: Path, names=("SKILL.md", "references")) -> None:
+    """The old linkers' shape: a real folder holding one link per file of the skill."""
+    dest.mkdir(parents=True)
+    for name in names:
+        (dest / name).symlink_to(skill / name)
+
+
+def line_for(out: str, dest: Path) -> str:
+    return next(l for l in out.splitlines() if str(dest) + " " in l)
+
+
+def test_per_file_dir_migrates(w):
+    default_config(w)
+    alpha = w["root"] / "skills/alpha"
+    (alpha / "references").mkdir()
+    (alpha / "references/a.md").write_text("ref\n")
+    dest = w["home"] / ".claude/skills/alpha"
+    per_file_dir(dest, alpha)
+    code, out, err = run(w, "install", "--dry-run")
+    assert code == 0 and line_for(out, dest).startswith("migrate"), out
+    assert not dest.is_symlink() and (dest / "SKILL.md").is_symlink()
+    code, out, err = run(w)
+    assert code == 0, err
+    assert line_for(out, dest).startswith("migrate"), out
+    assert dest.is_symlink() and os.readlink(dest) == str(alpha)
+    assert (alpha / "SKILL.md").read_text() == "alpha\n" and (alpha / "references/a.md").is_file()
+    assert str(dest) in {e["dest"] for e in ledger(w)}
+    code, out, _ = run(w)
+    assert code == 0 and line_for(out, dest).startswith("noop"), out
+
+
+def test_per_file_dir_not_wanted_is_removed(w):
+    default_config(w, harnesses=("claude",))
+    old = w["home"] / ".claude/skills/beta"
+    per_file_dir(old, w["source"] / "beta", names=("SKILL.md",))
+    # Same skill, linked per file by an old linker into a folder the new layout does not use.
+    (w["source"] / "beta").rename(w["source"] / "gone")
+    code, out, err = run(w)
+    assert code == 0, err
+    assert line_for(out, old).startswith("remove"), out
+    assert not os.path.lexists(old)
+    assert (w["source"] / "gone/SKILL.md").read_text() == "beta\n"
+
+
+def test_mixed_dir_skipped(w):
+    default_config(w)
+    alpha = w["root"] / "skills/alpha"
+    dest = w["home"] / ".claude/skills/alpha"
+    per_file_dir(dest, alpha, names=("SKILL.md",))
+    (dest / "notes.md").write_bytes(b"mine\n")
+    before = snapshot(dest)
+    code, out, _ = run(w)
+    assert code == 0 and line_for(out, dest).startswith("skip"), out
+    assert snapshot(dest) == before and not dest.is_symlink()
+    assert str(dest) not in {e["dest"] for e in ledger(w)}
+
+
+def test_empty_dir_is_not_a_per_file_install(w):
+    default_config(w)
+    dest = w["home"] / ".claude/skills/alpha"
+    dest.mkdir(parents=True)
+    code, out, _ = run(w)
+    assert code == 0 and line_for(out, dest).startswith("skip"), out
+    assert dest.is_dir() and not dest.is_symlink()
+
+
+def test_legacy_cursor_root_moves(w):
+    default_config(w)
+    legacy = w["home"] / ".cursor/skills-cursor"
+    legacy.mkdir(parents=True)
+    (legacy / "beta").symlink_to(w["source"] / "beta")
+    per_file_dir(legacy / "alpha", w["root"] / "skills/alpha", names=("SKILL.md",))
+    (legacy / "create-rule").mkdir()
+    (legacy / "create-rule/SKILL.md").write_bytes(b"cursor's own\n")
+    (legacy / ".cursor-managed-skills-manifest.json").write_bytes(b"{}\n")
+    cursors_own = {k: v for k, v in snapshot(legacy).items() if not k.startswith(("alpha", "beta"))}
+    code, out, err = run(w, "install", "--dry-run")
+    assert code == 0, err
+    assert line_for(out, legacy / "beta").startswith("remove"), out
+    assert line_for(out, legacy / "alpha").startswith("remove"), out
+    assert "create-rule" not in out and "cursor-managed" not in out, out
+    code, out, err = run(w)
+    assert code == 0, err
+    assert not os.path.lexists(legacy / "beta") and not os.path.lexists(legacy / "alpha")
+    assert os.readlink(w["home"] / ".cursor/skills/beta") == str(w["source"] / "beta")
+    assert os.readlink(w["home"] / ".cursor/skills/alpha") == str(w["root"] / "skills/alpha")
+    assert snapshot(legacy) == cursors_own
+    assert not any(e["dest"].startswith(str(legacy)) for e in ledger(w)), ledger(w)
+    code, out, _ = run(w)
+    assert code == 0 and kinds(out) == ["noop"] * 4, out
+
+
+def test_legacy_root_of_disabled_harness_untouched(w):
+    default_config(w, harnesses=("claude",))
+    legacy = w["home"] / ".cursor/skills-cursor"
+    legacy.mkdir(parents=True)
+    (legacy / "beta").symlink_to(w["source"] / "beta")
+    code, out, _ = run(w)
+    assert code == 0 and str(legacy) not in out, out
+    assert os.readlink(legacy / "beta") == str(w["source"] / "beta")
+
+
+def test_undeclared_bucket_not_adopted(w):
+    default_config(w)
+    bucket = w["tmp"] / "undeclared"
+    (bucket / "delta").mkdir(parents=True)
+    (bucket / "delta/SKILL.md").write_text("delta\n")
+    legacy = w["home"] / ".cursor/skills-cursor"
+    legacy.mkdir(parents=True)
+    (legacy / "delta").symlink_to(bucket / "delta")
+    per_file_dir(legacy / "epsilon", bucket / "delta", names=("SKILL.md",))
+    code, out, _ = run(w)
+    assert code == 0
+    assert line_for(out, legacy / "delta").startswith("skip"), out
+    assert os.readlink(legacy / "delta") == str(bucket / "delta")
+    assert (legacy / "epsilon/SKILL.md").is_symlink()
+    assert not any(e["dest"].startswith(str(legacy)) for e in ledger(w))
+    assert run(w)[0] == 0 and os.readlink(legacy / "delta") == str(bucket / "delta")
+
+
+def test_vercel_relative_link_untouched(w):
+    default_config(w)
+    agents = w["home"] / ".agents/skills/impeccable"
+    agents.mkdir(parents=True)
+    (agents / "SKILL.md").write_text("impeccable\n")
+    dest = w["home"] / ".claude/skills/impeccable"
+    dest.parent.mkdir(parents=True)
+    dest.symlink_to("../../.agents/skills/impeccable")
+    code, out, _ = run(w)
+    assert code == 0 and line_for(out, dest).startswith("skip"), out
+    code, out, _ = run(w, "status")
+    assert code == 0 and line_for(out, dest).startswith("skip"), out
+    for _ in range(2):
+        assert run(w)[0] == 0
+    assert os.readlink(dest) == "../../.agents/skills/impeccable"
+    assert str(dest) not in {e["dest"] for e in ledger(w)}
+
+
+def test_crash_recovery_adopts_matching_link(w):
+    default_config(w)
+    dest = w["home"] / ".claude/skills/beta"
+    dest.parent.mkdir(parents=True)
+    dest.symlink_to(w["source"] / "beta")
+    assert not w["ledger"].exists()
+    code, out, err = run(w)
+    assert code == 0, err
+    assert line_for(out, dest).startswith("adopt"), out
+    assert str(dest) in {e["dest"] for e in ledger(w)}
+    code, out, _ = run(w)
+    assert code == 0 and line_for(out, dest).startswith("noop"), out
+
+
+def test_adopted_link_retargets_and_unwanted_one_is_removed(w):
+    default_config(w, harnesses=("claude",))
+    old_copy = w["source"] / "alpha"  # an old linker linked alpha from the source; agent-tools wins now
+    old_copy.mkdir()
+    (old_copy / "SKILL.md").write_text("source alpha\n")
+    root = w["home"] / ".claude/skills"
+    root.mkdir(parents=True)
+    (root / "alpha").symlink_to(old_copy)
+    (root / "zeta").symlink_to(w["source"] / "zeta")  # dangling: the skill left the source
+    code, out, err = run(w)
+    assert code == 0, err
+    assert line_for(out, root / "alpha").startswith("retarget"), out
+    assert line_for(out, root / "zeta").startswith("remove"), out
+    assert os.readlink(root / "alpha") == str(w["root"] / "skills/alpha")
+    assert not os.path.lexists(root / "zeta")
+    assert {e["dest"] for e in ledger(w)} == {str(root / "alpha"), str(root / "beta")}
+
+
+def test_ledger_replace_is_atomic(w):
+    path = w["ledger"]
+    skills.save_ledger(path, {"version": 1, "links": []})
+    calls = []
+    real_replace = os.replace
+
+    def counting_replace(src, dst):
+        calls.append((src, dst))
+        return real_replace(src, dst)
+
+    os.replace = counting_replace
+    try:
+        skills.save_ledger(path, {"version": 1, "links": [{"dest": "/d", "target": "/t"}]})
+    finally:
+        os.replace = real_replace
+    assert len(calls) == 1 and Path(calls[0][1]) == path, calls
+    assert Path(calls[0][0]).parent == path.parent
+    assert sorted(p.name for p in path.parent.iterdir()) == [path.name]
+    assert skills.load_ledger(path)["links"] == [{"dest": "/d", "target": "/t"}]
 
 
 if __name__ == "__main__":

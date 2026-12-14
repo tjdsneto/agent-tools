@@ -35,12 +35,14 @@ class Want(NamedTuple):
 
 
 class Action(NamedTuple):
-    kind: str
+    kind: str  # create | noop | adopt | migrate | retarget | skip | remove
     dest: Path
     target: Path | None
     harnesses: list[str]
     source: str | None
     reason: str
+    # migrate, and remove of a per-file folder: the skill folder its links point into.
+    old: Path | None = None
 
 
 def _accepts_user_sources(spec: dict) -> bool:
@@ -60,15 +62,10 @@ def _raw_source_paths(cfg: dict | None) -> list[str]:
     return [str(entry.get("path")) for entry in (cfg or {}).get("skills", {}).get("source", [])]
 
 
-def collect(
-    manifest: dict, cfg: dict | None, config_file: Path, root: Path, home: Path,
-) -> tuple[list[Want], list[str]]:
-    """What should be linked where, and warnings (missing sources, name collisions)."""
-    warnings: list[str] = []
-    enabled = user_config.enabled_harnesses(manifest, cfg, home)
-    catalog = manifest.get("harness", {})
+def harness_roots(manifest: dict, cfg: dict | None, home: Path) -> dict[str, Path]:
+    """Each enabled harness's skill root (Hermes only when it is installed)."""
     roots: dict[str, Path] = {}
-    for harness in enabled:
+    for harness in user_config.enabled_harnesses(manifest, cfg, home):
         skill_root = user_config.skill_root(manifest, cfg, harness, home)
         if skill_root is None:
             continue
@@ -76,6 +73,34 @@ def collect(
         if harness == "hermes" and not skill_root.is_dir():
             continue
         roots[harness] = skill_root
+    return roots
+
+
+def scan_roots(manifest: dict, cfg: dict | None, home: Path) -> dict[str, list[Path]]:
+    """Per enabled harness, the folders to look in for old links: its skill root, then its
+    catalog `legacy_skill_roots` (where an old linker put links this tool no longer makes)."""
+    catalog = manifest.get("harness", {})
+    found: dict[str, list[Path]] = {}
+    for harness, skill_root in harness_roots(manifest, cfg, home).items():
+        legacy = [user_config._expand_home(str(value), home)
+                  for value in catalog.get(harness, {}).get("legacy_skill_roots", [])]
+        found[harness] = [skill_root] + [path for path in legacy if path != skill_root]
+    return found
+
+
+def adopt_roots(cfg: dict | None, config_file: Path, root: Path) -> list[Path]:
+    """Folders whose skills this tool links: a link into one of them counts as its own."""
+    return [root / "skills"] + [source.path for source in user_config.sources(cfg, config_file)]
+
+
+def collect(
+    manifest: dict, cfg: dict | None, config_file: Path, root: Path, home: Path,
+) -> tuple[list[Want], list[str]]:
+    """What should be linked where, and warnings (missing sources, name collisions)."""
+    warnings: list[str] = []
+    enabled = user_config.enabled_harnesses(manifest, cfg, home)
+    catalog = manifest.get("harness", {})
+    roots = harness_roots(manifest, cfg, home)
 
     # Each provider: its label and folder, and for each skill name the harnesses that take it.
     providers: list[tuple[str, Path, dict[str, list[str]]]] = []
@@ -139,8 +164,64 @@ def _owned(ledger: dict) -> dict[str, dict]:
     return {entry["dest"]: entry for entry in ledger.get("links", [])}
 
 
-def plan(wants: list[Want], ledger: dict) -> list[Action]:
+def _pointed(link: Path) -> Path:
+    """Where a symlink points, as an absolute path; folders on the way resolved, the last name kept."""
+    text = os.readlink(link)
+    pointed = Path(text) if os.path.isabs(text) else link.parent / text
+    if pointed.name in ("", ".", ".."):
+        return Path(os.path.realpath(pointed))
+    return Path(os.path.realpath(pointed.parent)) / pointed.name
+
+
+def _inside(path: Path, roots: list[Path]) -> tuple[Path, int] | None:
+    """The skill folder (<root>/<name>) holding path, and path's depth below the root."""
+    for root in roots:
+        if path.is_relative_to(root):
+            parts = path.relative_to(root).parts
+            if parts and not parts[0].startswith("."):
+                return root / parts[0], len(parts)
+    return None
+
+
+def _adoptable(link: Path, roots: list[Path]) -> Path | None:
+    """The skill folder a symlink points at, when that folder is a skill of an adopt root."""
+    found = _inside(_pointed(link), roots)
+    return found[0] if found and found[1] == 1 else None
+
+
+def _per_file(folder: Path, roots: list[Path]) -> tuple[str, Path | None]:
+    """Sort a real folder: ("per-file", skill) when every entry is a symlink into one skill
+    folder of an adopt root (an old linker's per-file install); ("mixed", None) when some entry
+    links into an adopt root but not all fit; ("other", None) otherwise, an empty folder included."""
+    entries = list(folder.iterdir())
+    skills: set[Path] = set()
+    fits = 0
+    for entry in entries:
+        found = _inside(_pointed(entry), roots) if entry.is_symlink() else None
+        if found and found[1] >= 2:
+            skills.add(found[0])
+            fits += 1
+    if not skills:
+        return "other", None
+    if fits == len(entries) and len(skills) == 1:
+        return "per-file", skills.pop()
+    return "mixed", None
+
+
+def plan(
+    wants: list[Want],
+    ledger: dict,
+    adopt_roots: list[Path] = (),
+    scan_roots: dict[str, list[Path]] | None = None,
+) -> list[Action]:
+    """What to do at each destination.
+
+    adopt_roots: folders whose links count as this tool's own (agent-tools' skills/ and every
+    declared source). scan_roots: per enabled harness, the folders to look in for links an old
+    linker left (its skill root, then its legacy roots).
+    """
     owned = _owned(ledger)
+    roots = [Path(os.path.realpath(root)) for root in adopt_roots]
     actions: list[Action] = []
     wanted = set()
     for want in wants:
@@ -151,11 +232,19 @@ def plan(wants: list[Want], ledger: dict) -> list[Action]:
             actions.append(Action("create", dest, want.target, harnesses, want.source, "new"))
         elif dest.is_symlink():
             if _points_at(dest, want.target):
-                reason = "linked" if key in owned else "linked, not in the ledger"
-                actions.append(Action("noop", dest, want.target, harnesses, want.source, reason))
+                if key in owned:
+                    actions.append(Action("noop", dest, want.target, harnesses, want.source, "linked"))
+                else:
+                    actions.append(Action("adopt", dest, want.target, harnesses, want.source,
+                                          "already linked; recorded in the ledger"))
             elif key in owned and _points_at(dest, Path(owned[key]["target"])):
                 actions.append(Action(
                     "retarget", dest, want.target, harnesses, want.source, f"was {_link_text(dest)}",
+                ))
+            elif key not in owned and _adoptable(dest, roots):
+                actions.append(Action(
+                    "retarget", dest, want.target, harnesses, want.source,
+                    f"left by an old linker; was {_link_text(dest)}",
                 ))
             else:
                 actions.append(Action(
@@ -164,10 +253,17 @@ def plan(wants: list[Want], ledger: dict) -> list[Action]:
                     if key not in owned else f"changed to {_link_text(dest)} since it was linked",
                 ))
         else:
-            what = "directory" if dest.is_dir() else "file"
-            actions.append(Action(
-                "skip", dest, want.target, harnesses, want.source, f"a real {what} is in the way",
-            ))
+            shape, old = _per_file(dest, roots) if dest.is_dir() else ("other", None)
+            if shape == "per-file":
+                actions.append(Action(
+                    "migrate", dest, want.target, harnesses, want.source,
+                    f"per-file links into {old}", old,
+                ))
+            else:
+                what = "directory" if dest.is_dir() else "file"
+                actions.append(Action(
+                    "skip", dest, want.target, harnesses, want.source, f"a real {what} is in the way",
+                ))
     for key, entry in owned.items():
         if key in wanted:
             continue
@@ -181,7 +277,48 @@ def plan(wants: list[Want], ledger: dict) -> list[Action]:
         else:
             actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
                                   "changed since it was linked; dropped from the ledger"))
+    # Links an old linker left in a scanned folder that nothing above has dealt with.
+    found: dict[str, list[str]] = {}
+    for harness, folders in (scan_roots or {}).items():
+        for folder in folders:
+            if not folder.is_dir():
+                continue
+            for entry in sorted(folder.iterdir()):
+                key = str(entry)
+                if entry.name.startswith(".") or key in wanted or key in owned:
+                    continue
+                if harness not in found.setdefault(key, []):
+                    found[key].append(harness)
+    for key, harnesses in found.items():
+        dest = Path(key)
+        if dest.is_symlink():
+            if _adoptable(dest, roots):
+                actions.append(Action("remove", dest, _pointed(dest), harnesses, None,
+                                      "left by an old linker; no longer wanted"))
+            else:
+                actions.append(Action("skip", dest, None, harnesses, None,
+                                      f"symlink to {_link_text(dest)}, not made by agt skills"))
+        elif dest.is_dir():
+            shape, old = _per_file(dest, roots)
+            if shape == "per-file":
+                actions.append(Action("remove", dest, old, harnesses, None,
+                                      "per-file links left by an old linker; no longer wanted", old))
+            elif shape == "mixed":
+                actions.append(Action("skip", dest, None, harnesses, None,
+                                      "a real directory mixing old links with other files"))
     return actions
+
+
+def _clear_per_file(dest: Path, skill: Path) -> None:
+    """Delete an old per-file install: its links, then the empty folder. Re-checked first, so a
+    real file put there since the plan is never deleted."""
+    roots = [skill.parent]
+    shape, old = _per_file(dest, roots)
+    if shape != "per-file" or old != skill:
+        raise OSError(f"{dest} changed since the plan; left as it is")
+    for entry in dest.iterdir():
+        os.unlink(entry)
+    dest.rmdir()
 
 
 def _entry(action: Action) -> dict:
@@ -219,9 +356,17 @@ def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = N
                 links.append(_entry(action))
             elif action.kind == "noop" and str(action.dest) in owned:
                 links.append(_entry(action))
+            elif action.kind == "adopt":
+                links.append(_entry(action))
+            elif action.kind == "migrate":
+                _clear_per_file(action.dest, action.old)
+                os.symlink(action.target, action.dest)
+                links.append(_entry(action))
             elif action.kind == "remove":
                 # Re-check right before deleting: only our own link, never what replaced it.
-                if action.dest.is_symlink() and _points_at(action.dest, action.target):
+                if action.old is not None and not action.dest.is_symlink() and action.dest.is_dir():
+                    _clear_per_file(action.dest, action.old)
+                elif action.dest.is_symlink() and _points_at(action.dest, action.target):
                     os.unlink(action.dest)
         except OSError as exc:
             # Keep going, so the ledger still records every link that was made.
@@ -314,12 +459,12 @@ def main(argv: list[str], root: Path | None = None) -> int:
         wants, warnings = collect(manifest, cfg, config_file, root, home)
         path = ledger_path(home=home)
         ledger = load_ledger(path)
+        actions = plan(wants, ledger, adopt_roots(cfg, config_file, root), scan_roots(manifest, cfg, home))
     except (user_config.ConfigError, LedgerError, OSError, ValueError) as exc:
         print(f"agt skills: {exc}", file=sys.stderr)
         return 1
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
-    actions = plan(wants, ledger)
     for action in actions:
         line = _line(action)
         if command == "status":
