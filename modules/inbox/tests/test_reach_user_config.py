@@ -17,6 +17,21 @@ def _config(tmp_path, monkeypatch, text):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
 
 
+def _enabled_providers():
+    """Provider per harness listed in manifest [enabled], the fallback's expected result."""
+    manifest = tomllib.loads((ROOT / "manifest.toml").read_text(encoding="utf-8"))
+    listed = manifest["enabled"]["harnesses"]
+    want = {}
+    for harness, spec in manifest["harness"].items():
+        if harness not in listed:
+            continue
+        for route in spec.get("engines", {}).values():
+            if route.get("provider"):
+                want[harness] = route["provider"]
+                break
+    return want
+
+
 def test_cursor_only_config_gives_only_cursor(tmp_path, monkeypatch):
     _config(tmp_path, monkeypatch, 'harnesses = ["cursor"]\n')
     assert reach._load_providers() == {"cursor": "cursor-plan"}
@@ -35,15 +50,11 @@ def test_standalone_copy_without_user_config_reads_enabled(tmp_path, monkeypatch
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    manifest = tomllib.loads((ROOT / "manifest.toml").read_text(encoding="utf-8"))
-    listed = manifest["enabled"]["harnesses"]
-    want = {}
-    for harness, spec_ in manifest["harness"].items():
-        if harness not in listed:
-            continue
-        for route in spec_.get("engines", {}).values():
-            if route.get("provider"):
-                want[harness] = route["provider"]
-                break
+    want = _enabled_providers()
     assert module._load_providers() == want
     assert len(want) > 1
+
+
+def test_unreadable_config_falls_back_to_enabled(tmp_path, monkeypatch):
+    _config(tmp_path, monkeypatch, "harnesses = [\n")
+    assert reach._load_providers() == _enabled_providers()

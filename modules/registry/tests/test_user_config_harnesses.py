@@ -51,3 +51,13 @@ def test_standalone_copy_without_user_config_reads_enabled(tmp_path, monkeypatch
     }
     assert session_env == want
     assert len(want) > 1
+
+
+def test_unreadable_config_falls_back_to_enabled(tmp_path, monkeypatch):
+    _config(tmp_path, monkeypatch, "harnesses = [\n")
+    session_env, _ = constants._load_registry()
+    manifest = tomllib.loads((ROOT / "manifest.toml").read_text(encoding="utf-8"))
+    assert set(session_env) == {
+        harness for harness in manifest["enabled"]["harnesses"]
+        if manifest["harness"][harness].get("engines", {}).get(harness, {}).get("session_env")
+    }
