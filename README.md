@@ -9,7 +9,7 @@ git clone https://github.com/tjdsneto/agent-tools.git ~/projects/agent-tools
 cd ~/projects/agent-tools && ./install.sh
 ```
 
-macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, wires the module hooks (registry presence, secret-guard, skill-sauce) into the enabled harnesses, builds the Python modules' virtualenvs, and loads the launchd agents. Claude Code presence needs the `claude` CLI on `PATH` during the install (it runs `claude plugin install agent-registry@agent-registry`); without it, the install prints that command to run later.
+macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, wires the module hooks (registry presence, secret-guard, skill-sauce) into the enabled harnesses, builds the Python modules' virtualenvs, and loads the launchd agents. Claude Code presence needs the `claude` CLI on `PATH` during the install (it runs `claude plugin install agent-registry@agent-registry`); without it, the install prints that command to run later. What another person's Mac still needs, and how to check an install on a fresh account, is in `docs/install-acceptance.md`.
 
 ## The tools
 
