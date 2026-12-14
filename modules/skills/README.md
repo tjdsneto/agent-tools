@@ -1,0 +1,40 @@
+# agt skills
+
+Links skills into every harness this machine enabled: agent-tools' own `skills/` first, then each folder the user declares. Each link is one directory symlink, `<skill_root>/<name> -> <source>/<name>`, so a skill's `references/`, `scripts/` and other files come along with it. Edits in a source are live.
+
+```
+agt skills install [--dry-run]   # link, retarget and clean up; --dry-run prints the plan and changes nothing
+agt skills status                # the same plan, with each link's source and harnesses
+```
+
+Each line is `<kind> <name> <dest> -> <target>  (<reason>)`, where kind is `create`, `noop`, `retarget`, `skip` or `remove`. Warnings (a missing source, a name two providers both have) go to stderr.
+
+## Config
+
+`$XDG_CONFIG_HOME/agent-tools/config.toml`, default `~/.config/agent-tools/config.toml`, read by `lib/user_config.py`. With no config, `install` detects the harnesses (a binary on `PATH`, or the parent of a skill root exists) and writes a starter. It never rewrites an existing config, file or symlink.
+
+```toml
+harnesses = ["claude", "cursor"]       # names from manifest.toml [harness.*]
+
+[harness.claude]                       # optional: a different skill root on this machine
+skill_root = "~/elsewhere/skills"
+
+[[skills.source]]                      # a folder of <name>/SKILL.md skills
+path = "~/my-skills"                   # relative paths resolve against the config file's real location
+engines = ["claude"]                   # optional; omitted = every enabled harness that takes user sources
+```
+
+- agent-tools' own skills go where `[skill.<name>].engines` in `manifest.toml` says.
+- A harness with `user_sources = false` in the manifest (Hermes) takes a source only when the source's `engines` names it. Hermes is linked only when its skill root exists.
+- In a source, only `<name>/SKILL.md` folders count; names starting with `.` and folders without a `SKILL.md` are ignored.
+- The first provider of a name wins at each destination; the later one is skipped with a warning naming both paths.
+
+## The ledger
+
+`$XDG_STATE_HOME/agent-tools/skill-links.json`, default `~/.local/state/agent-tools/skill-links.json`:
+
+```json
+{"version": 1, "links": [{"dest": "...", "target": "...", "source": "agent-tools", "harnesses": ["claude"]}]}
+```
+
+One entry per destination; `source` is `agent-tools` or the source path as written in the config. Only a link in the ledger is ever retargeted or removed, and only while it still points where the ledger says. Anything else at a destination (a real file or folder, someone else's link) is skipped and left alone, and the linker never writes inside a symlinked folder. A ledger entry that is no longer wanted (skill deleted, source or harness removed, root moved) is removed on the next run. The file is replaced atomically.
