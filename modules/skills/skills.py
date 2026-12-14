@@ -2,8 +2,10 @@
 """agt skills: link agent-tools' skills and the user's skill folders into each enabled harness.
 
 Every link is a directory symlink <skill_root>/<name> -> <source>/<name>. Each link this
-tool makes is recorded in a ledger; only ledger entries are ever retargeted or removed.
+tool makes is recorded in a ledger. Legacy installs from declared sources can also be adopted.
 """
+
+from __future__ import annotations
 
 import sys
 
@@ -43,6 +45,8 @@ class Action(NamedTuple):
     reason: str
     # migrate, and remove of a per-file folder: the skill folder its links point into.
     old: Path | None = None
+    blocked: bool = False
+    replacements: tuple[Action, ...] = ()
 
 
 def _accepts_user_sources(spec: dict) -> bool:
@@ -70,7 +74,7 @@ def harness_roots(manifest: dict, cfg: dict | None, home: Path) -> dict[str, Pat
         if skill_root is None:
             continue
         # Hermes is linked only when it is installed.
-        if harness == "hermes" and not skill_root.is_dir():
+        if harness == "hermes" and not (skill_root.is_dir() or skill_root.is_symlink()):
             continue
         roots[harness] = skill_root
     return roots
@@ -208,6 +212,83 @@ def _per_file(folder: Path, roots: list[Path]) -> tuple[str, Path | None]:
     return "mixed", None
 
 
+def _symlinked_directory(path: Path) -> Path | None:
+    return next((folder for folder in (*reversed(path.parents), path) if folder.is_symlink()), None)
+
+
+def _uses_install(path: Path, install: Path) -> bool:
+    """Check whether path reaches the old install while resolving symlinks."""
+    current = Path(path.anchor)
+    pending = list(reversed(path.parts[1:]))
+    followed = 0
+    while pending:
+        part = pending.pop()
+        if part == "..":
+            current = current.parent
+            continue
+        entry = current / part
+        if entry == install:
+            return True
+        text = _link_text(entry)
+        if text is None:
+            current = entry
+            continue
+        followed += 1
+        if followed > 40:
+            return True
+        target = Path(text)
+        if target.is_absolute():
+            current = Path(target.anchor)
+            target = target.relative_to(current)
+        pending.extend(reversed(target.parts))
+    return False
+
+
+def _usable_replacement(action: Action, legacy: Path) -> bool:
+    skill_md = action.dest / "SKILL.md"
+    return (
+        not _symlinked_directory(action.dest.parent)
+        and _points_at(action.dest, action.target)
+        and skill_md.is_file()
+        and not _uses_install(skill_md, legacy)
+    )
+
+
+def _guard_legacy_removals(
+    actions: list[Action], wanted: set[str], scan_roots: dict[str, list[Path]],
+) -> list[Action]:
+    planned = {action.dest: action for action in actions if str(action.dest) in wanted}
+    # A folder can be the legacy root for more than one harness.
+    current_roots: dict[Path, set[Path]] = {}
+    for folders in scan_roots.values():
+        for legacy in folders[1:]:
+            current_roots.setdefault(legacy, set()).add(folders[0])
+    for index, action in enumerate(actions):
+        if action.kind != "remove" or action.dest.parent not in current_roots:
+            continue
+        replacements = tuple(
+            planned[dest] for root in sorted(current_roots[action.dest.parent])
+            if (dest := root / action.dest.name) in planned
+        )
+        if not replacements:
+            continue
+        blocked = next((
+            replacement for replacement in replacements
+            if replacement.kind == "skip"
+            or _uses_install(replacement.target / "SKILL.md", action.dest)
+            or (replacement.kind in ("noop", "adopt") and not _usable_replacement(replacement, action.dest))
+        ), None)
+        if blocked is not None:
+            actions[index] = action._replace(
+                kind="skip", blocked=True, reason=f"kept legacy install; replacement unavailable at {blocked.dest}",
+            )
+        else:
+            actions[index] = action._replace(
+                replacements=replacements, reason="left by an old linker; remove after replacement is usable",
+            )
+    return actions
+
+
 def plan(
     wants: list[Want],
     ledger: dict,
@@ -228,7 +309,11 @@ def plan(
         dest, key = want.dest, str(want.dest)
         wanted.add(key)
         harnesses = list(want.harnesses)
-        if not os.path.lexists(dest):
+        symlinked = _symlinked_directory(dest.parent)
+        if symlinked is not None:
+            actions.append(Action("skip", dest, want.target, harnesses, want.source,
+                                  f"skill root passes through symlinked directory {symlinked}", blocked=True))
+        elif not os.path.lexists(dest):
             actions.append(Action("create", dest, want.target, harnesses, want.source, "new"))
         elif dest.is_symlink():
             if _points_at(dest, want.target):
@@ -269,7 +354,11 @@ def plan(
             continue
         dest, target = Path(key), Path(entry["target"])
         harnesses = list(entry.get("harnesses", []))
-        if not os.path.lexists(dest):
+        symlinked = _symlinked_directory(dest.parent)
+        if symlinked is not None:
+            actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
+                                  f"skill root passes through symlinked directory {symlinked}", blocked=True))
+        elif not os.path.lexists(dest):
             actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
                                   "already gone; dropped from the ledger"))
         elif dest.is_symlink() and _points_at(dest, target):
@@ -279,8 +368,12 @@ def plan(
                                   "changed since it was linked; dropped from the ledger"))
     # Links an old linker left in a scanned folder that nothing above has dealt with.
     found: dict[str, list[str]] = {}
+    blocked_roots: dict[Path, list[str]] = {}
     for harness, folders in (scan_roots or {}).items():
         for folder in folders:
+            if _symlinked_directory(folder):
+                blocked_roots.setdefault(folder, []).append(harness)
+                continue
             if not folder.is_dir():
                 continue
             for entry in sorted(folder.iterdir()):
@@ -289,6 +382,9 @@ def plan(
                     continue
                 if harness not in found.setdefault(key, []):
                     found[key].append(harness)
+    for folder, harnesses in blocked_roots.items():
+        actions.append(Action("skip", folder, None, harnesses, None,
+                              "skill root passes through a symlinked directory", blocked=True))
     for key, harnesses in found.items():
         dest = Path(key)
         if dest.is_symlink():
@@ -306,19 +402,46 @@ def plan(
             elif shape == "mixed":
                 actions.append(Action("skip", dest, None, harnesses, None,
                                       "a real directory mixing old links with other files"))
-    return actions
+    return _guard_legacy_removals(actions, wanted, scan_roots or {})
 
 
-def _clear_per_file(dest: Path, skill: Path) -> None:
-    """Delete an old per-file install: its links, then the empty folder. Re-checked first, so a
-    real file put there since the plan is never deleted."""
-    roots = [skill.parent]
-    shape, old = _per_file(dest, roots)
-    if shape != "per-file" or old != skill:
+def _check_per_file(dest: Path, skill: Path) -> None:
+    if dest.is_symlink() or not dest.is_dir() or _per_file(dest, [skill.parent]) != ("per-file", skill):
         raise OSError(f"{dest} changed since the plan; left as it is")
+
+
+def _clear_per_file(dest: Path) -> None:
     for entry in dest.iterdir():
-        os.unlink(entry)
+        if not entry.is_symlink():
+            raise OSError(f"{entry} is no longer a symlink; left as it is")
+        entry.unlink()
     dest.rmdir()
+
+
+def _migrate_per_file(dest: Path, target: Path, old: Path) -> None:
+    # Prepare the replacement before moving the working install aside. Keep the backup if
+    # restoration itself fails, so the user's links remain recoverable.
+    staging = Path(tempfile.mkdtemp(prefix=f".{dest.name}.agt-skills-", dir=dest.parent))
+    replacement = staging / "replacement"
+    backup = staging / "previous"
+    try:
+        replacement.symlink_to(target)
+        skill_md = replacement / "SKILL.md"
+        if not skill_md.is_file() or _uses_install(skill_md, dest):
+            raise OSError(f"{target} has no usable SKILL.md independent of {dest}")
+        _check_per_file(dest, old)
+        dest.rename(backup)
+        try:
+            replacement.replace(dest)
+        except OSError:
+            if not os.path.lexists(dest):
+                backup.rename(dest)
+            raise
+        _clear_per_file(backup)
+    finally:
+        replacement.unlink(missing_ok=True)
+        if not os.path.lexists(backup):
+            staging.rmdir()
 
 
 def _entry(action: Action) -> dict:
@@ -347,6 +470,13 @@ def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = N
     links = []
     for action in actions:
         try:
+            if action.kind == "skip":
+                if action.blocked:
+                    raise OSError(action.reason)
+                continue
+            symlinked = _symlinked_directory(action.dest.parent)
+            if symlinked is not None:
+                raise OSError(f"skill root passes through symlinked directory {symlinked}")
             if action.kind == "create":
                 action.dest.parent.mkdir(parents=True, exist_ok=True)
                 os.symlink(action.target, action.dest)
@@ -359,13 +489,16 @@ def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = N
             elif action.kind == "adopt":
                 links.append(_entry(action))
             elif action.kind == "migrate":
-                _clear_per_file(action.dest, action.old)
-                os.symlink(action.target, action.dest)
+                _migrate_per_file(action.dest, action.target, action.old)
                 links.append(_entry(action))
             elif action.kind == "remove":
                 # Re-check right before deleting: only our own link, never what replaced it.
-                if action.old is not None and not action.dest.is_symlink() and action.dest.is_dir():
-                    _clear_per_file(action.dest, action.old)
+                for replacement in action.replacements:
+                    if not _usable_replacement(replacement, action.dest):
+                        raise OSError(f"kept legacy install; replacement unavailable at {replacement.dest}")
+                if action.old is not None:
+                    _check_per_file(action.dest, action.old)
+                    _clear_per_file(action.dest)
                 elif action.dest.is_symlink() and _points_at(action.dest, action.target):
                     os.unlink(action.dest)
         except OSError as exc:
@@ -374,7 +507,7 @@ def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = N
             if failures is not None:
                 failures.append(action)
             # A link we owned and could not change is still ours, pointing where it did.
-            if action.kind in ("remove", "retarget") and str(action.dest) in owned:
+            if str(action.dest) in owned:
                 links.append(owned[str(action.dest)])
     return {"version": LEDGER_VERSION, "links": links}
 

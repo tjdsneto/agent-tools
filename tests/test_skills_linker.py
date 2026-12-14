@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from modules.skills import skills  # noqa: E402
@@ -491,6 +492,202 @@ def test_legacy_cursor_root_moves(w):
     assert not any(e["dest"].startswith(str(legacy)) for e in ledger(w)), ledger(w)
     code, out, _ = run(w)
     assert code == 0 and kinds(out) == ["noop"] * 4, out
+
+
+def assert_symlinked_root_is_skipped(w, root, harness):
+    default_config(w, harnesses=(harness,))
+    outside = w["tmp"] / "outside"
+    outside.mkdir()
+    (outside / "retired").symlink_to(w["source"] / "beta")
+    (outside / "notes").write_bytes(b"leave this alone")
+    root.parent.mkdir(parents=True)
+    root.symlink_to(outside, target_is_directory=True)
+    before = snapshot(outside)
+
+    code, out, err = run(w, "install", "--dry-run")
+    assert code == 0, err
+    assert line_for(out, root).startswith("skip"), out
+    assert snapshot(outside) == before
+    code, out, err = run(w)
+    assert code == 1 and "symlink" in out, (code, out, err)
+    assert root.is_symlink() and snapshot(outside) == before
+
+
+def test_symlinked_current_root_is_skipped(w):
+    assert_symlinked_root_is_skipped(w, w["home"] / ".claude/skills", "claude")
+
+
+def test_symlinked_legacy_root_is_skipped(w):
+    assert_symlinked_root_is_skipped(w, w["home"] / ".cursor/skills-cursor", "cursor")
+
+
+def legacy_beta(w, target=None):
+    old = w["home"] / ".cursor/skills-cursor/beta"
+    old.parent.mkdir(parents=True)
+    old.symlink_to(target or w["source"] / "beta")
+    return old, w["home"] / ".cursor/skills/beta"
+
+
+def test_legacy_link_survives_blocked_destination(w):
+    default_config(w, harnesses=("cursor",))
+    old, dest = legacy_beta(w)
+    dest.parent.mkdir(parents=True)
+    before = snapshot(old.parent)
+    for shape in ("file", "directory", "foreign link"):
+        if shape == "file":
+            dest.write_bytes(b"real file")
+        elif shape == "directory":
+            dest.mkdir()
+        else:
+            dest.symlink_to(w["tmp"] / "foreign")
+        code, out, err = run(w, "install", "--dry-run")
+        assert code == 0, err
+        assert line_for(out, old).startswith("skip"), out
+        code, out, err = run(w)
+        assert code == 1 and line_for(out, dest).startswith("skip"), (code, out, err)
+        assert snapshot(old.parent) == before
+        if shape == "directory":
+            dest.rmdir()
+        else:
+            dest.unlink()
+    assert run(w)[0] == 0
+    assert not old.is_symlink() and (dest / "SKILL.md").is_file()
+
+
+def test_legacy_link_survives_failed_create(w):
+    default_config(w, harnesses=("cursor",))
+    old, dest = legacy_beta(w)
+    symlink = os.symlink
+
+    def fail_create(target, path):
+        if path == dest:
+            raise OSError("injected create failure")
+        symlink(target, path)
+
+    with patch.object(skills.os, "symlink", side_effect=fail_create):
+        code, _, err = run(w)
+    assert code == 1 and "injected create failure" in err, (code, err)
+    assert old.is_symlink() and not os.path.lexists(dest)
+    assert (old / "SKILL.md").is_file()
+    assert run(w)[0] == 0 and not old.is_symlink()
+
+
+def test_legacy_dangling_link_moves_when_replacement_is_usable(w):
+    default_config(w, harnesses=("cursor",))
+    old, dest = legacy_beta(w, target=w["source"] / "retired")
+    assert old.is_symlink() and not old.exists()
+    code, out, err = run(w)
+    assert code == 0 and line_for(out, old).startswith("remove"), (code, out, err)
+    assert not old.is_symlink() and (dest / "SKILL.md").is_file()
+
+
+def test_legacy_link_into_another_harness_is_preserved(w):
+    default_config(w)
+    claude = w["home"] / ".claude/skills/beta"
+    claude.parent.mkdir(parents=True)
+    claude.symlink_to(w["source"] / "beta")
+    old, dest = legacy_beta(w, target=claude)
+    code, out, err = run(w)
+    assert code == 0 and line_for(out, old).startswith("skip"), (code, out, err)
+    assert os.readlink(old) == str(claude) and (dest / "SKILL.md").is_file()
+
+
+def test_legacy_link_survives_replacement_that_points_back_to_it(w):
+    default_config(w, harnesses=("cursor",))
+    old, dest = legacy_beta(w)
+    dest.parent.mkdir(parents=True)
+    dest.symlink_to(old)
+    code, out, err = run(w)
+    assert code == 1 and "replacement" in err, (code, out, err)
+    assert (old / "SKILL.md").is_file() and (dest / "SKILL.md").is_file()
+
+
+def test_legacy_link_survives_replacement_with_indirect_source_dependency(w):
+    default_config(w, harnesses=("cursor",))
+    original = w["source"] / "original"
+    (w["source"] / "beta").rename(original)
+    old, dest = legacy_beta(w, target=original)
+    (w["source"] / "beta").mkdir()
+    (w["source"] / "beta/SKILL.md").symlink_to(old / "SKILL.md")
+
+    code, out, err = run(w)
+    assert code == 1 and "replacement" in err, (code, out, err)
+    assert (old / "SKILL.md").is_file() and (dest / "SKILL.md").is_file()
+
+
+def test_legacy_move_to_shared_root(w):
+    default_config(w, extra='[harness.claude]\nskill_root = "~/.cursor/skills"\n')
+    old, dest = legacy_beta(w)
+    code, out, err = run(w)
+    assert code == 0, err
+    assert line_for(out, old).startswith("remove"), out
+    assert not old.is_symlink() and (dest / "SKILL.md").is_file()
+    assert [e["harnesses"] for e in ledger(w) if e["dest"] == str(dest)] == [["claude", "cursor"]]
+
+
+def test_per_file_folder_survives_failed_replacement(w):
+    default_config(w, harnesses=("claude",))
+    dest = w["home"] / ".claude/skills/alpha"
+    per_file_dir(dest, w["root"] / "skills/alpha", names=("SKILL.md",))
+    before = snapshot(dest.parent)
+    with patch.object(skills.os, "symlink", side_effect=OSError("injected create failure")):
+        code, _, err = run(w)
+    assert code == 1 and "injected create failure" in err, (code, err)
+    assert snapshot(dest.parent) == before
+
+
+def test_per_file_folder_is_restored_if_swap_fails(w):
+    write_config(w, 'harnesses = ["claude"]\n')
+    dest = w["home"] / ".claude/skills/alpha"
+    per_file_dir(dest, w["root"] / "skills/alpha", names=("SKILL.md",))
+    before = snapshot(dest.parent)
+    replace = os.replace
+
+    def fail_swap(source, target):
+        if target == dest:
+            raise OSError("injected swap failure")
+        replace(source, target)
+
+    with patch.object(skills.os, "replace", side_effect=fail_swap):
+        code, _, err = run(w)
+    assert code == 1 and "injected swap failure" in err, (code, err)
+    assert snapshot(dest.parent) == before
+
+
+def test_owned_link_under_symlinked_root_keeps_ledger_entry(w):
+    default_config(w, harnesses=("claude",))
+    assert run(w)[0] == 0
+    before_ledger = ledger(w)
+    root = w["home"] / ".claude/skills"
+    outside = w["tmp"] / "outside"
+    root.rename(outside)
+    root.symlink_to(outside)
+    before = snapshot(outside)
+
+    default_config(w, harnesses=())
+    code, out, err = run(w)
+    assert code == 1 and "symlinked" in out, (code, out, err)
+    assert snapshot(outside) == before and ledger(w) == before_ledger
+
+
+def test_apply_rechecks_root_after_planning(w):
+    default_config(w, harnesses=("cursor",))
+    old, dest = legacy_beta(w)
+    dest.parent.mkdir(parents=True)
+    symlink = os.symlink
+    outside = w["tmp"] / "outside"
+
+    def swap_legacy_root(target, path):
+        symlink(target, path)
+        if path == dest:
+            old.parent.rename(outside)
+            symlink(outside, old.parent)
+
+    with patch.object(skills.os, "symlink", side_effect=swap_legacy_root):
+        code, _, err = run(w)
+    assert code == 1 and "symlinked directory" in err, (code, err)
+    assert (old / "SKILL.md").is_file() and (outside / "beta").is_symlink()
+    assert (dest / "SKILL.md").is_file()
 
 
 def test_legacy_root_of_disabled_harness_untouched(w):

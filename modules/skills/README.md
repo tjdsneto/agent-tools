@@ -45,4 +45,6 @@ A link counts as this tool's own when it points straight at a skill folder in ag
 
 - A real folder whose every entry is a symlink into one skill folder of those roots is an old per-file install: `migrate` replaces it with the directory link, or `remove` deletes the links and the empty folder when nothing wants it. A folder with anything else inside (a real file, a link elsewhere) is skipped, and so is an empty one.
 - Each enabled harness's skill root is scanned, and so are its `legacy_skill_roots` in `manifest.toml` (Cursor: `~/.cursor/skills-cursor`). Nothing is ever created in a legacy root; only adopted links and per-file folders are removed from it. Cursor's own skills there are real folders and are not listed.
+- A legacy install for a skill still wanted in the new root is removed only after the replacement points to the intended source and can load its `SKILL.md` without the old install. If that check fails, the install command reports the blocked move, keeps the old install and exits with an error.
+- A skill root reached through a symlink is reported and skipped. Install exits with an error and preserves any existing ledger entries there.
 - Any other symlink in a scanned folder (the Vercel `skills` CLI's relative links, a link into an undeclared folder) is listed as `skip` and never touched.
