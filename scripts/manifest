@@ -255,7 +255,7 @@ def cmd_config_check(m):
     cfg = user_config.load(path)
     if cfg is None:
         return 0
-    errors, warnings = user_config.validate(m, cfg, path)
+    errors, warnings = user_config.validate(m, cfg, path, Path.home())
     for error in errors:
         print(f"{path}: error: {error}", file=sys.stderr)
     for warning in warnings:

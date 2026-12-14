@@ -60,12 +60,26 @@ check_invalid_override() {
       exit 1
     fi
   done
+  # Whatever stops the manifest commands, `config check` must reject too.
+  status=0
+  output=$("$ROOT/scripts/manifest" config check 2>&1) || status=$?
+  if [[ "$status" != 1 || "$output" != *"error: $diagnostic"* ]]; then
+    echo "FAIL manifest config check with $override (exit $status): $output"
+    exit 1
+  fi
 }
 
 check_invalid_override 'harness = 7' '[harness]: expected a table'
 check_invalid_override '[harness]\ncursor = 7' '[harness.cursor]: expected a table'
 check_invalid_override '[harness.cursor]\nskill_root = 7' '[harness.cursor].skill_root: expected a nonempty path string'
 check_invalid_override '[harness.cursor]\nskill_root = " "' '[harness.cursor].skill_root: expected a nonempty path string'
+check_invalid_override '[harness.cursor]\nskill_root = "~nonexistent_agt_review_user/skills"' \
+  '[harness.cursor].skill_root: cannot expand ~ in ~nonexistent_agt_review_user/skills'
+check_invalid_override '[harness.cursor]\nskill_root = "relative/skills"' \
+  '[harness.cursor].skill_root: expected an absolute path or one starting with ~'
+
+printf 'harnesses = ["cursor"]\n[harness.cursor]\nskill_root = "~/moved-skills"\n' > "$CONFIG"
+"$ROOT/scripts/manifest" config check || { echo "FAIL manifest config check rejected a ~/ skill root"; exit 1; }
 
 printf 'harnesses = ["cursor", "unknown-harness"]\n' > "$CONFIG"
 "$ROOT/scripts/manifest" harnesses --json | python3 -c \

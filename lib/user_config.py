@@ -78,16 +78,31 @@ def _skill_root_override(harness: str, override) -> str | None:
     return value
 
 
+def _override_root(harness: str, override, home: Path) -> Path | None:
+    """The user's skill root for one harness, resolved, or None when it sets none.
+
+    skill_root() and validate() both go through here, so `config check` rejects exactly
+    the overrides that would stop the manifest commands."""
+    value = _skill_root_override(harness, override)
+    if value is None:
+        return None
+    label = f"[harness.{harness}].skill_root"
+    try:
+        root = _expand_home(value, home)
+    except RuntimeError as exc:
+        raise ConfigError(f"{label}: cannot expand ~ in {value}") from exc
+    if not root.is_absolute():
+        raise ConfigError(f"{label}: expected an absolute path or one starting with ~")
+    return root
+
+
 def skill_root(manifest: dict, cfg: dict | None, harness: str, home: Path) -> Path | None:
     overrides = (cfg or {}).get("harness", {})
     if not isinstance(overrides, dict):
         raise ConfigError("[harness]: expected a table")
-    override = _skill_root_override(harness, overrides.get(harness, {}))
+    override = _override_root(harness, overrides.get(harness, {}), home)
     if override is not None:
-        try:
-            return _expand_home(override, home)
-        except RuntimeError as exc:
-            raise ConfigError(f"[harness.{harness}].skill_root: {exc}") from exc
+        return override
     value = manifest.get("harness", {}).get(harness, {}).get("skill_root")
     return _expand_home(value, home) if value else None
 
@@ -124,9 +139,13 @@ def _check_names(value, label: str, defined: dict, errors: list[str]) -> None:
     errors.extend(f"{label}: unknown harness {name}" for name in value if name not in defined)
 
 
-def validate(manifest: dict, cfg: dict, config_file: Path) -> tuple[list[str], list[str]]:
+def validate(
+    manifest: dict, cfg: dict, config_file: Path, home: Path | None = None,
+) -> tuple[list[str], list[str]]:
+    home = home or Path.home()
     errors, warnings = [], []
     defined = manifest.get("harness", {})
+    directory = config_file.resolve().parent
     _check_names(cfg.get("harnesses", []), "harnesses", defined, errors)
 
     overrides = cfg.get("harness", {})
@@ -140,18 +159,22 @@ def validate(manifest: dict, cfg: dict, config_file: Path) -> tuple[list[str], l
                 errors.append(f"[{section}]: unknown harness {harness}")
             if section == "harness":
                 try:
-                    _skill_root_override(harness, value)
+                    _override_root(harness, value, home)
                 except ConfigError as exc:
                     errors.append(str(exc))
             elif not _nonempty_path(value):
                 errors.append(f"[instructions].{harness}: expected a nonempty path string")
+            else:
+                try:
+                    _config_relative_path(value, directory)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    errors.append(f"[instructions].{harness}: {exc}")
 
     skills = cfg.get("skills", {})
     entries = skills.get("source", []) if isinstance(skills, dict) else None
     if not isinstance(entries, list):
         errors.append("skills.source: expected an array of tables")
         return errors, warnings
-    directory = config_file.resolve().parent
     for index, entry in enumerate(entries, start=1):
         label = f"skills.source #{index}"
         if not isinstance(entry, dict):

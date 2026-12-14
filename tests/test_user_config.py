@@ -95,6 +95,36 @@ def test_validate_unknown_engine_is_error_missing_path_is_warning(home):
     assert len(warnings) == 1 and str(home / "missing") in warnings[0]
 
 
+def test_unresolvable_or_relative_root_is_rejected_by_both(home):
+    for value, message in (
+        ("~nonexistent_agt_review_user/skills", "cannot expand ~ in ~nonexistent_agt_review_user/skills"),
+        ("relative/skills", "expected an absolute path or one starting with ~"),
+    ):
+        cfg = {"harnesses": ["cursor"], "harness": {"cursor": {"skill_root": value}}}
+        errors, _ = config.validate(MANIFEST, cfg, home / "config.toml", home)
+        assert errors == [f"[harness.cursor].skill_root: {message}"], errors
+        try:
+            config.skill_root(MANIFEST, cfg, "cursor", home)
+        except config.ConfigError as exc:
+            assert str(exc) == errors[0]
+        else:
+            raise AssertionError(f"skill_root accepted {value}")
+    cfg = {"harnesses": ["cursor"], "harness": {"cursor": {"skill_root": "/abs/skills"}}}
+    assert config.validate(MANIFEST, cfg, home / "config.toml", home)[0] == []
+    assert config.skill_root(MANIFEST, cfg, "cursor", home) == Path("/abs/skills")
+
+
+def test_unexpandable_instruction_and_source_paths_are_errors(home):
+    cfg = {
+        "instructions": {"claude": "~nonexistent_agt_review_user/CLAUDE.md"},
+        "skills": {"source": [{"path": "~nonexistent_agt_review_user/skills"}]},
+    }
+    errors, warnings = config.validate(MANIFEST, cfg, home / "config.toml", home)
+    assert len(errors) == 2 and warnings == [], (errors, warnings)
+    assert errors[0].startswith("[instructions].claude: ")
+    assert errors[1].startswith("skills.source #1.path: ")
+
+
 def test_write_starter_never_overwrites(home):
     path = home / "nested/config.toml"
     assert config.write_starter(path, ["cursor", "claude"])
