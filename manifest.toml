@@ -23,6 +23,7 @@ harnesses = ["claude", "cursor", "codex", "agy", "dsh", "hermes"]
 #
 # A harness gets a surface from `capabilities` and from which keys it defines:
 #   skill_root + [skill.*].engines  → global skills
+#   legacy_skill_roots              → folders agt skills cleans its old links out of
 #   instruction                     → global instruction file (setup repo)
 #   [harness.*.engines]             → agt models, registry providers, ana engines
 #   [harness.*.agents]              → ana project subagents
@@ -63,6 +64,8 @@ family = "claude"
 label = "Cursor"
 skill_root = "~/.cursor/skills"
 personal_skill_root = "~/.cursor/skills-cursor"
+# Where old linkers put links; agt skills moves the ones it owns out of it, never writes into it.
+legacy_skill_roots = ["~/.cursor/skills-cursor"]
 instruction = "~/AGENTS.md"
 instruction_source = "cursor/user-rules.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
