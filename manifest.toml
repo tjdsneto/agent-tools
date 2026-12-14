@@ -213,6 +213,14 @@ skills = []
 works_in = "C Cu Cx Ag Dsh"
 
 [[tool]]
+name = "skills"
+group = "see"
+summary = "Links agent-tools' skills and the user's own skill folders into every enabled harness, and removes only links it made."
+cli = ["agt skills"]
+skills = []
+works_in = "C Cu Cx Ag Dsh H"
+
+[[tool]]
 name = "sessions"
 group = "see"
 summary = "List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit; search transcripts by keyword, tool, or host."
