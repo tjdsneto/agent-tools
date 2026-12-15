@@ -31,6 +31,9 @@ def _ancestors() -> str:
 # drop the inner scrollbar. A sandboxed frame without same-origin can't be measured
 # from outside, so this is the only way. Measure from element boxes, not scrollHeight:
 # once the parent grows the iframe, scrollHeight can match the viewport and ratchet up.
+# It goes at the end of the page and starts once the body exists: run from the head,
+# observe(document.body) threw, and the height never followed a resize or a rotation.
+# The entry page can ask again ("measure") when it has heard nothing.
 _HEIGHT = """<script>
 (function () {
   let last = 0;
@@ -48,12 +51,20 @@ _HEIGHT = """<script>
     last = h;
     parent.postMessage({ inbox: "height", value: h }, "*");
   };
+  const start = () => {
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(report).observe(document.body);
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(report).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    }
+    report();
+  };
   addEventListener("load", report);
-  if (typeof ResizeObserver !== "undefined") new ResizeObserver(report).observe(document.body);
-  if (typeof MutationObserver !== "undefined") {
-    new MutationObserver(report).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
-  }
-  report();
+  addEventListener("resize", report);
+  addEventListener("message", (e) => {
+    if (e.source === parent && e.data && e.data.inbox === "measure") { last = 0; report(); }
+  });
+  if (document.body) start();
+  else addEventListener("DOMContentLoaded", start);
 })();
 </script>
 """
@@ -69,12 +80,20 @@ document.addEventListener("click", (e) => {
 """
 
 
+# A text file opens in the entry page's viewer. So does an image, unless the frame is
+# the whole tab or the click asks for a new tab: then its link opens the file itself.
 _ARTIFACT_BRIDGE = """<script>
 document.addEventListener("click", (e) => {
-  const el = e.target.closest && e.target.closest("[data-artifact]");
-  if (!el) return;
+  const text = e.target.closest && e.target.closest("[data-artifact]");
+  if (text) {
+    e.preventDefault();
+    parent.postMessage({ inbox: "artifact", value: text.getAttribute("data-artifact") }, "*");
+    return;
+  }
+  const image = e.target.closest && e.target.closest("a[data-image]");
+  if (!image || parent === window || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
   e.preventDefault();
-  parent.postMessage({ inbox: "artifact", value: el.getAttribute("data-artifact") }, "*");
+  parent.postMessage({ inbox: "image", value: image.getAttribute("data-image") }, "*");
 });
 </script>
 """
@@ -95,8 +114,30 @@ html { overflow: hidden; }
   border: 1px solid #d1d5db; border-radius: 10px; background: #ffffff; color: #2563eb;
   font: 600 15px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer;
 }
+/* A picture the inbox draws is a card with its file name, so a screenshot of a page
+   never reads as more of the inbox page. */
+.inbox-figure {
+  margin: 0 0 16px; padding: 8px; border: 1px solid #d1d5db; border-radius: 12px; background: #f3f4f6;
+}
+.inbox-figure > a { display: block; cursor: zoom-in; }
+.inbox-figure img, .inbox-figure video {
+  display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 6px; background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(17, 24, 39, .08);
+}
+.inbox-figure audio { display: block; width: 100%; }
+.inbox-figure figcaption {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px;
+  margin: 8px 2px 0; color: #6b7280; font: 400 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.inbox-figure figcaption b {
+  min-width: 0; color: #111827; font: 600 13px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere;
+}
 @media (prefers-color-scheme: dark) {
   .inbox-artifact { border-color: #3d434d; background: #1c2027; color: #60a5fa; }
+  .inbox-figure { border-color: #3d434d; background: #1c2027; }
+  .inbox-figure img, .inbox-figure video { box-shadow: 0 0 0 1px rgba(229, 231, 235, .12); }
+  .inbox-figure figcaption { color: #9ca3af; }
+  .inbox-figure figcaption b { color: #e5e7eb; }
 }
 </style>
 """
@@ -104,7 +145,7 @@ html { overflow: hidden; }
 
 def _document(html: str, bridge: bool = False) -> bytes:
     page = "<!doctype html>\n<meta charset=\"utf-8\">\n<base target=\"_blank\">\n"
-    page += _GROUND + _HEIGHT + _ARTIFACT_BRIDGE + (_BRIDGE if bridge else "") + (html or "")
+    page += _GROUND + _ARTIFACT_BRIDGE + (_BRIDGE if bridge else "") + (html or "") + _HEIGHT
     return page.encode()
 
 

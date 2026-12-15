@@ -385,6 +385,8 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .frame {{ margin: 0 0 20px; }}
 .frame iframe {{ display: block; width: 100%; height: 0; border: 0; background: transparent; color-scheme: light dark; overflow: hidden; }}
 .frame p {{ margin: 6px 0 0; color: var(--mute); font-size: 14px; }}
+.frame p.frame-fail {{ margin: 0 0 6px; color: var(--ink); overflow-wrap: anywhere; }}
+.frame-fail a {{ color: var(--link); }}
 .source {{ margin: 0 0 20px; }}
 fieldset {{ border: 0; margin: 0; padding: 0; min-width: 0; }}
 legend {{ padding: 0; margin: 0 0 4px; font-weight: 600; }}
@@ -478,6 +480,13 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
 .viewer-body .viewer-note {{ margin: 0 0 12px; }}
 .viewer-text {{ margin: 0; font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap;
   overflow-wrap: anywhere; tab-size: 4; }}
+.viewer-open {{ flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: var(--link);
+  font-size: 14px; font-weight: 550; }}
+dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }}
+.viewer-pic {{ margin: 0; }}
+.viewer-pic img {{ display: block; max-width: none; height: auto; margin: 0 auto; background: #ffffff; cursor: zoom-out;
+  box-shadow: 0 0 0 1px var(--line); }}
+.viewer-pic.fit img {{ max-width: 100%; cursor: zoom-in; }}
 @media (max-width: 599px) {{
   dialog.viewer {{ width: calc(100vw - 16px); max-width: calc(100vw - 16px); max-height: calc(100dvh - 24px); }}
 }}
@@ -724,6 +733,8 @@ const viewerName = viewerDialog && viewerDialog.querySelector(".viewer-name");
 const viewerInfo = viewerDialog && viewerDialog.querySelector(".viewer-info");
 const viewerNote = viewerDialog && viewerDialog.querySelector(".viewer-note");
 const viewerText = viewerDialog && viewerDialog.querySelector(".viewer-text");
+const viewerPic = viewerDialog && viewerDialog.querySelector(".viewer-pic");
+const viewerOpen = viewerDialog && viewerDialog.querySelector(".viewer-open");
 const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? (n / 1024).toFixed(1) + " KB" : n + " bytes";
 let viewerReq = 0;
 async function openArtifact(name, href, sizeHint) {
@@ -734,6 +745,7 @@ async function openArtifact(name, href, sizeHint) {
   viewerInfo.textContent = Number.isFinite(sizeHint) ? fmtSize(sizeHint) : "";
   viewerNote.hidden = true;
   viewerNote.textContent = "";
+  showPic(false);
   viewerText.textContent = "Loading…";
   if (!viewerDialog.open) viewerDialog.showModal();
   try {
@@ -758,11 +770,56 @@ async function openArtifact(name, href, sizeHint) {
     viewerNote.hidden = false;
   }
 }
+function showPic(on) {
+  viewerDialog.classList.toggle("is-image", on);
+  viewerText.hidden = on;
+  if (viewerPic) viewerPic.hidden = !on;
+  if (viewerOpen) viewerOpen.hidden = !on;
+  if (!on && viewerPic) viewerPic.querySelector("img").removeAttribute("src");
+}
+// An image opens fitted to the window when that keeps it readable, and at its own size when fitting would
+// shrink it past half (a desktop screenshot on a phone), so it can be read by scrolling. A tap switches.
+let picSize = "";
+const setFit = (fit) => { viewerPic.classList.toggle("fit", fit); picInfo(fit); };
+const picInfo = (fit) => {
+  viewerInfo.textContent = picSize + (fit ? "Fitted · tap for actual size" : "Actual size · tap to fit");
+};
+function openImage(name, href, sizeHint) {
+  if (!viewerDialog || !viewerName || !viewerPic || !href) return;
+  ++viewerReq;
+  const img = viewerPic.querySelector("img");
+  viewerName.textContent = name;
+  picSize = Number.isFinite(sizeHint) && sizeHint > 0 ? fmtSize(sizeHint) + " · " : "";
+  viewerNote.hidden = true;
+  viewerNote.textContent = "";
+  viewerText.textContent = "";
+  setFit(true);
+  img.alt = name;
+  img.onerror = () => { viewerNote.textContent = "The image did not load. Try Open in new tab."; viewerNote.hidden = false; };
+  img.onload = () => {
+    const room = viewerDialog.querySelector(".viewer-body").clientWidth;
+    setFit(!img.naturalWidth || room / img.naturalWidth >= 0.5);
+  };
+  img.src = href;
+  viewerOpen.href = href;
+  showPic(true);
+  if (!viewerDialog.open) viewerDialog.showModal();
+  viewerDialog.querySelector(".viewer-body").scrollTo(0, 0);
+}
 if (viewerDialog) {
+  if (viewerPic) viewerPic.addEventListener("click", () => setFit(!viewerPic.classList.contains("fit")));
+  viewerDialog.addEventListener("close", () => { if (viewerPic && !viewerPic.hidden) showPic(false); });
   viewerDialog.querySelector("[data-close-viewer]").addEventListener("click", () => viewerDialog.close());
   viewerDialog.addEventListener("click", (e) => { if (e.target === viewerDialog) viewerDialog.close(); });
   document.addEventListener("click", (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const pic = e.target.closest("a[data-image]");
+    if (pic) {
+      e.preventDefault();
+      const n = parseInt(pic.dataset.imageSize || "", 10);
+      openImage(pic.dataset.image, pic.href, Number.isFinite(n) ? n : NaN);
+      return;
+    }
     const link = e.target.closest("a[data-artifact]");
     if (!link) return;
     e.preventDefault();
@@ -889,6 +946,26 @@ document.querySelectorAll("[data-ticks]").forEach((el) => {
   sync();
 })();
 const frame = document.querySelector(".frame iframe");
+// A frame that never reports a height is a picture that did not load (the frame host unreachable,
+// blocked, or its script broken): say so and give its files as links, instead of an empty space.
+const frameFail = frame && frame.parentElement.querySelector(".frame-fail");
+let frameHeard = false, frameTimers = [];
+function watchFrame() {
+  if (!frame || !frameFail) return;
+  frameTimers.forEach(clearTimeout);
+  frameHeard = false;
+  frameFail.hidden = true;
+  frameTimers = [
+    setTimeout(() => { if (!frameHeard && frame.contentWindow) frame.contentWindow.postMessage({ inbox: "measure" }, "*"); }, 2500),
+    setTimeout(() => { if (!frameHeard) frameFail.hidden = false; }, 5000),
+  ];
+}
+function reloadFrame(src) {
+  frame.style.height = "";
+  frame.setAttribute("src", src);
+  watchFrame();
+}
+watchFrame();
 // A touched page keeps its fields, but the agent's picture and the conversation still catch up:
 // a newer picture has a new src, swapped into the same frame.
 async function catchUp() {
@@ -897,8 +974,10 @@ async function catchUp() {
   try { page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html"); } catch (e) { return; }
   const src = page.querySelector(".frame iframe");
   if (frame && src && src.getAttribute("src") !== frame.getAttribute("src")) {
-    frame.style.height = "";
-    frame.setAttribute("src", src.getAttribute("src"));
+    if (src.dataset.images) frame.dataset.images = src.dataset.images;
+    const fail = src.parentElement.querySelector(".frame-fail");
+    if (fail && frameFail) frameFail.innerHTML = fail.innerHTML;
+    reloadFrame(src.getAttribute("src"));
   }
   const now = document.querySelector(".thread"), next = page.querySelector(".thread");
   const form = document.querySelector('form[action*="/answer"]');
@@ -912,7 +991,7 @@ if (bgBox) {
   bgBox.querySelector("summary").addEventListener("click", () => {
     if (bgBox.open) return;
     requestAnimationFrame(() => {
-      if (bgBox.open && frame.getBoundingClientRect().height < 10) { frame.style.height = ""; frame.setAttribute("src", frame.getAttribute("src")); }
+      if (bgBox.open && frame.getBoundingClientRect().height < 10) reloadFrame(frame.getAttribute("src"));
     });
   });
 }
@@ -923,7 +1002,17 @@ if (frame) {
     if (e.data.inbox === "height") {
       const h = Number(e.data.value);
       if (!Number.isFinite(h) || h <= 0) return;
+      frameHeard = true;
+      if (frameFail) frameFail.hidden = true;
       frame.style.height = Math.ceil(h) + "px";
+      return;
+    }
+    // Only an image this entry has: the page builds the address itself, never from the frame's message.
+    if (e.data.inbox === "image" && typeof e.data.value === "string") {
+      let images = {};
+      try { images = JSON.parse(frame.dataset.images || "{}"); } catch (err) { return; }
+      const pic = Object.prototype.hasOwnProperty.call(images, e.data.value) ? images[e.data.value] : null;
+      if (pic && pic.url) openImage(e.data.value, pic.url, Number(pic.size));
       return;
     }
     if (e.data.inbox === "artifact" && typeof e.data.value === "string") {
@@ -1039,7 +1128,10 @@ def _artifact_anchor(entry_id: str, item: dict, inner_html: str, frame_origin: s
     else:
         target = f"{frame_origin.rstrip('/')}{artifacts.url_for(entry_id, item)}"
     cls = ' class="art-link art-chip"' if chip else ""
-    return f'<a{cls} href="{_esc(target)}" target="_blank" rel="noopener">{inner_html}</a>'
+    pic = ""
+    if item.get("kind") == "image":
+        pic = f' data-image="{_esc(name)}" data-image-size="{int(item.get("size") or 0)}"'
+    return f'<a{cls} href="{_esc(target)}" target="_blank" rel="noopener"{pic}>{inner_html}</a>'
 
 
 def _replace_bare_artifacts(
@@ -1134,27 +1226,70 @@ def _viewer_dialog() -> str:
         '<dialog class="viewer" aria-labelledby="viewer-title">'
         '<div class="viewer-head"><div class="viewer-meta">'
         '<h2 id="viewer-title" class="viewer-name"></h2><span class="viewer-info"></span></div>'
+        '<a class="viewer-open" target="_blank" rel="noopener" hidden>Open in new tab</a>'
         '<button class="btn viewer-close" type="button" data-close-viewer>Close</button></div>'
         '<div class="viewer-body"><p class="notice warn viewer-note" role="status" hidden></p>'
-        '<pre class="viewer-text"></pre></div></dialog>'
+        '<pre class="viewer-text"></pre><figure class="viewer-pic" hidden><img alt=""></figure></div></dialog>'
     )
 
 
-def _attachments(entry: dict, seen: set[str]) -> str:
-    unmentioned = [
-        item for item in (entry.get("artifacts") or [])
-        if item.get("kind") == "text" and item["name"] not in seen
-    ]
-    if not unmentioned:
-        return ""
+_KIND_LABEL = {"image": "Image", "video": "Video", "audio": "Sound", "embed": "Player"}
+
+
+def _media_href(entry_id: str, item: dict, frame_origin: str) -> str:
+    if item.get("kind") == "embed":
+        return (item.get("embed") or {}).get("link") or "#"
+    return f"{frame_origin.rstrip('/')}{artifacts.url_for(entry_id, item)}"
+
+
+def _attachments(entry: dict, seen: set[str], frame_origin: str = "", in_frame: set[str] = frozenset()) -> str:
+    """Files the text does not mention, by name. A text file the frame shows as a button is mentioned;
+    a picture is listed even when the frame draws it, so its name is on the page if the frame fails."""
+    rows = []
     eid = quote(entry["id"])
-    rows = "".join(
-        f'<li><a class="art-link" href="/e/{eid}/a/{quote(item["name"])}" '
-        f'data-artifact="{_esc(item["name"])}" data-artifact-size="{int(item.get("size") or 0)}">'
-        f'<b>{_esc(item["name"])}</b><small>{_esc(_fmt_size(int(item.get("size") or 0)))}</small></a></li>'
-        for item in unmentioned
+    for item in entry.get("artifacts") or []:
+        name, size = item["name"], int(item.get("size") or 0)
+        kind = item.get("kind")
+        if name in seen or (kind == "text" and name in in_frame):
+            continue
+        if kind == "text":
+            rows.append(
+                f'<li><a class="art-link" href="/e/{eid}/a/{quote(name)}" '
+                f'data-artifact="{_esc(name)}" data-artifact-size="{size}">'
+                f'<b>{_esc(name)}</b><small>{_esc(_fmt_size(size))}</small></a></li>'
+            )
+            continue
+        pic = f' data-image="{_esc(name)}" data-image-size="{size}"' if kind == "image" else ""
+        label = _KIND_LABEL.get(kind, "File") + (f" · {_fmt_size(size)}" if size else "")
+        rows.append(
+            f'<li><a class="art-link" href="{_esc(_media_href(entry["id"], item, frame_origin))}" '
+            f'target="_blank" rel="noopener"{pic}><b>{_esc(name)}</b><small>{_esc(label)}</small></a></li>'
+        )
+    if not rows:
+        return ""
+    return f'<section class="attachments" aria-label="Attached files"><h2>Attached files</h2><ul>{"".join(rows)}</ul></section>'
+
+
+def _frame_images(entry_id: str, items: list[dict], frame_origin: str) -> str:
+    """The images the frame may ask the page to open: the page builds each address, never the frame."""
+    images = {
+        item["name"]: {"url": _media_href(entry_id, item, frame_origin), "size": int(item.get("size") or 0)}
+        for item in items if item.get("kind") == "image"
+    }
+    return f' data-images="{_esc(json.dumps(images))}"' if images else ""
+
+
+def _frame_fail(entry_id: str, items: list[dict], src: str, frame_origin: str) -> str:
+    """One line, hidden until the frame stays silent: the picture did not load, and its files as links."""
+    links = [
+        f'<a href="{_esc(_media_href(entry_id, item, frame_origin))}" target="_blank" rel="noopener">{_esc(item["name"])}</a>'
+        for item in items if item.get("kind") != "text"
+    ]
+    files = f" Its files: {', '.join(links)}." if links else ""
+    return (
+        '<p class="frame-fail" role="status" hidden>The picture did not load. '
+        f'<a href="{_esc(src)}" target="_blank" rel="noopener">Open it in a new tab</a>.{files}</p>'
     )
-    return f'<section class="attachments" aria-label="Attached files"><h2>Attached files</h2><ul>{rows}</ul></section>'
 
 
 def _env_origins(name: str) -> list[str]:
@@ -2462,8 +2597,7 @@ def _entry_page(
     by_name = {item["name"]: item for item in items}
     seen_artifacts: set[str] = set()
     page_html = store.current_html(entry)
-    if page_html:
-        seen_artifacts.update(_ART_BARE.findall(page_html))
+    in_frame = set(_ART_BARE.findall(page_html)) if page_html else set()
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts)}</div>')
     has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
@@ -2478,13 +2612,14 @@ def _entry_page(
             choices = f' data-choices="{_esc(json.dumps(ids))}"'
             note = f"Click a choice in the picture to pick it {where}. Nothing is sent until you send the answer."
         material.append(
-            f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" scrolling="no" src="{_esc(src)}"{choices} title="Agent attachment"></iframe>'
-            f"<p>{_esc(note)}</p></div>"
+            f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" scrolling="no" src="{_esc(src)}"{choices}'
+            f'{_frame_images(entry["id"], items, origin)} title="Agent attachment"></iframe>'
+            f"{_frame_fail(entry['id'], items, src, origin)}<p>{_esc(note)}</p></div>"
         )
     if entry.get("detail"):
         material.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
     thread_html = _thread(entry, origin, by_name, seen_artifacts)
-    files = _attachments(entry, seen_artifacts)
+    files = _attachments(entry, seen_artifacts, origin, in_frame)
     material.append(files)
     background = "".join(material)
     if answering and background:
