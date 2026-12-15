@@ -104,7 +104,8 @@ def test_entry_layers(conn, http):
     assert 'sandbox="allow-scripts allow-popups"' in body
     assert "allow-same-origin" not in body and "allow-forms" not in body
     assert f"http://127.0.0.1:8798/h/{e['id']}" in body
-    assert "Reference only. Answer below." in body
+    # An open question puts the answer first; the picture sits in Background under it.
+    assert "Reference only. Answer above." in body and '<details class="bg" open>' in body
 
 
 def test_a_foreign_tailscale_login_is_forbidden(conn, http, monkeypatch):
@@ -350,7 +351,7 @@ def test_entry_page_lists_the_feed_beside_it_and_marks_the_current_one(conn, htt
     a = store.create_entry(conn, "ask", validate_request({"title": "First", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     b = store.create_entry(conn, "ask", validate_request({"title": "Second", "control": CHOICE}, "ask"), engine="claude", session_id="s-2")
     _, body = _get(http, f"/e/{b['id']}")
-    assert '<body class="split">' in body and 'id="inbox-pane"' in body
+    assert '<body class="entry split">' in body and 'id="inbox-pane"' in body
     assert 'class="pane-toggle"' in body and 'aria-controls="inbox-pane"' in body
     assert 'class="pane-resize"' in body
     assert 'class="pane-scrim"' in body

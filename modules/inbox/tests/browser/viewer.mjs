@@ -104,6 +104,8 @@ if (hasFrame) {
 		"(() => { const d = document.querySelector('dialog.viewer');"
 		+ " if (d) { d.querySelector('.viewer-name').textContent = ''; d.querySelector('.viewer-text').textContent = ''; } })()",
 	);
+	// On a phone an open question's picture sits in a closed Background; open it as a person would.
+	await evaluate("(() => { const bg = document.querySelector('details.bg'); if (bg && !bg.open) bg.querySelector('summary').click(); })()");
 	let frameReady = false;
 	for (let i = 0; i < 50 && !frameReady; i++) {
 		frameReady = await evaluate(

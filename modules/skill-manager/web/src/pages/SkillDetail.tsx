@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { AgentCallout } from '../components/AgentCallout'
 import { DecisionButtons } from '../components/DecisionButtons'
 import { HarnessContent } from '../components/HarnessContent'
+import { LifecycleBadge } from '../components/LifecycleBadge'
 import { ProvenanceBadge } from '../components/ProvenanceBadge'
 import { ProvenancePanel } from '../components/ProvenancePanel'
 import { SkillFileTree } from '../components/SkillFileTree'
@@ -14,6 +15,7 @@ import {
   loadMeta,
   saveDecisions,
 } from '../decisions'
+import { kindOf, lifecycleLabel } from '../lifecycle'
 import type { AppData, DecisionMeta, Group, Scope, Skill, ValueState } from '../types'
 
 type Props = { data: AppData }
@@ -73,6 +75,8 @@ export function SkillDetail({ data }: Props) {
     .sort((a, b) => a.name.localeCompare(b.name))
   const proposed = data.scope_overrides?.[skill.name]?.scope || g.scope_proposal
   const scope = meta.scopes[skill.id] || meta.groupScopes[g.id] || ('' as Scope | '')
+  const kind = kindOf(skill)
+  const life = lifecycleLabel(data, kind)
 
   return (
     <main className="page skill-detail">
@@ -119,6 +123,21 @@ export function SkillDetail({ data }: Props) {
           onChange={(v) => setValue(skill.id, v)}
         />
         {savedNote && <p className="muted">{savedNote}</p>}
+      </section>
+
+      <section className="detail-panel">
+        <h2>Ciclo de vida</h2>
+        <p className="life-line">
+          <LifecycleBadge data={data} skill={skill} showUnknown />
+          <span className="muted">{kind === 'unknown' ? life.description : `Expira ${life.expires}.`}</span>
+        </p>
+        {skill.lifecycle?.why ? (
+          <p className="life-why">{skill.lifecycle.why}</p>
+        ) : (
+          <p className="muted">
+            Um agente com a skill <code>skill-manager</code> registra o tipo e o porquê.
+          </p>
+        )}
       </section>
 
       <section className="detail-panel">

@@ -21,6 +21,9 @@ SOURCE_KINDS = {"ana-issue", "github-issue", "github-pr", "file"}
 POST_SOURCE_KEYS = {"kind", "ref", "url"}
 LEGACY_ISSUE = re.compile(r"(?:(?P<project>[^#/\s]+)[#/\s]+)?(?P<id>[0-9]+)")
 TOPIC_ID = re.compile(r"tp-[a-z0-9]+")
+# A shared blocker's key, e.g. "ana:main-checkout-dirty". One token, so two askers cannot
+# spell the same blocker two ways with different spacing.
+BLOCKER_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}")
 
 
 def _options(ctype: str, options: Any) -> list[dict]:
@@ -120,7 +123,7 @@ UPDATE_FIELDS = ("title", "summary", "detail", "html")
 
 
 def validate_update(raw: Any, *, allow_empty: bool = False) -> dict:
-    """Fields to replace on an open question. Omitted fields stay as they are.
+    """Fields to replace on an open question or non-archived post. Omitted fields stay as they are.
     allow_empty: the update carries artifacts, so no text field is needed."""
     if not isinstance(raw, dict):
         raise ValidationError("request must be a JSON object")
@@ -245,6 +248,13 @@ def validate_request(raw: Any, kind: str, *, script: str | None = None, project:
         "expires_at": _expires(raw.get("expires_at")),
         "topic": topic,
     }
+    blocker = raw.get("blocker")
+    if blocker is not None:
+        if kind != "ask":
+            raise ValidationError("only a question takes a blocker")
+        if not (isinstance(blocker, str) and BLOCKER_KEY.fullmatch(blocker)):
+            raise ValidationError("blocker must be one token like ana:main-checkout-dirty (letters, digits, . _ : / @ -)")
+        out["blocker"] = blocker
     if kind == "ask":
         if script and not (source or topic):
             raise ValidationError("a script ask needs a source or topic")

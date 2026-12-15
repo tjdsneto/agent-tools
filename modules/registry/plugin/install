@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Point Claude Code, Codex, Cursor, Antigravity (agy), and DeepSeek Harness (dsh)
 # at this repo's plugin. Removes the old launcher symlink from tjdsneto-setup when
-# it points here. agy installs plugin/antigravity with `agy plugin install`; dsh
-# mounts a Cordis plugin into ~/.dsh/profiles (see plugin/dsh/).
+# it points here. Claude gets the plugin with `claude plugin install` (the
+# settings keys alone do not install it on a fresh HOME); agy installs plugin/antigravity
+# with `agy plugin install`; dsh mounts a Cordis plugin into ~/.dsh/profiles
+# (see plugin/dsh/). install.sh runs this; it also runs on its own.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,7 +27,8 @@ resolve_path() {
   echo "$(cd "$(dirname "$p")" && pwd)/$(basename "$p")"
 }
 
-mkdir -p "$HOME/.local/bin"
+BIN_DIR="${AGENT_TOOLS_BIN_DIR:-$HOME/.local/bin}"
+mkdir -p "$BIN_DIR"
 for _harness in $ENABLED_HARNESSES; do
   case "$_harness" in
     claude) mkdir -p "$HOME/.claude/skills" "$HOME/.claude/plugins" ;;
@@ -34,7 +37,7 @@ for _harness in $ENABLED_HARNESSES; do
     dsh) mkdir -p "$HOME/.dsh/skills" ;;
   esac
 done
-PATH_LINK="$HOME/.local/bin/agent-registry"
+PATH_LINK="$BIN_DIR/agent-registry"
 if [[ -e "$PATH_LINK" || -L "$PATH_LINK" ]]; then
   RESOLVED="$(resolve_path "$PATH_LINK")"
   if [[ "$RESOLVED" == "$AGENT_TOOLS_ROOT"/* ]]; then
@@ -249,6 +252,24 @@ if "dsh" in enabled:
         text = mod.merge_cordis_patch(existing, dsh_plugin)
         patch_path.write_text(text, encoding="utf-8")
 PY
+
+# Claude Code: the settings above name the plugin and its marketplace, but on a fresh
+# HOME `claude plugin list` does not show it until `claude plugin install` records it
+# (Claude Code 2.1.337). A directory marketplace loads in place, so a repeat install
+# only reports "already installed".
+if [[ " $ENABLED_HARNESSES " == *" claude "* ]]; then
+  if command -v claude >/dev/null; then
+    if claude plugin install agent-registry@agent-registry --scope user; then
+      echo "claude plugin: agent-registry@agent-registry installed (loads from $ROOT/plugin)"
+    else
+      echo "warning: claude plugin install failed; Claude sessions get no registry presence until it works:" >&2
+      echo "  claude plugin install agent-registry@agent-registry --scope user" >&2
+    fi
+  else
+    echo "claude not on PATH; once Claude Code is installed, run:"
+    echo "  claude plugin install agent-registry@agent-registry --scope user"
+  fi
+fi
 
 # Antigravity: a real plugin at plugin/antigravity (plugin.json + root hooks.json +
 # the agent-registry skill). `agy plugin install` copies it into

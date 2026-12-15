@@ -36,7 +36,7 @@ def test_ask_answer_get_roundtrip(inbox_db, monkeypatch, capsys):
 
 @pytest.mark.parametrize("kind, flags", [("ask", ASKER), ("post", ["--script", "nightly"])])
 def test_send_warns_about_bare_local_file_without_blocking(kind, flags, inbox_db, monkeypatch, capsys):
-    payload = {"title": "Review the rollout?", "detail": "Item: `/Users/example/projects/rollout.md`"}
+    payload = {"title": "Rollout needs review", "detail": "Item: `/Users/example/projects/rollout.md`"}
     if kind == "ask":
         payload["control"] = CHOICE
     stdin(monkeypatch, payload)
@@ -44,6 +44,7 @@ def test_send_warns_about_bare_local_file_without_blocking(kind, flags, inbox_db
     result = capsys.readouterr()
     assert json.loads(result.out)["entry"]
     assert "warning: inbox clarity: file_pointer_only" in result.err
+    assert ("warning: inbox clarity: title_missing_question_mark" in result.err) == (kind == "ask")
 
 
 def test_text_attachment_counts_as_material(inbox_db, monkeypatch, capsys, tmp_path):

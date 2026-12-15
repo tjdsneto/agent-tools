@@ -126,3 +126,36 @@ def group_rows(rows: list[dict], mode: str) -> list[Group]:
     for section in top.values():
         section.subs = _ordered(section.subs)
     return _ordered(list(top.values()))
+
+
+def blocker_of(row: dict) -> str | None:
+    """The blocker an open question waits on; None for anything else, which never clusters."""
+    if row.get("kind") == "ask" and row.get("state") == "open":
+        return row.get("blocker") or None
+    return None
+
+
+def blocked_item(row: dict) -> str:
+    """What a clustered question is blocking: its ana item, else its source's ref, else its own id."""
+    asker = row.get("asker") or {}
+    source = row.get("source") or {}
+    return str(asker.get("item") or source.get("ref") or source.get("id") or row["id"])
+
+
+def clusters(rows: list[dict]) -> list[tuple[dict, list[dict]]]:
+    """Fold open questions with the same blocker key into one entry: (lead, every question in it).
+
+    The lead is the first such row in feed order and the cluster takes its place. A row with no
+    blocker, or the only one with its key, comes back as (row, [row])."""
+    out: list[tuple[dict, list[dict]]] = []
+    at: dict[str, int] = {}
+    for row in rows:
+        key = blocker_of(row)
+        if key is None:
+            out.append((row, [row]))
+        elif key in at:
+            out[at[key]][1].append(row)
+        else:
+            at[key] = len(out)
+            out.append((row, [row]))
+    return out

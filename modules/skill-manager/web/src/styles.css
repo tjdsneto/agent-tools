@@ -881,6 +881,49 @@ label.field :is(input, select, textarea) {
   background: #fff7e8;
 }
 
+/* Lifecycle kind (ana 0126): scaffold is the one a model upgrade can retire, so it takes the warm tone. */
+.life-badge {
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.life-scaffold {
+  color: var(--amber);
+  background: #fff7e8;
+  border-color: #e2d0a4;
+}
+
+.life-knowledge {
+  color: var(--green);
+  background: #e4f3eb;
+  border-color: #b7d4c4;
+}
+
+.life-taste {
+  color: #4d5d6b;
+  background: #e8eef2;
+  border-color: #b8c4ce;
+}
+
+.life-unknown {
+  color: var(--muted);
+  background: #f3f3f1;
+  border-color: var(--line);
+}
+
+.life-line {
+  margin: 0 0 8px;
+}
+
+.life-line .life-badge {
+  margin-right: 8px;
+}
+
+.life-why {
+  margin: 0;
+  max-width: 70ch;
+}
+
 .decisions {
   display: flex;
   gap: 7px;

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from markdown_it import MarkdownIt
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, db, grouping, reach, store, topic_graph, topics
+from agent_inbox import artifacts, db, grouping, improve, reach, store, topic_graph, topics
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT, NOTIFY_CHANNEL
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.frame import bridged
@@ -135,6 +135,9 @@ main {{ max-width: var(--col); margin: 0 auto; padding: 20px max(16px, env(safe-
 .notice.err {{ background: var(--red-t); color: var(--red-i); }}
 .notice.warn {{ background: var(--amber-t); color: var(--amber-i); }}
 .notice a {{ color: inherit; font-weight: 600; }}
+.notice.blocker p {{ margin: 0; }}
+.notice.blocker .blocked {{ padding: 4px 0 0; color: inherit; }}
+.notice.blocker .blocked a {{ color: inherit; text-decoration: underline; }}
 .notice code {{ font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / .08); }}
 @media (prefers-color-scheme: dark) {{ .notice code {{ background: rgb(255 255 255 / .1); }} }}
 .chip {{ display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 13px;
@@ -242,6 +245,10 @@ select {{ min-height: 44px; padding: 0 12px; border: 1px solid var(--field); bor
 .btn.danger {{ color: var(--red-i); }}
 form.dismiss {{ margin: 0 0 20px; }}
 form.dismiss .btn {{ width: 100%; min-height: 50px; }}
+.dismiss-actions {{ display: flex; align-items: start; gap: 8px; }}
+.dismiss-actions .dismiss {{ flex: 1; }}
+.dismiss-actions .improve-split .btn {{ min-height: 50px; }}
+.dismiss-actions .improve-menu {{ left: 0; right: auto; }}
 .btn:disabled, fieldset:disabled .btn {{ opacity: .45; cursor: not-allowed; transform: none; }}
 .btn.busy {{ pointer-events: none; }}
 .btn.busy::after {{ content: ""; width: 16px; height: 16px; margin-left: 8px; flex: none; border: 2px solid currentColor;
@@ -252,6 +259,13 @@ form.dismiss .btn {{ width: 100%; min-height: 50px; }}
 .row-body {{ flex: 1; min-width: 0; }}
 .row-body.has-origin .row {{ padding-bottom: 4px; }}
 .row-origin {{ padding: 0 16px 12px 56px; }}
+.blocked {{ display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; padding: 0 16px 10px 56px;
+  color: var(--mute); font-size: 13px; }}
+.blocked a {{ display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); font-weight: 600;
+  font-variant-numeric: tabular-nums; text-decoration: none; }}
+.blocked a:hover {{ text-decoration: underline; }}
+.blocked:has(+ .row-origin) {{ padding-bottom: 2px; }}
+.pane .blocked {{ padding-left: 68px; }}
 .pane .row-origin {{ padding-left: 68px; }}
 .pane .row-body:has(.row[aria-current="page"]) {{ background: var(--line); }}
 .entry-origin {{ margin: 0 0 12px; }}
@@ -316,9 +330,47 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .meta.who > span:last-child {{ flex: 1; min-width: 0; padding-top: 3px; }}
 .meta .nw, .origin-detail .nw {{ white-space: nowrap; }}
 .meta.sub {{ margin-bottom: 16px; }}
-.meta.sub form.drop {{ margin: 0 0 0 auto; }}
-.drop .btn {{ position: relative; min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 15px; color: var(--ink); }}
-.drop .btn::after {{ content: ""; position: absolute; inset: -4px 0; }}
+.sub-actions {{ margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
+.improve-split {{ position: relative; display: inline-flex; align-items: stretch; }}
+.improve-split .improve-form {{ margin: 0; display: flex; }}
+.improve-split .btn {{ position: relative; min-height: 36px; font-size: 15px; color: var(--ink); }}
+.improve-split .btn::after {{ content: ""; position: absolute; inset: -4px 0; }}
+.improve-split .btn:focus-visible {{ z-index: 1; }}
+.improve-split .improve-main {{ padding: 0 11px 0 14px; border-radius: 18px 0 0 18px; border-right: 0; }}
+.improve-split .improve-toggle {{ min-width: 34px; padding: 0 9px 0 7px; border-radius: 0 18px 18px 0; }}
+.improve-split .improve-toggle svg {{ width: 16px; height: 16px; }}
+.improve-menu {{ position: absolute; top: calc(100% + 8px); right: 0; z-index: 3; min-width: 224px; padding: 6px;
+  border-radius: 14px; background: var(--pop); box-shadow: 0 10px 30px rgb(0 0 0 / .16), 0 2px 6px rgb(0 0 0 / .08); }}
+.improve-choice {{ display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0;
+  border-radius: 10px; background: transparent; color: var(--ink); font-size: 15px; font-weight: 550; text-align: left; cursor: pointer; }}
+.improve-choice:hover {{ background: var(--surf); }}
+.improve-status {{ display: flex; align-items: center; gap: 10px; }}
+.improve-status .spin {{ width: 16px; height: 16px; flex: none; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; animation: spin .7s linear infinite; }}
+/* The entry's "…" menu in the bar: a pill like Filters that opens a popover holding Dismiss. */
+.more-menu {{ position: relative; flex: none; }}
+.more-menu summary {{ position: relative; display: grid; place-items: center; width: 44px; height: 36px; border-radius: 18px;
+  background: var(--surf); list-style: none; cursor: pointer; }}
+.more-menu summary::-webkit-details-marker {{ display: none; }}
+.more-menu summary::after {{ content: ""; position: absolute; inset: -4px 0; }}
+.more-menu summary:hover, .more-menu[open] summary {{ background: var(--line); }}
+.more-menu summary svg {{ width: 18px; height: 18px; }}
+.more-menu .menu {{ position: absolute; top: calc(100% + 8px); right: 0; z-index: 3; display: grid; min-width: 200px; padding: 6px;
+  border-radius: 14px; background: var(--pop); box-shadow: 0 10px 30px rgb(0 0 0 / .16), 0 2px 6px rgb(0 0 0 / .08); }}
+.more-menu form {{ margin: 0; }}
+.more-menu .menu .btn {{ width: 100%; justify-content: flex-start; min-height: 44px; padding: 0 12px; border: 0; background: transparent;
+  color: var(--ink); font-size: 15px; }}
+.more-menu .menu .btn:hover {{ background: var(--surf); }}
+/* Background: the detail, the picture and the attachments, under the answer of an open question. */
+.bg {{ margin: 24px 0 0; border-top: 1px solid var(--line); }}
+.bg > summary {{ display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 12px 0; list-style: none; cursor: pointer;
+  font-weight: 600; }}
+.bg > summary::-webkit-details-marker {{ display: none; }}
+.bg > summary:hover span {{ text-decoration: underline; }}
+.bg .tw {{ flex: none; width: 18px; height: 18px; color: var(--mute); transition: transform 120ms ease-out; }}
+.bg[open] > summary .tw {{ transform: rotate(90deg); }}
+.bg-in {{ padding-top: 4px; }}
+.bg-in > :last-child {{ margin-bottom: 0; }}
 .sum {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
 .sum > :first-child {{ margin-top: 0; }} .sum > :last-child {{ margin-bottom: 0; }}
 .md > * {{ max-width: 68ch; }}
@@ -382,7 +434,7 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
 .follow .btn {{ flex: none; min-height: 48px; }}
 .review-saved {{ margin: 8px 0 0; color: var(--mute); font-size: 14px; }}
 dialog.review {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
-  width: min(32rem, calc(100vw - 32px)); }}
+  width: min(32rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); margin: auto; }}
 dialog.review::backdrop {{ background: rgba(0, 0, 0, .45); }}
 dialog.review form {{ display: flex; flex-direction: column; gap: 12px; padding: 20px; }}
 dialog.review h2 {{ margin: 0; font-size: 18px; }}
@@ -554,15 +606,26 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
 @media (max-width: 639px) {{
   .split .bar .since, .split .pane-toggle .lg {{ display: none; }}
   .split .pane-toggle {{ padding: 0 9px; }}
+  /* Filters, List, "…" and Next sit 8px apart, like the tab pills, so the picker keeps 120px at 480px. */
+  .split .bar .tools {{ gap: 8px; }}
 }}
 @media (max-width: 479px) {{
   .split .bar .proj {{ display: none; }}
 }}
+/* A phone's entry page: no view pills (Back returns to the view), so the bar is one row; Send sticks to the
+   bottom once the options are on screen, on a Paper White tray with a top hairline like the batch tray. */
+@media (max-width: 759px) {{
+  .entry {{ --bar-h: 57px; }}
+  .entry .bar .tabs {{ display: none; }}
+  form .send {{ position: sticky; bottom: 0; z-index: 1; margin: 0 -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--bg); border-top: 1px solid var(--line); }}
+  body:has(form .send) #stale {{ bottom: calc(90px + env(safe-area-inset-bottom)); }}
+}}
 @media (prefers-reduced-motion: reduce) {{
   .btn:active {{ transform: none; }}
-  .btn.busy::after {{ animation: none; border-right-color: currentColor; }}
+  .btn.busy::after, .improve-status .spin {{ animation: none; border-right-color: currentColor; }}
   .landed .ticks .t2, .answered.landed {{ animation: none; }}
-  .node .tw {{ transition: none; }}
+  .node .tw, .bg .tw {{ transition: none; }}
 }}
 </style>
 </head>
@@ -581,7 +644,8 @@ document.documentElement.classList.add("js");
 document.addEventListener("input", () => { dirty = true; });
 // Toggling a Topics branch or Runs group counts as touching the page: a reload would fold it back.
 // A click, not the toggle event: the browser fires toggle for every open branch on load. Enter and Space click too.
-document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary")) dirty = true; });
+// So does opening or closing an entry's Background: a reload would put it back.
+document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary, .bg > summary")) dirty = true; });
 // A /topics#<id> link opens that topic's branch: every fold above it, then scrolls to it. Not a touch, so no dirty.
 // A malformed fragment (#%E0) makes decodeURIComponent throw; it must not stop the rest of this script.
 let target = null;
@@ -603,20 +667,57 @@ document.addEventListener("keydown", (e) => {
   const to = keys[e.key] ? document.querySelector(keys[e.key]) : null;
   if (to) { e.preventDefault(); to.click(); }
 });
-if (filt) {
-  document.addEventListener("click", (e) => { if (filt.open && !filt.contains(e.target)) filt.open = false; });
+// The entry's "…" menu closes the same way as the filters panel.
+const more = document.querySelector(".bar .more-menu");
+[filt, more].forEach((pop) => {
+  if (!pop) return;
+  document.addEventListener("click", (e) => { if (pop.open && !pop.contains(e.target)) pop.open = false; });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && filt.open) { filt.open = false; filt.querySelector("summary").focus(); }
+    if (e.key === "Escape" && pop.open) { pop.open = false; pop.querySelector("summary").focus(); }
   });
-}
+});
 addEventListener("beforeunload", () => { leaving = true; es.close(); });
 // Answer and follow-up posts navigate away. Show progress on the clicked button and ignore a second click.
 // Do not disable it: a disabled submitter drops its name and value from the post.
-const reviewDialog = document.querySelector("dialog.review");
+const reviewDialog = document.querySelector("dialog.review:not(.improve-dialog)");
 const openReview = document.querySelector("[data-open-review]");
 if (reviewDialog && openReview) {
   openReview.addEventListener("click", () => reviewDialog.showModal());
   reviewDialog.querySelector("[data-close-review]").addEventListener("click", () => reviewDialog.close());
+}
+const impSplit = document.querySelector(".improve-split");
+const impToggle = impSplit && impSplit.querySelector("[data-improve-menu]");
+const impMenu = impSplit && impSplit.querySelector(".improve-menu");
+const impDialog = document.querySelector("dialog.improve-dialog");
+const openImp = document.querySelector("[data-open-improve]");
+const closeImpMenu = () => {
+  if (!impMenu || !impToggle) return;
+  impMenu.hidden = true;
+  impToggle.setAttribute("aria-expanded", "false");
+};
+if (impToggle && impMenu) {
+  impToggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const next = impMenu.hidden;
+    impMenu.hidden = !next;
+    impToggle.setAttribute("aria-expanded", String(next));
+  });
+  document.addEventListener("click", (e) => {
+    if (!impMenu.hidden && !impSplit.contains(e.target)) closeImpMenu();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !impMenu.hidden) { closeImpMenu(); impToggle.focus(); }
+  });
+}
+if (impDialog && openImp) {
+  openImp.addEventListener("click", () => {
+    closeImpMenu();
+    impDialog.showModal();
+    const ta = impDialog.querySelector("textarea");
+    if (ta) ta.focus();
+  });
+  impDialog.querySelector("[data-close-improve]").addEventListener("click", () => impDialog.close());
+  impDialog.addEventListener("click", (e) => { if (e.target === impDialog) impDialog.close(); });
 }
 const viewerDialog = document.querySelector("dialog.viewer");
 const viewerName = viewerDialog && viewerDialog.querySelector(".viewer-name");
@@ -675,7 +776,7 @@ document.querySelectorAll("form").forEach((form) => {
     // A button that withdraws a live question asks first; a no stops the post.
     if (btn && btn.dataset.confirm && !confirm(btn.dataset.confirm)) { e.preventDefault(); return; }
     const action = (btn && btn.getAttribute("formaction")) || form.getAttribute("action") || "";
-    if (!/\\/e\\/[^/?]+\\/(answer|followup|dismiss|review)/.test(action)) return;
+    if (!/\\/e\\/[^/?]+\\/(answer|followup|dismiss|review|improve)/.test(action)) return;
     if (form.dataset.sending) { e.preventDefault(); return; }
     form.dataset.sending = "1";
     leaving = true;
@@ -802,7 +903,18 @@ async function catchUp() {
   const now = document.querySelector(".thread"), next = page.querySelector(".thread");
   const form = document.querySelector('form[action*="/answer"]');
   if (next && now) now.replaceWith(next);
-  else if (next && form) form.after(next);
+  // A first reply goes where the server puts the thread: after Background, which follows the form.
+  else if (next && form) (document.querySelector("details.bg") || form).after(next);
+}
+// A picture that loaded inside a closed Background (a phone) measured nothing; opening it loads it again, now visible.
+const bgBox = frame && frame.closest("details.bg");
+if (bgBox) {
+  bgBox.querySelector("summary").addEventListener("click", () => {
+    if (bgBox.open) return;
+    requestAnimationFrame(() => {
+      if (bgBox.open && frame.getBoundingClientRect().height < 10) { frame.style.height = ""; frame.setAttribute("src", frame.getAttribute("src")); }
+    });
+  });
 }
 if (frame) {
   addEventListener("message", (e) => {
@@ -833,7 +945,7 @@ if (frame) {
 es.onmessage = () => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || (filt && filt.open) || document.querySelector("dialog[open]")) {
+  if (dirty || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open]")) {
     document.getElementById("stale").hidden = false;
     catchUp();
     return;
@@ -852,6 +964,11 @@ _FUNNEL = (
 _CHEVRON = (
     '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
     'stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>'
+)
+
+_CHEVRON_DOWN = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M5.5 7.5 10 12l4.5-4.5"/></svg>'
 )
 
 _CHECK = (
@@ -1356,7 +1473,7 @@ def _by_day(rows: list[dict], vq: str = "") -> str:
 def _grouped(groups: list[grouping.Group], vq: str = "", *, show_project: bool = True) -> str:
     """Group by: one section per group with a one-line heading; tree nests forked intents one level."""
     def rows(items: list[dict]) -> str:
-        return ('<ul class="list">' + "".join(_card(row, vq=vq) for row in items) + "</ul>") if items else ""
+        return ('<ul class="list">' + _cards(items, vq) + "</ul>") if items else ""
 
     def heading(group: grouping.Group, tag: str) -> str:
         project = _who(group.lead) if show_project and group.key and tag == "h2" else ""
@@ -1559,8 +1676,28 @@ _PANE_TOGGLE = (
 )
 
 
-def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "") -> str:
-    """One feed row. vq is the view its link keeps, so the entry page lists the same feed."""
+def _cards(rows: list[dict], vq: str = "") -> str:
+    """Feed rows, with open questions on the same blocker folded into one row (grouping.clusters)."""
+    return "".join(_card(lead, vq=vq, members=members) for lead, members in grouping.clusters(rows))
+
+
+def _blocked_line(members: list[dict], vq: str = "") -> str:
+    """Under a clustered row: what each question in it blocks, each a link to that question."""
+    links = "".join(
+        f'<a href="/e/{_esc(row["id"])}{_esc(vq)}" title="{_esc(row["title"])}">{_esc(grouping.blocked_item(row))}</a>'
+        for row in members
+    )
+    key = grouping.blocker_of(members[0]) or ""
+    return f'<p class="blocked" title="{_esc(key)}"><span>Blocks</span>{links}</p>'
+
+
+def _card(
+    row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "",
+    members: list[dict] | None = None,
+) -> str:
+    """One feed row. vq is the view its link keeps, so the entry page lists the same feed.
+    members: the open questions on this row's blocker, itself first; more than one makes it a cluster."""
+    cluster = members if members and len(members) > 1 else None
     pill = _session_pill(row)
     answer = row.get("answer") or {}
     said = f"You: {_shown(row, answer.get('value'))}" if row["kind"] == "ask" and answer else ""
@@ -1591,19 +1728,26 @@ def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool =
         last = f'<span class="ctx-last">{"&nbsp;› " if lead else ""}{_esc(names[-1])}</span>'
         line = f'<span class="ctx" title="{_esc(ctx[1])}">{more}{lead}{last}</span>'
     has = " has-ctx" if source or ctx else ""
+    if cluster:
+        # One box for the whole cluster: /batch splits the comma-joined ids.
+        ids, label = ",".join(m["id"] for m in cluster), f"Select the {len(cluster)} questions on this blocker"
+    else:
+        ids, label = row["id"], f"Select {row['id']}"
     box = (
-        f'<label class="pick"><input type="checkbox" name="id" value="{_esc(row["id"])}" aria-label="Select {_esc(row["id"])}"></label>'
+        f'<label class="pick"><input type="checkbox" name="id" value="{_esc(ids)}" aria-label="{_esc(label)}"></label>'
         if pick else ""
     )
     here = ' aria-current="page"' if current else ""
+    blocked = _blocked_line(cluster, vq) if cluster else ""
+    count = f'<span class="chip">{len(cluster)} questions</span>' if cluster else ""
     origin = f'<div class="row-origin">{pill}</div>' if pill else ""
-    wrapper = "row-body has-origin" if pill else "row-body"
+    wrapper = "row-body has-origin" if pill or cluster else "row-body"
     return (
         f'<li class="item">{box}<div class="{wrapper}">'
         f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>{_avatar(row, kind=True)}<b>{_esc(row["title"])}</b>{line}'
         f'<time>{_esc(_hour(row.get("created_at")) if by_day else _clock(row.get("created_at")))}</time>'
         f'<small>{meta}<span class="rid">{separator}<span class="id">{_esc(row["id"])}</span></span></small>'
-        f'<span class="chips">{_urgent(row)}{_chip(row)}</span></a>{origin}</div>'
+        f'<span class="chips">{_urgent(row)}{_chip(row)}{count}</span></a>{blocked}{origin}</div>'
         "</li>"
     )
 
@@ -1812,7 +1956,7 @@ def _feed_page(
         elif _query_value(qs, "history") == "1":
             listing = _by_day(rows, vq)
         else:
-            listing = '<ul class="list">' + "".join(_card(row, vq=vq) for row in rows) + "</ul>"
+            listing = '<ul class="list">' + _cards(rows, vq) + "</ul>"
         more = ""
         if next_cursor:
             params = {**_view(qs), "after": next_cursor}
@@ -1874,7 +2018,8 @@ def _control_fields(control: dict) -> str:
     if ctype in ("choice", "multi"):
         kind = "radio" if ctype == "choice" else "checkbox"
         fields = []
-        for opt in control.get("options") or []:
+        # The recommended option leads, its description the reason; the rest keep the asker's order.
+        for opt in sorted(control.get("options") or [], key=lambda opt: not opt.get("recommended")):
             rec = "<em>Recommended</em>" if opt.get("recommended") else ""
             checked = " checked" if opt.get("default") else ""
             desc = f"<small>{_esc(opt['description'])}</small>" if opt.get("description") else ""
@@ -1898,10 +2043,10 @@ def _control_fields(control: dict) -> str:
 def _control_buttons(control: dict) -> str:
     if control.get("type") == "approve":
         return (
-            '<div class="pair"><button class="btn primary" type="submit" name="value" value="approve">Approve</button>'
+            '<div class="pair send"><button class="btn primary" type="submit" name="value" value="approve">Approve</button>'
             '<button class="btn" type="submit" name="value" value="revise">Revise</button></div>'
         )
-    return '<button class="btn primary" type="submit">Send answer</button>' if control.get("type") else ""
+    return '<div class="send"><button class="btn primary" type="submit">Send answer</button></div>' if control.get("type") else ""
 
 
 def _closed_notice(delivery: dict) -> str:
@@ -1932,12 +2077,37 @@ def _dismissable(entry: dict) -> bool:
 WITHDRAW_CONFIRM = "Withdraw this question? The agent stops waiting for an answer."
 
 
+_DOTS = (
+    '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">'
+    '<circle cx="4.5" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15.5" cy="10" r="1.6"/></svg>'
+)
+
+
 def _drop_form(entry: dict, then: str) -> str:
-    """The Dismiss button beside the entry's state, for every entry that has no full-width one. E presses it."""
+    """The Dismiss item in the bar's "…" menu, for every entry that has no full-width one. E presses it, closed or open."""
     ask = ' data-confirm="' + _esc(WITHDRAW_CONFIRM) + '"' if entry["kind"] == "ask" and entry["state"] == "open" else ""
     return (
-        f'<form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
-        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form>'
+        f'<details class="more-menu"><summary aria-label="More actions" title="More actions">{_DOTS}</summary>'
+        f'<div class="menu"><form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
+        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form></div></details>'
+    )
+
+
+def _background(inner: str, words: int, picture: bool, files: int) -> str:
+    """The detail, the agent's picture and attachments under the answer, labeled with their size.
+
+    Rendered open, so the material is on the page with or without JS; a phone closes it before the first paint."""
+    bits = ["Background"]
+    if words:
+        bits.append(_many(words, "word"))
+    if picture:
+        bits.append("1 picture")
+    if files:
+        bits.append(_many(files, "file"))
+    return (
+        f'<details class="bg" open><summary>{_TWISTY}<span>{_esc(" · ".join(bits))}</span></summary>'
+        f'<div class="bg-in">{inner}</div></details>'
+        '<script>if (matchMedia("(max-width: 759px)").matches) document.currentScript.previousElementSibling.open = false;</script>'
     )
 
 
@@ -2044,6 +2214,56 @@ _REVIEW_TAG = (
 )
 
 
+def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
+    """Split Improve button, live status notice, and feedback modal for open asks and non-archived posts."""
+    if not improve.improvable(entry):
+        return "", "", ""
+    eid = _esc(entry["id"])
+    imp = entry.get("improve") or {}
+    imp_status = imp.get("status")
+    rounds = imp.get("rounds") or []
+    round_num = imp.get("current_round") or len(rounds) or 1
+    running = imp_status in ("starting", "running", "waiting")
+    dis = " disabled" if running else ""
+    split_button = (
+        '<div class="improve-split">'
+        f'<form class="improve-form" method="post" action="/e/{eid}/improve{then}">'
+        f'<button class="btn improve-main" type="submit"{dis}>Improve</button></form>'
+        f'<button class="btn improve-toggle" type="button" aria-haspopup="menu" aria-expanded="false" '
+        f'aria-label="More improve options" data-improve-menu{dis}>{_CHEVRON_DOWN}</button>'
+        '<div class="improve-menu" hidden role="menu">'
+        '<button class="improve-choice" type="button" role="menuitem" data-open-improve>'
+        "Improve with feedback…</button>"
+        "</div></div>"
+    )
+    status_notice = ""
+    if imp_status in ("starting", "running"):
+        status_notice = (
+            f'<p class="notice improve-status" role="status"><span class="spin" aria-hidden="true"></span>'
+            f"Improving… (round {round_num})</p>"
+        )
+    elif imp_status == "waiting":
+        status_notice = (
+            f'<p class="notice improve-status" role="status"><span class="spin" aria-hidden="true"></span>'
+            f"Improving… (round {round_num}) — waiting for the original session to reply.</p>"
+        )
+    elif imp_status == "failed":
+        err = (rounds[-1].get("error") if rounds else None) or "could not rewrite entry"
+        status_notice = (
+            f'<p class="notice err improve-status" role="alert">Improve failed (round {round_num}): {_esc(err)}</p>'
+        )
+    dialog = (
+        f'<dialog class="review improve-dialog"><form method="post" action="/e/{eid}/improve{then}">'
+        "<h2>Improve with feedback</h2>"
+        '<p class="hint">Tell the crafter what is unclear, missing, or too wordy. It will rewrite this entry.</p>'
+        '<textarea class="field" name="feedback" rows="4" placeholder="What is wrong or hard to follow?" '
+        'aria-label="Improve feedback" required></textarea>'
+        '<menu><button class="btn" type="button" data-close-improve>Cancel</button>'
+        '<button class="btn primary" type="submit">Improve</button></menu></form></dialog>'
+    )
+    return split_button, status_notice, dialog
+
+
 def _review_box(entry: dict, then: str) -> str:
     """Revisar opens a modal. The saved review stays on the entry for later skill work."""
     review = entry.get("review") or {}
@@ -2128,6 +2348,20 @@ def _on_topic(related: list[dict], vq: str = "", *, label: str = "On this topic"
     return f'<section class="ontopic" aria-label="{label}"><h2>{label}</h2><ul>{items}</ul></section>'
 
 
+def _blocker_notice(entry: dict, blocked: list[dict], vq: str = "") -> str:
+    """Above the answer form: the answer also goes to every other question on the same blocker."""
+    # Oldest first, as the feed's cluster row lists them.
+    group = sorted([entry, *blocked], key=lambda row: (str(row.get("created_at") or ""), row["id"]))
+    others = len(blocked)
+    asks = "question waits" if others == 1 else "questions wait"
+    return (
+        f'<div class="notice blocker"><p>{others} other {asks} on the same blocker '
+        f'(<code>{_esc(entry.get("blocker") or "")}</code>). Your answer goes to all {len(group)}.</p>'
+        + _blocked_line(group, vq)
+        + "</div>"
+    )
+
+
 def _step(next_id: str | None, vq: str = "") -> str:
     """The Next button: the entry after this one in the feed, or Finish, back to the inbox, at the end. J presses it.
 
@@ -2141,8 +2375,10 @@ def _entry_page(
     entry: dict, error: str | None = None, frame_origin: str | None = None, counts: tuple[int, int] = (0, 0),
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
     qs: dict | None = None, projects: list[str] = (), intents: list[tuple[str, str]] = (), sort: str = "needs",
+    blocked: list[dict] | None = None,
 ) -> str:
     """One entry. sidebar is the feed, shown beside the entry on wide screens only.
+    blocked: the other open questions on this one's blocker (store.blocked_with); the answer goes to them too.
 
     qs is the view it was opened in (parse_qs form): the side list, the bar's pills and filters,
     Back, Next and Finish all keep it."""
@@ -2165,17 +2401,29 @@ def _entry_page(
         kind = "Run notice" if activity else "Report"
     else:
         kind = "Question" if entry.get("priority") == "urgent" else "Normal priority"
-    body = ' class="split"' if sidebar is not None else ""
+    body = ' class="entry split"' if sidebar is not None else ' class="entry"'
     base = f"/e/{quote(entry['id'])}"
+    delivery = entry.get("delivery") or {}
+    # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed
+    # gets the one in the bar's "…" menu.
+    wide_dismiss = entry["kind"] == "ask" and (
+        (entry["state"] == "undelivered" and not _dismissed(entry))
+        or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
+    )
+    drop = _drop_form(entry, then) if not activity and _dismissable(entry) and not wide_dismiss else ""
     tabs, filters = _nav(qs or {}, intents, sort=sort, base=base, counts=counts)
-    tools = filters + ((_PANE_TOGGLE + _step(next_id, vq)) if sidebar is not None else _step(next_id, vq))
+    tools = filters + (_PANE_TOGGLE if sidebar is not None else "") + drop + _step(next_id, vq)
     picker = _project_picker(qs or {}, projects, base)
     parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
     if sidebar is not None:
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
         listed = listed if any(row["id"] == entry["id"] for row in listed) else [entry, *listed]
-        rows = "".join(_card(row, pick=False, current=row["id"] == entry["id"], vq=vq) for row in listed)
+        # The pane folds a blocker's questions into one row like the feed; it is current when this entry is in it.
+        rows = "".join(
+            _card(lead, pick=False, current=any(m["id"] == entry["id"] for m in members), vq=vq, members=members)
+            for lead, members in grouping.clusters(listed)
+        )
         parts.append(
             '<div class="split-body"><nav class="pane" id="inbox-pane" aria-label="Inbox entries">'
             f'<ul class="list">{rows}</ul></nav>'
@@ -2185,29 +2433,29 @@ def _entry_page(
     parts.append("<main>")
     if error:
         parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
-    delivery = entry.get("delivery") or {}
     asker = entry.get("asker") or {}
     session_id = asker.get("session_id")
     ana_agent = asker.get("agent") if (
         not session_id and entry["kind"] == "ask" and entry["state"] == "open" and asker.get("item")
     ) else None
     can_follow_up = bool(session_id or ana_agent)
-    # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed gets this one.
-    wide_dismiss = entry["kind"] == "ask" and (
-        (entry["state"] == "undelivered" and not _dismissed(entry))
-        or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
-    )
-    drop = _drop_form(entry, then) if not activity and _dismissable(entry) and not wide_dismiss else ""
+    # An open question puts its answer right under the summary; the rest moves into Background below it.
+    answering = entry["kind"] == "ask" and entry["state"] == "open"
     chips = "" if activity else _urgent(entry) + _chip(entry)
     pill = _session_pill(entry, detail=True)
     origin_meta = f'<div class="entry-origin">{pill}</div>' if pill else ""
+    improve_split, improve_status, improve_dialog = _improve_box(entry, then)
+    # Improve sits at the end of the chip line; on an unreachable question it joins the wide Dismiss below.
+    actions_html = f'<div class="sub-actions">{improve_split}</div>' if improve_split and not wide_dismiss else ""
     parts.append(
         (_question_context(entry) if entry["kind"] == "ask" else _crumbs(entry))
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
         + origin_meta
-        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{drop}</div>'
+        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{actions_html}</div>'
     )
+    if improve_status:
+        parts.append(improve_status)
     review_button, review_saved, review_dialog = _review_box(entry, then)
     origin = (frame_origin or _frame_origin()).rstrip("/")
     items = entry.get("artifacts") or []
@@ -2219,22 +2467,34 @@ def _entry_page(
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts)}</div>')
     has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
+    material = []
+    where = "above" if answering else "below"
     if has_frame:
         # The version in the address makes a newer page a new src, which a touched page swaps in place.
         src = f"{origin}/h/{eid}?v={entry.get('html_version') or 0}"
-        choices, note = "", "Reference only. Answer below."
+        choices, note = "", f"Reference only. Answer {where}."
         if bridged(entry):
             ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
             choices = f' data-choices="{_esc(json.dumps(ids))}"'
-            note = "Click a choice in the picture to pick it below. Nothing is sent until you send the answer."
-        parts.append(
+            note = f"Click a choice in the picture to pick it {where}. Nothing is sent until you send the answer."
+        material.append(
             f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" scrolling="no" src="{_esc(src)}"{choices} title="Agent attachment"></iframe>'
             f"<p>{_esc(note)}</p></div>"
         )
     if entry.get("detail"):
-        parts.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+        material.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
     thread_html = _thread(entry, origin, by_name, seen_artifacts)
-    parts.append(_attachments(entry, seen_artifacts))
+    files = _attachments(entry, seen_artifacts)
+    material.append(files)
+    background = "".join(material)
+    if answering and background:
+        background = _background(
+            background, len((entry.get("detail") or "").split()), has_frame, files.count("<li>"),
+        )
+    else:
+        # A report, or a question already answered: the material is the page, in its old place.
+        parts.append(background)
+        background = ""
     source = entry.get("source") or {}
     if entry["kind"] != "ask" and source.get("url"):
         parts.append(f'<p class="source"><a href="{_esc(source["url"])}" target="_blank" rel="noopener">Open source</a></p>')
@@ -2248,9 +2508,11 @@ def _entry_page(
     if entry["kind"] == "ask" and entry["state"] == "open":
         delivery = entry.get("delivery") or {}
         parts.append(_closed_notice(delivery))
-        # Unreachable: dismiss only — no disabled answer form competing with the way out.
+        if blocked:
+            parts.append(_blocker_notice(entry, blocked, vq))
+        # Unreachable: Improve and Dismiss only — no disabled answer form competing with the way out.
         if delivery.get("reachability") == "unreachable":
-            parts.append(_dismiss_form(entry["id"], then))
+            parts.append(f'<div class="dismiss-actions">{improve_split}{_dismiss_form(entry["id"], then)}</div>')
         else:
             # Held keeps the form visible but disabled so he can wait; live/resumable answer normally.
             closed = " disabled" if delivery.get("reachability") in CLOSED_REACH else ""
@@ -2278,6 +2540,8 @@ def _entry_page(
             )
             review_button = ""
             review_saved = ""
+    # Under the answer (or the unreachable Dismiss), so the question and its controls lead on a phone.
+    parts.append(background)
     if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
         parts.append(_held_delivery_notice(entry["id"], followup=True))
     parts.append(thread_html)
@@ -2292,6 +2556,7 @@ def _entry_page(
     elif review_button:
         parts.append(f'<div class="pair clarify">{review_button}</div>{review_saved}')
     parts.append(review_dialog)
+    parts.append(improve_dialog)
     parts.append(_viewer_dialog())
     # After the follow-up form, so the thread and its reply box stay together.
     label = "On this topic"
@@ -2598,7 +2863,7 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and match:
             self._show(match.group(1), 200, None, _query_value(qs, "next"), qs)
             return
-        match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss|review)", path)
+        match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss|review|improve)", path)
         if method == "POST" and match:
             self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"), qs)
             return
@@ -2678,9 +2943,11 @@ class InboxHandler(BaseHTTPRequestHandler):
             else:
                 next_id = default_next
             counts, related = tab_counts(conn, project), store.related_entries(conn, entry)
+            blocked = store.blocked_with(conn, entry)
         self._html(status, _entry_page(
             entry, error, _frame_origin(self.headers.get("Host")), counts, sidebar=listed,
             next_id=next_id, related=related, qs=view, projects=projects, intents=intents, sort=sort,
+            blocked=blocked,
         ), cookie=cookie)
 
     def _post_entry(
@@ -2695,11 +2962,14 @@ class InboxHandler(BaseHTTPRequestHandler):
                     values = form.get("value") or []
                     control = entry.get("control") or {}
                     value = values if control.get("type") == "multi" else (values[0] if values else "")
-                    store.answer(
+                    # A question on a shared blocker answers every open question on it at once.
+                    done = store.answer_blocker(
                         conn, entry_id, value,
                         comment=(form.get("comment") or [""])[0],
                         via="web",
                     )
+                    if after in done["answered"]:
+                        after = None
                 elif action == "dismiss":
                     dismiss(conn, entry_id)
                 elif action == "review":
@@ -2709,6 +2979,8 @@ class InboxHandler(BaseHTTPRequestHandler):
                         (form.get("note") or [""])[0],
                         form.get("tag") or [],
                     )
+                elif action == "improve":
+                    improve.request_improve(conn, entry_id, feedback=(form.get("feedback") or [""])[0])
                 else:
                     kind = (form.get("clarify") or [""])[0]
                     text = clarify_text(kind, entry_id) if kind else (form.get("text") or [""])[0]
@@ -2740,7 +3012,9 @@ class InboxHandler(BaseHTTPRequestHandler):
         applied = 0
         errors: list[str] = []
         with db.connect() as conn:
-            for entry_id in form.get("id") or []:
+            # A clustered row ticks every question on its blocker as one comma-joined value.
+            picked = [part for value in form.get("id") or [] for part in value.split(",") if part]
+            for entry_id in dict.fromkeys(picked):
                 try:
                     if action == "withdraw":
                         store.withdraw(conn, entry_id, note_later=True)

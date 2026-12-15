@@ -20,7 +20,7 @@ from agent_inbox.ids import new_id
 from agent_inbox.validate import normalize_source, validate_answer, validate_control, validate_update
 
 ID_ATTEMPTS = 10
-LIST_HIDDEN = ("html", "summary", "detail")
+LIST_HIDDEN = ("html", "summary", "detail", "improve")
 NEEDS_BUCKET = (
     "CASE WHEN kind = 'ask' AND state = 'open' THEN 0 "
     "WHEN kind = 'post' AND state = 'unread' THEN 1 ELSE 2 END"
@@ -58,18 +58,54 @@ def _jsonb(value: Any) -> Jsonb | None:
     return None if value is None else Jsonb(value)
 
 
-def project_root(cwd: str | None) -> str | None:
-    if not cwd:
-        return None
+def _git_project_roots(cwd: str) -> tuple[str, str] | None:
+    """Return the checkout root and the repository root used for display."""
     try:
         out = subprocess.run(
-            ["git", "-C", cwd, "rev-parse", "--show-toplevel"],
+            ["git", "-C", cwd, "rev-parse", "--path-format=absolute",
+             "--show-toplevel", "--git-dir", "--git-common-dir"],
             capture_output=True, text=True, timeout=5,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return cwd
-    root = out.stdout.strip()
-    return root if out.returncode == 0 and root else cwd
+        return None
+    paths = out.stdout.splitlines()
+    if out.returncode != 0 or len(paths) != 3:
+        return None
+    root, git_dir, common_dir = paths
+    return root, os.path.dirname(common_dir) if git_dir != common_dir else root
+
+
+def project_root(cwd: str | None) -> str | None:
+    roots = _git_project_roots(cwd) if cwd else None
+    return roots[1] if roots else cwd
+
+
+def backfill_worktree_projects(
+    conn: psycopg.Connection, removed: dict[str, str], *, apply: bool = False,
+) -> list[dict]:
+    """Preview or replace historical project paths, leaving the sender's cwd intact."""
+    changes = []
+    with conn.transaction():
+        for row in conn.execute(
+            "SELECT project, count(*) AS entries FROM entries "
+            "WHERE project IS NOT NULL GROUP BY project ORDER BY project"
+        ).fetchall():
+            old = row["project"]
+            new = removed.get(old)
+            if new is None and os.path.isabs(old):
+                roots = _git_project_roots(old)
+                if roots and roots[0] == old:
+                    new = roots[1]
+            if not new or new == old:
+                continue
+            count = row["entries"]
+            if apply:
+                count = conn.execute(
+                    "UPDATE entries SET project = %s WHERE project = %s", (new, old),
+                ).rowcount
+            if count:
+                changes.append({"from": old, "to": new, "entries": count})
+    return changes
 
 
 def _row(conn: psycopg.Connection, entry_id: str, *, lock: bool = False) -> dict:
@@ -133,13 +169,16 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "superseded_by": row["superseded_by"],
         "waiter_pid": row["waiter_pid"],
         "delivery": row.get("delivery") or {},
+        "improve": row.get("improve") or {},
         "topic_path": row.get("topic_path"),
+        "blocker": row.get("blocker"),
     }
     if row["kind"] == "post":
         entry["class"] = row.get("post_class", "report")
     if events is not None:
         entry["thread"] = [_shape_event(e) for e in events if e["type"] in ("followup", "reply")]
         entry["revisions"] = [_shape_event(e) for e in events if e["type"] == "revise"]
+        entry["updates"] = [_shape_event(e) for e in events if e["type"] == "update"]
         entry["html_version"] = max((e["seq"] for e in events if _sets_html(e)), default=0)
         entry["page_version"] = max((e["seq"] for e in events if _carries_page(e)), default=0)
     if files is not None:
@@ -221,6 +260,7 @@ def create_entry(
         "summary": req.get("summary"), "detail": req.get("detail"), "html": req.get("html"),
         "control": _jsonb(req.get("control")), "source": _jsonb(req.get("source")),
         "expires_at": req.get("expires_at"), "state": state, "topic_path": _jsonb(path),
+        "blocker": req.get("blocker"),
     }
     for _ in range(ID_ATTEMPTS):
         params["id"] = new_id()
@@ -243,10 +283,11 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
     return conn.execute(
         """
         INSERT INTO entries (id, kind, post_class, engine, model, session_id, cwd, project, script, priority, mode,
-                             title, summary, detail, html, control, source, expires_at, state, topic_path, asker_identity)
+                             title, summary, detail, html, control, source, expires_at, state, topic_path, asker_identity,
+                             blocker)
         VALUES (%(id)s, %(kind)s, %(post_class)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
                 %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
-                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s)
+                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s)
         ON CONFLICT (id) DO NOTHING
         RETURNING id
         """,
@@ -480,10 +521,13 @@ def _entries_where(
     intent: str | None = None,
     exclude_dismissed: bool = False,
     exclude_activity: bool = False,
+    blocker: str | None = None,
 ) -> tuple[list[str], list[Any]] | None:
     where: list[str] = []
     params: list[Any] = []
-    for col, val in (("kind", kind), ("project", project), ("engine", engine), ("session_id", session_id)):
+    for col, val in (
+        ("kind", kind), ("project", project), ("engine", engine), ("session_id", session_id), ("blocker", blocker),
+    ):
         if val is not None:
             where.append(f"{col} = %s")
             params.append(val)
@@ -513,6 +557,7 @@ def list_entries(
     intent: str | None = None,
     exclude_dismissed: bool = False,
     exclude_activity: bool = False,
+    blocker: str | None = None,
     limit: int | None = 50,
     newest: bool = False,
     order: str | None = None,
@@ -527,7 +572,7 @@ def list_entries(
     built = _entries_where(
         kind=kind, states=states, project=project, engine=engine,
         session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
-        exclude_activity=exclude_activity,
+        exclude_activity=exclude_activity, blocker=blocker,
     )
     if built is None:
         return []
@@ -757,6 +802,44 @@ def answer(
     return {"entry": entry_id, "state": state, **payload}
 
 
+def blocked_with(conn: psycopg.Connection, entry: dict) -> list[dict]:
+    """The other open questions waiting on the same blocker as this one, oldest first."""
+    if entry.get("kind") != "ask" or not entry.get("blocker"):
+        return []
+    rows = conn.execute(
+        "SELECT * FROM entries WHERE kind = 'ask' AND state = 'open' AND blocker = %s AND id <> %s "
+        "AND delivery->>'dismissed' IS DISTINCT FROM 'true' ORDER BY created_at, id",
+        (entry["blocker"], entry["id"]),
+    ).fetchall()
+    return [{k: v for k, v in _shape(r).items() if k not in LIST_HIDDEN} for r in rows]
+
+
+def answer_blocker(
+    conn: psycopg.Connection,
+    entry_id: str,
+    value: Any,
+    *,
+    comment: str | None = None,
+    via: str = "web",
+) -> dict:
+    """Answer this question, then every other open question on the same blocker with the same answer.
+
+    Each asker gets its own answer and delivery, as if it had been answered alone. This one must
+    take the answer (its errors raise). Another one that cannot (its options differ, its session
+    is held, it closed meanwhile) is skipped and stays open, and the result names why."""
+    entry = get_entry(conn, entry_id)
+    others = blocked_with(conn, entry)
+    result = answer(conn, entry_id, value, comment=comment, via=via)
+    answered, skipped = [entry_id], []
+    for other in others:
+        try:
+            answer(conn, other["id"], value, comment=comment, via=via)
+            answered.append(other["id"])
+        except (ConflictError, ValidationError, NotFoundError) as exc:
+            skipped.append({"entry": other["id"], "reason": str(exc)})
+    return {**result, "blocker": entry.get("blocker"), "answered": answered, "skipped": skipped}
+
+
 def _set_state(conn: psycopg.Connection, row: dict, to: str, **extra: Any) -> None:
     sets = ["state = %s", "updated_at = now()"] + [f"{k} = %s" for k in extra]
     conn.execute(f"UPDATE entries SET {', '.join(sets)} WHERE id = %s", (to, *extra.values(), row["id"]))
@@ -772,7 +855,9 @@ def note_closed(row: dict, state: str, *, later: bool = False) -> None:
     )
 
 
-def add_followup(conn: psycopg.Connection, entry_id: str, text: str, *, via: str = "cli") -> dict:
+def add_followup(
+    conn: psycopg.Connection, entry_id: str, text: str, *, via: str = "cli", reply_token: str | None = None,
+) -> dict:
     _check_via(via)
     if not text.strip():
         raise ValidationError("follow-up text is empty")
@@ -785,14 +870,18 @@ def add_followup(conn: psycopg.Connection, entry_id: str, text: str, *, via: str
                 raise ValidationError(f"{entry_id} has no session to ask")
             if row["state"] == "archived":
                 raise ConflictError(f"{entry_id} is archived")
-        seq = _event(conn, entry_id, "followup", via, {"text": text})
+        body = {"text": text}
+        if reply_token is not None:
+            body["reply_token"] = reply_token
+        seq = _event(conn, entry_id, "followup", via, body)
         if row["kind"] == "post" and row["state"] == "unread":
             _set_state(conn, row, "read")
     return {"entry": entry_id, "event": "followup", "seq": seq}
 
 
 def add_reply(
-    conn: psycopg.Connection, entry_id: str, text: str, *, html: str | None = None, files: list[dict] | None = None,
+    conn: psycopg.Connection, entry_id: str, text: str, *, html: str | None = None,
+    files: list[dict] | None = None, reply_token: str | None = None,
 ) -> dict:
     if not text.strip():
         raise ValidationError("reply text is empty")
@@ -803,6 +892,13 @@ def add_reply(
         if row["state"] in CLOSED_STATES:
             raise ConflictError(f"{entry_id} is {row['state']}")
         body: dict[str, Any] = {"text": text}
+        if reply_token is not None:
+            if conn.execute(
+                "SELECT 1 FROM events WHERE entry_id = %s AND type = 'followup' AND body->>'reply_token' = %s",
+                (entry_id, reply_token),
+            ).fetchone() is None:
+                raise ValidationError("reply token does not match a follow-up on this entry")
+            body["reply_token"] = reply_token
         if html is not None:
             body["html"] = html
         if files:
@@ -812,14 +908,18 @@ def add_reply(
 
 
 def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: list[dict] | None = None) -> dict:
-    """Replace the text of an open question, or add artifacts to it. Omitted fields stay as they are."""
+    """Replace the text of an open question or non-archived post, or add artifacts to it. Omitted fields stay as they are."""
     fields = validate_update(raw, allow_empty=bool(files))
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
-        if row["kind"] != "ask":
-            raise ValidationError(f"{entry_id} is not a question")
-        if row["state"] != "open":
-            raise ConflictError(_closed_message(row))
+        if row["kind"] == "ask":
+            if row["state"] != "open":
+                raise ConflictError(_closed_message(row))
+        elif row["kind"] == "post":
+            if row["state"] == "archived":
+                raise ConflictError(_closed_message(row))
+        else:
+            raise ValidationError(f"{entry_id} cannot be updated")
         if fields:
             assignments = ", ".join(f"{key} = %s" for key in fields)
             conn.execute(
@@ -827,10 +927,24 @@ def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: li
                 (*fields.values(), entry_id),
             )
         body: dict[str, Any] = {"fields": sorted(fields)}
+        if fields:
+            body["old"] = {key: row[key] for key in fields}
         if files:
             body["artifacts"] = artifacts.save(conn, entry_id, files)
         seq = _event(conn, entry_id, "update", "agent", body)
     return {"entry": entry_id, "event": "update", "seq": seq, **body}
+
+
+def max_event_seq(conn: psycopg.Connection, entry_id: str) -> int:
+    row = conn.execute("SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE entry_id = %s", (entry_id,)).fetchone()
+    return int(row["m"]) if row else 0
+
+
+def save_improve(conn: psycopg.Connection, entry_id: str, improve_data: dict) -> None:
+    conn.execute(
+        "UPDATE entries SET improve = %s, updated_at = now() WHERE id = %s",
+        (Jsonb(improve_data), entry_id),
+    )
 
 
 def revise(conn: psycopg.Connection, entry_id: str, control: Any) -> dict:

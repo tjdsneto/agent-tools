@@ -17,6 +17,18 @@ Then from the repo root: `./install.sh` (creates `modules/inbox/.venv`, links `a
 
 Store location: `AGENT_INBOX_DSN` (default `host=localhost port=5433 dbname=agent_inbox`).
 
+Improve asks the session that wrote an entry for missing facts only when that
+session is in the registry and not marked unreachable. An ana agent's question
+gets no follow-up yet: the rewrite states the facts it is missing.
+
+Improve uses Claude Code from the inbox process's PATH. If Claude is absent
+from that PATH, the inbox checks the installed Node versions under
+`~/.nvm` (or `NVM_DIR`) and picks the newest version with an executable
+Claude. The launched process gets Claude's bin directory on its PATH so
+npm launchers can find their accompanying Node runtime. For a custom install,
+set `AGENT_INBOX_CLAUDE` to the absolute executable path in the inbox service's
+environment.
+
 ## Usage
 
 Request JSON on stdin (or `--file`). stdout is one JSON object; diagnostics go to stderr.
@@ -33,6 +45,9 @@ Ask and block (wait mode, default 30 min; on timeout the entry switches to resum
 A follow-up returns `{"event":"followup","seq":N,…}`. Reply, then keep waiting:
 
     agt inbox reply ib-7k3q --text "C breaks the tray"
+
+If the follow-up includes a reply command with `--reply-token`, use that command
+so the answer goes back to the Improve round that requested it.
     agt inbox wait ib-7k3q --after N
 
 For an ana question opened with `--script autopilot --agent <name> --item <id>`,
@@ -54,6 +69,12 @@ To migrate previous autopilot run notices once the inbox change is deployed, run
 those notices to Activity. The dry run leaves entry data as it was. The command
 matches autopilot's historical `project/agent finished (...)` and `failed (...)`
 titles and its newer titles with a colon before the outcome.
+
+Inbox entries created from linked Git worktrees use the main repository's project
+name. To preview historical corrections with paths and affected row counts, run
+`agt inbox backfill-worktree-projects`. Git identifies worktrees still on disk.
+For removed worktrees, repeat `--map /absolute/old-worktree /absolute/main-repo`
+for each known pair. After checking the preview, repeat the command with `--apply`.
 
 Answer and manage:
 
@@ -109,12 +130,9 @@ Choice and approve cards carry tap-to-answer buttons through the `inbox-buttons`
 
 ## Topics
 
-A script question needs a `source` or a named `topic`. Use
-`{"kind":"ana-issue","project":"agent-tools","id":"0099","title":"Every inbox question names its issue"}`
-for an ana issue. Other source kinds are `github-issue`, `github-pr` and `file`.
-A source may also carry an HTTP(S) `url`. Autopilot callers already passing
-`--item` (or with one claimed item) get their source from that issue's frontmatter
-under `ANA_ROOT`. An explicitly supplied source can point to a different project.
+A script question needs a `source` or a named `topic`. Use `{"kind":"ana-issue","project":"agent-tools","id":"0099","title":"Every inbox question names its issue"}` for an ana issue. Other source kinds are `github-issue`, `github-pr` and `file`. A source may also carry an HTTP(S) `url`. Autopilot callers already passing `--item` (or with one claimed item) get their source from that issue's frontmatter under `ANA_ROOT`. An explicitly supplied source can point to a different project.
+
+A question can name the shared blocker it waits on, `"blocker": "ana:main-checkout-dirty"` (one token of letters, digits and `. _ : / @ -`, up to 120 characters; a post takes none). Name the project and the resource in the key, so two projects' blockers never share one. Before asking about a blocker, look for an open question on it, `agent-inbox list --blocker <key> --state open --json`, and `update` that one with the newly blocked item instead of asking again. The feed folds open questions that share a key into one row with a count and the items they block, and the entry page says the answer goes to all of them. Answering any of them on the web, or with `agent-inbox answer <id> --all-blocked`, answers every open one with the same value and comment; each asker gets its own answer and delivery. One whose options cannot take that answer, or whose session is held or unreachable, stays open. Telegram and a plain `answer` answer only the one entry.
 
 Each entry carries `topic_path`: the asking session's intent and topic from the agent registry, root intent first, as a list of `{id, title, kind}` (`kind` is `intent` or `topic`). It's a snapshot taken when the entry is created, so the feed and entry pages never call the registry, and a topic renamed later keeps its old name here. An ask or post with `--engine` and `--session-id` gets the session's path. Any asker, not only a `--script` one, may instead name a topic in its request, `"topic": "tp-xxxx"`, which wins over the session's path; that's how an asker files a question under a discussion. An unknown named topic is exit 1. A missing, failing or slow registry (2 s timeout) is not an error: the entry is created with `topic_path: null` and one warning line on stderr. The registry client never raises, whatever `agt` prints.
 
