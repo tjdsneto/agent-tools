@@ -1649,26 +1649,35 @@ _KIND_BADGE = {
 
 
 def _avatar_name(row: dict) -> str:
-    """The project a row is about: the source's project, else the asker's project or script."""
+    """The display name a row's avatar stands for: the question's source project, else the asker's
+    project, script or engine, else "?"."""
     source = row.get("source") or {}
     if row.get("kind") == "ask" and source.get("project"):
-        return source["project"]
-    return _who(row)
+        project = source["project"]
+        return Path(project).name or project
+    return _who(row) or (row.get("asker") or {}).get("engine") or "?"
 
 
-def _avatar_initials(projects: list[str]) -> dict[str, str]:
-    """Project display name -> avatar initials: the first letter, or the first two when two projects share it."""
-    names = [Path(path).name or path for path in projects]
-    counts = Counter(name[:1].casefold() for name in names if name)
+def _avatar_initials(names: list[str]) -> dict[str, str]:
+    """Avatar display name -> initials: the first letter, or the first two when two distinct names share it."""
+    unique = {name for name in names if name}
+    counts = Counter(name[:1].casefold() for name in unique)
     return {
         name: (name[:2].capitalize() if counts[name[:1].casefold()] > 1 and len(name) > 1 else name[:1].upper())
-        for name in names if name
+        for name in unique
     }
+
+
+def _initials_for(rows: list[dict], projects: list[str] = ()) -> dict[str, str]:
+    """Initials for every avatar a page renders: the picker's projects and each rendered row's avatar."""
+    names = [Path(path).name or path for path in projects]
+    names.extend(_avatar_name(row) for row in rows)
+    return _avatar_initials(names)
 
 
 def _avatar(row: dict, small: bool = False, kind: bool = False, initials: dict[str, str] | None = None) -> str:
     """The project's initials. kind adds a corner badge: a question mark for a question, an i for a report."""
-    name = _avatar_name(row) or (row.get("asker") or {}).get("engine") or "?"
+    name = _avatar_name(row)
     tone = sum(name.encode()) % 7
     size = " sm" if small else ""
     initial = _esc((initials or {}).get(name) or name[:1].upper())
@@ -1766,7 +1775,8 @@ def _card(
     pill = _session_pill(row)
     answer = row.get("answer") or {}
     said = f"You: {_shown(row, answer.get('value'))}" if row["kind"] == "ask" and answer else ""
-    source = row.get("source")
+    # The about line comes from the question's source; a post shows its project and topic path instead.
+    source = row.get("source") if row["kind"] == "ask" else None
     project = (row.get("asker") or {}).get("project") if not source else None
     meta = " · ".join(_esc(bit) for bit in (Path(project).name if project else "", said) if bit)
     unread = " unread" if row["kind"] == "post" and row["state"] == "unread" else ""
@@ -2018,7 +2028,7 @@ def _feed_page(
     line = f'<p class="notice warn">{_esc(banner)}</p>' if banner else ""
     if rows:
         rows = _with_session_origins(rows)
-        initials = _avatar_initials(projects)
+        initials = _initials_for(rows, projects)
         if group != "none":
             listing = _grouped(grouping.group_rows(rows, group), vq, show_project=(group != "project"), initials=initials)
         elif _query_value(qs, "history") == "1":
@@ -2484,10 +2494,11 @@ def _entry_page(
     picker = _project_picker(qs or {}, projects, base)
     parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
-    initials = _avatar_initials(list(projects))
-    if sidebar is not None:
+    if sidebar is not None and not any(row["id"] == entry["id"] for row in listed):
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
-        listed = listed if any(row["id"] == entry["id"] for row in listed) else [entry, *listed]
+        listed = [entry, *listed]
+    initials = _initials_for([entry, *listed], list(projects))
+    if sidebar is not None:
         # The pane folds a blocker's questions into one row like the feed; it is current when this entry is in it.
         rows = "".join(
             _card(lead, pick=False, current=any(m["id"] == entry["id"] for m in members), vq=vq,

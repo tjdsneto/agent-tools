@@ -294,7 +294,7 @@ def test_a_held_question_shows_when_and_cannot_be_answered(conn, http):
 
 
 def _row_anchor(body: str, entry_id: str) -> str:
-    match = re.search(rf'<a class="row[^"]*" href="/e/{re.escape(entry_id)}"[^>]*>(.*?)</a>', body, re.S)
+    match = re.search(rf'<a class="row[^"]*" href="/e/{re.escape(entry_id)}(?:\?[^"]*)?"[^>]*>(.*?)</a>', body, re.S)
     assert match, entry_id
     return match.group(1)
 
@@ -400,6 +400,60 @@ def test_projects_sharing_an_initial_get_two_letter_avatars(conn, http):
     assert 'role="img" aria-label="Question">O<i class="kb q">' in _row_anchor(feed, asks["obra"]["id"])
     _, page = _get(http, f"/e/{asks['ana']['id']}")
     assert '<span class="av av' in page and ' sm" aria-hidden="true">An</span>' in page
+
+
+def test_avatar_initials_know_a_source_project_outside_the_store_projects(conn, http):
+    # Only agent-tools has entries of its own; the question's source is ana, which shares the A.
+    sourced = store.create_entry(
+        conn, "ask",
+        validate_request({
+            "title": "Question about an ana issue", "control": CHOICE,
+            "source": {"kind": "ana-issue", "project": "ana", "id": "0001", "title": "An ana issue"},
+        }, "ask"),
+        engine="claude", session_id="s-ana", cwd="/x/agent-tools",
+    )
+    plain = store.create_entry(
+        conn, "ask", validate_request({"title": "Question from tools", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-tools", cwd="/x/agent-tools",
+    )
+    _, feed = _get(http, "/")
+    assert 'role="img" aria-label="Question">An<i class="kb q">' in _row_anchor(feed, sourced["id"])
+    assert 'role="img" aria-label="Question">Ag<i class="kb q">' in _row_anchor(feed, plain["id"])
+    # The entry page's own avatar follows the same map.
+    _, page = _get(http, f"/e/{sourced['id']}")
+    assert ' sm" aria-hidden="true">An</span>' in page
+
+
+def test_updates_rows_keep_a_file_source_off_the_about_line(conn, http):
+    post = store.create_entry(
+        conn, "post", validate_request({"title": "Worker finished", "summary": "Done."}, "post"),
+        script="cron", cwd="/x/agent-tools",
+    )
+    path = "/Users/tjdsneto/projects/agent-tools/.ana/issues/0104-inbox-row-anatomy.md"
+    conn.execute(
+        "UPDATE entries SET source = %s::jsonb WHERE id = %s",
+        (Jsonb({"kind": "file", "project": "agent-tools", "id": path, "title": ""}), post["id"]),
+    )
+    status, updates = _get(http, "/?kind=post")
+    assert status == 200
+    row = _row_anchor(updates, post["id"])
+    assert path not in row and "/Users/" not in row and 'class="ctx' not in row
+    assert "<small>agent-tools</small>" in row
+    tag = re.search(rf'<a class="[^"]*" href="/e/{re.escape(post["id"])}[^"]*"', updates).group(0)
+    assert 'class="row unread"' in tag and "has-ctx" not in tag
+    # A post with a canonical source also keeps the source line off its row.
+    sourced = store.create_entry(
+        conn, "post",
+        validate_request({
+            "title": "A report about an issue", "summary": "Done.",
+            "source": {"kind": "ana-issue", "project": "agent-tools", "id": "0099", "title": "Question source"},
+        }, "post"),
+        script="cron", cwd="/x/agent-tools",
+    )
+    _, updates = _get(http, "/?kind=post")
+    post_row = _row_anchor(updates, sourced["id"])
+    assert "Question source" not in post_row and 'class="ctx' not in post_row
+    assert "<small>agent-tools</small>" in post_row
 
 
 def test_a_resumable_question_can_be_answered(conn, http):
