@@ -15,7 +15,7 @@ from typing import Any
 
 import psycopg
 
-from agent_inbox import reach, store, topics
+from agent_inbox import clarity, reach, store, topics
 from agent_inbox.errors import ConflictError, ValidationError
 
 MAX_ANA_DOC_CHARS = 6_000
@@ -264,6 +264,9 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
         "## Rules and allowed actions",
         '- Return one JSON object: {"update": {"title": "...", "summary": "...", "detail": "...", "html": "..."}}.',
         "- The inbox validates and applies the update to this entry. Only title, summary, detail, and html are accepted.",
+        # The crafter cannot run check-ask-clarity, so the brief carries the limits it measures.
+        f"- Keep the title to {clarity.LIMITS['title_characters']} characters or fewer, one line ending in `?` for a question, "
+        f"and the summary to {clarity.LIMITS['summary_words']} words or fewer.",
     ])
     if can_ask:
         lines.append(

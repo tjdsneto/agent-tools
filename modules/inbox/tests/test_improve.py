@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from agent_inbox import artifacts, cli, improve, serve, store, web
+from agent_inbox import artifacts, clarity, cli, improve, serve, store, web
 from agent_inbox.errors import ConflictError, ValidationError
 from agent_inbox.validate import validate_request
 
@@ -345,6 +345,9 @@ def test_ana_ask_is_unreachable_and_script_ask_no_followup(conn, http, monkeypat
     _post(http, f"/e/{script_ask['id']}/improve")
     assert "Follow-up is unavailable this attempt." in launched[0]["brief"]
     assert "Improve cannot ask" not in launched[0]["brief"]
+    # The brief carries the clarity checker's own title and summary limits.
+    assert f"title to {clarity.LIMITS['title_characters']} characters or fewer" in launched[0]["brief"]
+    assert f"summary to {clarity.LIMITS['summary_words']} words or fewer" in launched[0]["brief"]
 
     _post(http, f"/e/{ana_ask['id']}/improve")
     brief = launched[1]["brief"]
