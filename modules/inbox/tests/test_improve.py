@@ -91,6 +91,18 @@ def test_update_accepts_post_and_json_flag(conn, monkeypatch, capsys):
         store.update_entry(conn, post["id"], {"summary": "Too late"})
 
 
+def _assert_improve_on_chip_line_and_dismiss_in_menu(html: str) -> None:
+    """Improve ends the entry's chip line; Dismiss stays in the bar's "…" menu (0086)."""
+    chip_at = html.index('<div class="meta sub">')
+    split_at = html.index('<div class="sub-actions"><div class="improve-split">')
+    title_end = html.index("</h1>")
+    assert title_end < chip_at < split_at
+    assert html.count('class="improve-split"') == 1
+    menu_at = html.index('<details class="more-menu">')
+    assert "data-dismiss" in html[menu_at:html.index("</details>", menu_at)]
+    assert "data-dismiss" not in html[chip_at:split_at]
+
+
 def test_split_button_visibility_on_entries(conn, http):
     ask = store.create_entry(
         conn, "ask", validate_request({"title": "Which split?", "control": CHOICE}, "ask"),
@@ -103,11 +115,11 @@ def test_split_button_visibility_on_entries(conn, http):
     _, ask_html = _get(http, f"/e/{ask['id']}")
     assert 'class="improve-split"' in ask_html and "Improve with feedback…" in ask_html
     assert 'class="review improve-dialog"' in ask_html
-    assert ask_html.index('class="improve-split"') < ask_html.index("data-dismiss")
+    _assert_improve_on_chip_line_and_dismiss_in_menu(ask_html)
 
     _, post_html = _get(http, f"/e/{post['id']}")
     assert 'class="improve-split"' in post_html and "Improve with feedback…" in post_html
-    assert post_html.index('class="improve-split"') < post_html.index("data-dismiss")
+    _assert_improve_on_chip_line_and_dismiss_in_menu(post_html)
 
     # Answered, withdrawn, and archived entries hide the split button.
     store.answer(conn, ask["id"], "approve", via="web")

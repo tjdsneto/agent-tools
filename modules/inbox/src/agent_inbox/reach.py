@@ -10,18 +10,43 @@ from typing import Callable
 
 HELD_PCT = 88
 
+
+def _enabled_harnesses(manifest: dict, root) -> set[str]:
+    """The harnesses the user config enables, read through ROOT/lib/user_config.py.
+
+    A standalone copy without that file, or a config it cannot read, falls back to
+    manifest.toml [enabled]."""
+    from pathlib import Path
+    fallback = set(manifest.get("enabled", {}).get("harnesses", []))
+    lib = Path(root) / "lib" / "user_config.py"
+    if not lib.is_file():
+        return fallback
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("agent_tools_user_config", lib)
+        user_config = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(user_config)
+    except (OSError, ImportError, SyntaxError):
+        return fallback
+    try:
+        cfg = user_config.load(user_config.config_path())
+        return set(user_config.enabled_harnesses(manifest, cfg, Path.home()))
+    except (user_config.ConfigError, OSError, RuntimeError):
+        return fallback
+
+
 # Harness → historical billing default, from agent-tools/manifest.toml (the canonical
 # registry) with a fallback for a standalone copy of this module.
 def _load_providers() -> dict[str, str]:
     try:
         import tomllib
         from pathlib import Path
-        manifest = Path(__file__).resolve().parents[4] / "manifest.toml"
-        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        root = Path(__file__).resolve().parents[4]
+        data = tomllib.loads((root / "manifest.toml").read_text(encoding="utf-8"))
     except (OSError, ValueError, ImportError):
         return {}
     providers: dict[str, str] = {}
-    enabled = set(data.get("enabled", {}).get("harnesses", []))
+    enabled = _enabled_harnesses(data, root)
     for harness, spec in data.get("harness", {}).items():
         if harness not in enabled:
             continue
@@ -209,3 +234,30 @@ def for_entry(entry: dict) -> Reach:
     return classify(
         view, budget=budget, last=last, deepseek_available=deepseek_ok
     )
+
+
+REGISTRY_BOARD = "http://127.0.0.1:8765"
+
+
+def origin_session_id(entry: dict) -> str | None:
+    asker = entry.get("asker") or {}
+    return asker.get("session_id") or asker.get("origin_session_id") or (
+        asker.get("ana_session_id") if asker.get("agent") else None
+    )
+
+
+def session_origins(entries: list[dict]) -> dict:
+    """Resolve the distinct sessions on one page without using delivery routing."""
+    ids = sorted({sid for entry in entries if (sid := origin_session_id(entry))})
+    if not ids:
+        return {}
+    try:
+        result = subprocess.run(
+            ["agt", "registry", "session-origins", "--", *ids],
+            capture_output=True, text=True, timeout=0.5, check=True,
+        )
+        payload = json.loads(result.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return {}
+    sessions = payload.get("sessions") if isinstance(payload, dict) else None
+    return sessions if isinstance(sessions, dict) else {}

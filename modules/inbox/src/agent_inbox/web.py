@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from markdown_it import MarkdownIt
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, db, grouping, improve, store, topic_graph, topics
+from agent_inbox import artifacts, db, grouping, improve, reach, store, topic_graph, topics
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT, NOTIFY_CHANNEL
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.frame import bridged
@@ -26,10 +26,13 @@ HIDDEN_STATES = {"archived", "withdrawn", "superseded"}
 ACTIVE_STATES = ("open", "unread", "undelivered", "expired")
 FEED_PAGE_SIZE = 100
 FRAME_ORIGIN = f"http://127.0.0.1:{FRAME_PORT}"
-GROUP_LABELS = (("none", "None"), ("intent", "Intent"), ("tree", "Topic tree"))
+GROUP_LABELS = (
+    ("none", "None"), ("project", "Project"), ("topic", "Topic"), ("intent", "Intent"), ("tree", "Topic tree"),
+)
 GROUP_COOKIE = "ib_group"
 GROUP_MAX_AGE = 365 * 24 * 3600
 FINISHED_COOKIE = "ib_finished"
+SEEN_COOKIE = "ib_seen"
 # needs is the feed's own order: open questions, then unread reports, then the rest. The others name store.ORDERS.
 SORT_LABELS = (
     ("needs", "Needs you first"), ("newest", "Newest"), ("oldest", "Oldest"),
@@ -37,8 +40,8 @@ SORT_LABELS = (
 )
 SORTS = tuple(value for value, _ in SORT_LABELS)
 SORT_COOKIE = "ib_sort"
-# The filters a view narrows by. Group by and Sort by are cookies, not view keys.
-VIEW_KEYS = ("kind", "state", "history", "project", "engine", "intent")
+# The filters and view controls a link carries from the feed to an entry and back.
+VIEW_KEYS = ("activity", "kind", "state", "history", "project", "engine", "intent", "group", "sort")
 # The bar's project picker scopes every view. A cookie, like Group by, so it holds across tabs, pages and reloads.
 PROJECT_COOKIE = "ib_project"
 ALL_PROJECTS = "all"
@@ -89,8 +92,8 @@ input, textarea, select, button {{ font: inherit; color: inherit; caret-color: v
 .bar {{ position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); }}
 /* The top bar: back or title and the tools on the first row, the view pills on the second. Wide split pages fit both on one row.
    --bar-h is its height, for everything that sticks below it. */
-:root {{ --bar-h: 109px; }}
-.bar-in {{ max-width: 720px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 56px auto;
+:root {{ --bar-h: 109px; --col: 1040px; }}
+.bar-in {{ max-width: var(--col); margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 56px auto;
   grid-template-areas: "lead tools" "tabs tabs"; align-items: center; column-gap: 12px;
   padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }}
 .bar-in > .lead {{ grid-area: lead; display: flex; align-items: center; gap: 12px; min-width: 0; }}
@@ -117,8 +120,10 @@ input, textarea, select, button {{ font: inherit; color: inherit; caret-color: v
   border-radius: 10px; font-weight: 550; text-decoration: none; }}
 .back svg {{ width: 20px; height: 20px; }}
 .back:hover {{ background: var(--surf); }}
-.count {{ color: var(--mute); font-size: 15px; font-variant-numeric: tabular-nums; }}
-main {{ max-width: 720px; margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }}
+.since {{ display: inline-flex; align-items: center; gap: 6px; color: var(--blue-i); font-size: 14px; font-weight: 550;
+  white-space: nowrap; font-variant-numeric: tabular-nums; }}
+.since::before {{ content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }}
+main {{ max-width: var(--col); margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }}
 .pane-toggle {{ display: none; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 0; border-radius: 18px;
   background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600; cursor: pointer; }}
 .split .pane-toggle {{ display: inline-flex; }}
@@ -130,6 +135,9 @@ main {{ max-width: 720px; margin: 0 auto; padding: 20px max(16px, env(safe-area-
 .notice.err {{ background: var(--red-t); color: var(--red-i); }}
 .notice.warn {{ background: var(--amber-t); color: var(--amber-i); }}
 .notice a {{ color: inherit; font-weight: 600; }}
+.notice.blocker p {{ margin: 0; }}
+.notice.blocker .blocked {{ padding: 4px 0 0; color: inherit; }}
+.notice.blocker .blocked a {{ color: inherit; text-decoration: underline; }}
 .notice code {{ font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: rgb(0 0 0 / .08); }}
 @media (prefers-color-scheme: dark) {{ .notice code {{ background: rgb(255 255 255 / .1); }} }}
 .chip {{ display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 13px;
@@ -158,18 +166,19 @@ main {{ max-width: 720px; margin: 0 auto; padding: 20px max(16px, env(safe-area-
   .av6 {{ background: #46162f; color: #fbcfe8; }}
 }}
 .id {{ font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }}
-.tabs {{ display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px; scrollbar-width: none; }}
-.tabs a {{ flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 18px;
-  background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 550; text-decoration: none; }}
+.tabs {{ display: flex; justify-content: safe center; gap: 8px; overflow-x: auto; margin: 0 -16px 12px; padding: 0 16px; scrollbar-width: none; }}
+.tabs a {{ flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 14px; border-radius: 18px;
+  background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 550; text-decoration: none; white-space: nowrap; }}
 .tabs a:hover {{ background: var(--line); }}
 .tabs a[aria-current="page"] {{ background: var(--accent); color: #fff; }}
+.tabs .n {{ font-size: 13px; font-weight: 600; color: var(--mute); font-variant-numeric: tabular-nums; }}
+.tabs a[aria-current="page"] .n {{ color: var(--accent); background: #fff; border-radius: 10px; padding: 0 6px; line-height: 20px; }}
 .tabs a {{ position: relative; }}
 .tabs a::after {{ content: ""; position: absolute; inset: -4px 0; }}
 .tabs {{ padding-block: 4px; margin-top: -4px; mask-image: linear-gradient(to left, transparent, #000 16px);
   -webkit-mask-image: linear-gradient(to left, transparent, #000 16px); }}
-.tabs .sm {{ display: none; }}
-@media (max-width: 479px) {{ .tabs {{ gap: 4px; }} .tabs a {{ padding: 0 10px; }} .tabs .lg {{ display: none; }} .tabs .sm {{ display: inline; }} }}
-@media (max-width: 379px) {{ .tabs a {{ padding: 0 8px; }} }}
+@media (max-width: 479px) {{ .tabs {{ gap: 4px; }} .tabs a {{ gap: 5px; padding: 0 8px; }} .bar .since .lg {{ display: none; }} }}
+@media (max-width: 379px) {{ .tabs a {{ padding: 0 6px; }} }}
 .bar .tabs {{ grid-area: tabs; margin: 0 -16px; padding: 4px 16px 12px; }}
 .tools {{ display: flex; align-items: center; gap: 12px; }}
 .step {{ position: relative; display: inline-flex; align-items: center; gap: 2px; height: 36px; padding: 0 10px 0 14px; border-radius: 18px;
@@ -195,6 +204,37 @@ a.step:active {{ transform: translateY(1px); }}
 .filt .pair .btn {{ min-height: 44px; color: var(--ink); }}
 .js .filt .go {{ display: none; }}
 .js .filt .pair:not(:has(a)) {{ display: none; }}
+.toolbar {{ display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: -20px -16px 4px; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--bg); }}
+.tb-form {{ display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }}
+.tb-ctl {{ position: relative; display: inline-flex; align-items: center; min-width: 0; flex: 0 1 auto;
+  height: 44px; padding: 0 26px 0 12px; border: 0 solid transparent; border-width: 4px 0; border-radius: 22px;
+  background: var(--surf); background-clip: padding-box; cursor: pointer; }}
+.tb-ctl:hover {{ background-color: var(--line); }}
+.tb-lbl {{ flex: none; margin-right: 6px; color: var(--mute); font-size: 13px; font-weight: 600; }}
+.tb-ctl select {{ min-width: 0; max-width: 100%; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 0;
+  background: transparent; -webkit-appearance: none; appearance: none; color: var(--ink);
+  font-size: 16px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer; field-sizing: content; }}
+.tb-ctl select:focus-visible {{ outline: none; }}
+.tb-ctl:has(select:focus-visible) {{ outline: 2px solid var(--accent); outline-offset: -2px; }}
+.tb-ctl::after {{ content: ""; position: absolute; top: 50%; right: 13px; width: 6px; height: 6px; margin-top: -5px;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); color: var(--mute); pointer-events: none; }}
+.toolbar .go {{ min-height: 36px; padding: 0 12px; }}
+.js .toolbar .go {{ display: none; }}
+.toolbar .filt summary {{ width: auto; min-width: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 14px; font-weight: 600; }}
+@media (max-width: 479px) {{
+  .toolbar, .tb-form {{ gap: 6px; }}
+  .tb-ctl {{ padding: 0 22px 0 10px; }}
+  .tb-ctl::after {{ right: 9px; }}
+  .tb-lbl {{ margin-right: 4px; font-size: 12px; }}
+  .toolbar .filt summary {{ width: 44px; padding: 0; justify-content: center; }}
+  .toolbar .filt summary .lg {{ display: none; }}
+}}
+@media (min-width: 760px) {{
+  .toolbar {{ margin: -20px 0 6px; padding: 10px 0; border-bottom: 0; }}
+}}
 select {{ min-height: 44px; padding: 0 12px; border: 1px solid var(--field); border-radius: 10px; background: var(--bg); }}
 .btn {{ display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 10px;
   border: 1px solid var(--field); background: var(--bg); font-weight: 600; cursor: pointer; text-decoration: none; }}
@@ -216,6 +256,30 @@ form.dismiss .btn {{ width: 100%; min-height: 50px; }}
 @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
 .list {{ list-style: none; margin: 0 -16px; padding: 0; }}
 .item {{ display: flex; align-items: center; border-bottom: 1px solid var(--line); }}
+.row-body {{ flex: 1; min-width: 0; }}
+.row-body.has-origin .row {{ padding-bottom: 4px; }}
+.row-origin {{ padding: 0 16px 12px 56px; }}
+.blocked {{ display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; padding: 0 16px 10px 56px;
+  color: var(--mute); font-size: 13px; }}
+.blocked a {{ display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); font-weight: 600;
+  font-variant-numeric: tabular-nums; text-decoration: none; }}
+.blocked a:hover {{ text-decoration: underline; }}
+.blocked:has(+ .row-origin) {{ padding-bottom: 2px; }}
+.pane .blocked {{ padding-left: 68px; }}
+.pane .row-origin {{ padding-left: 68px; }}
+.pane .row-body:has(.row[aria-current="page"]) {{ background: var(--line); }}
+.entry-origin {{ margin: 0 0 12px; }}
+.origin-pill {{ display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 6px;
+  max-width: 100%; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--ink); background: var(--surf); font-size: 12px; line-height: 1.4;
+  text-decoration: none; overflow-wrap: anywhere; }}
+a.origin-pill:hover {{ border-color: var(--accent); }}
+.origin-pill svg {{ width: 14px; height: 14px; flex: none; }}
+.origin-state {{ display: inline-flex; align-items: center; gap: 4px; color: var(--grey-i); white-space: nowrap; }}
+.origin-state::before {{ content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }}
+.origin-state[data-state="live"]::before {{ background: var(--green-d); }}
+.origin-state[data-state="unknown"]::before {{ background: none; border: 1px solid currentColor; }}
+.origin-detail {{ margin: 4px 0 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }}
 .pick {{ flex: none; display: grid; place-items: center; width: 44px; min-height: 72px; padding-left: 8px; cursor: pointer; }}
 .pick input {{ width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }}
 .row {{ flex: 1; min-width: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "av title time" "av meta meta" "av chips chips";
@@ -241,6 +305,11 @@ form.dismiss .btn {{ width: 100%; min-height: 50px; }}
 .day h2 {{ position: sticky; top: calc(var(--bar-h) - 1px); z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
   color: var(--mute); font-size: 13px; font-weight: 650; line-height: 1.2; }}
 .day:first-child h2 {{ padding-top: 4px; }}
+.activity-group {{ border-bottom: 1px solid var(--line); }}
+.activity-group summary {{ cursor: pointer; padding: 14px 0; }}
+.activity-group summary span {{ color: var(--mute); }}
+.activity-group ul {{ margin: 0 0 12px; padding-inline-start: 24px; }}
+.activity-group li {{ padding-block: 6px; overflow-wrap: anywhere; }}
 .row .chips {{ grid-area: chips; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }}
 .grp h2 {{ position: sticky; top: calc(var(--bar-h) - 1px); z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
   color: var(--mute); font-size: 13px; font-weight: 650; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
@@ -257,12 +326,9 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .meta {{ display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 8px; color: var(--mute); font-size: 15px; }}
 .meta.who {{ flex-wrap: nowrap; align-items: flex-start; }}
 .meta.who > span:last-child {{ flex: 1; min-width: 0; padding-top: 3px; }}
-.meta .nw {{ white-space: nowrap; }}
+.meta .nw, .origin-detail .nw {{ white-space: nowrap; }}
 .meta.sub {{ margin-bottom: 16px; }}
 .sub-actions {{ margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
-.meta.sub form.drop {{ margin: 0; }}
-.drop .btn {{ position: relative; min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 15px; color: var(--ink); }}
-.drop .btn::after {{ content: ""; position: absolute; inset: -4px 0; }}
 .improve-split {{ position: relative; display: inline-flex; align-items: stretch; }}
 .improve-split .improve-form {{ margin: 0; display: flex; }}
 .improve-split .btn {{ position: relative; min-height: 36px; font-size: 15px; color: var(--ink); }}
@@ -279,6 +345,30 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .improve-status {{ display: flex; align-items: center; gap: 10px; }}
 .improve-status .spin {{ width: 16px; height: 16px; flex: none; border: 2px solid currentColor; border-right-color: transparent;
   border-radius: 50%; animation: spin .7s linear infinite; }}
+/* The entry's "…" menu in the bar: a pill like Filters that opens a popover holding Dismiss. */
+.more-menu {{ position: relative; flex: none; }}
+.more-menu summary {{ position: relative; display: grid; place-items: center; width: 44px; height: 36px; border-radius: 18px;
+  background: var(--surf); list-style: none; cursor: pointer; }}
+.more-menu summary::-webkit-details-marker {{ display: none; }}
+.more-menu summary::after {{ content: ""; position: absolute; inset: -4px 0; }}
+.more-menu summary:hover, .more-menu[open] summary {{ background: var(--line); }}
+.more-menu summary svg {{ width: 18px; height: 18px; }}
+.more-menu .menu {{ position: absolute; top: calc(100% + 8px); right: 0; z-index: 3; display: grid; min-width: 200px; padding: 6px;
+  border-radius: 14px; background: var(--pop); box-shadow: 0 10px 30px rgb(0 0 0 / .16), 0 2px 6px rgb(0 0 0 / .08); }}
+.more-menu form {{ margin: 0; }}
+.more-menu .menu .btn {{ width: 100%; justify-content: flex-start; min-height: 44px; padding: 0 12px; border: 0; background: transparent;
+  color: var(--ink); font-size: 15px; }}
+.more-menu .menu .btn:hover {{ background: var(--surf); }}
+/* Background: the detail, the picture and the attachments, under the answer of an open question. */
+.bg {{ margin: 24px 0 0; border-top: 1px solid var(--line); }}
+.bg > summary {{ display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 12px 0; list-style: none; cursor: pointer;
+  font-weight: 600; }}
+.bg > summary::-webkit-details-marker {{ display: none; }}
+.bg > summary:hover span {{ text-decoration: underline; }}
+.bg .tw {{ flex: none; width: 18px; height: 18px; color: var(--mute); transition: transform 120ms ease-out; }}
+.bg[open] > summary .tw {{ transform: rotate(90deg); }}
+.bg-in {{ padding-top: 4px; }}
+.bg-in > :last-child {{ margin-bottom: 0; }}
 .sum {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
 .sum > :first-child {{ margin-top: 0; }} .sum > :last-child {{ margin-bottom: 0; }}
 .md > * {{ max-width: 68ch; }}
@@ -458,12 +548,13 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
 /* Entry view: use the full viewport. Markdown keeps a reading measure; the agent frame can use the column. */
 .pane-resize {{ display: none; }}
 @media (min-width: 1100px) {{
-  .split {{ --bar-h: 57px; }}
-  .split .bar-in {{ max-width: none; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 56px;
+  :root {{ --bar-h: 57px; }}
+  .bar-in {{ grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 56px;
     grid-template-areas: "lead tabs tools"; column-gap: 16px; }}
-  .split .bar .tabs {{ margin: 0; padding: 4px 0; mask-image: none; -webkit-mask-image: none; }}
-  /* One row shares its width with the tabs: a shorter picker keeps all five clear at 1100px. */
-  .split .proj select {{ max-width: 180px; }}
+  .split .bar-in {{ max-width: none; }}
+  .bar .tabs {{ margin: 0; padding: 4px 0; mask-image: none; -webkit-mask-image: none; }}
+  /* One row shares its width with the tabs: a shorter picker keeps all view pills clear at 1100px. */
+  .proj select {{ max-width: 180px; }}
   .split-body {{ display: grid; grid-template-columns: var(--pane-w, 300px) minmax(0, 1fr); max-width: none; margin: 0; min-height: calc(100vh - var(--bar-h)); }}
   .split.pane-collapsed .split-body {{ grid-template-columns: minmax(0, 1fr); }}
   .pane {{ display: block; position: sticky; top: var(--bar-h); height: calc(100vh - var(--bar-h)); overflow-y: auto; border-right: 1px solid var(--line); }}
@@ -507,17 +598,28 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
    List label give way, so the picker keeps room for a name. Below 480px (a phone) the picker gives way too.
    It is on the feed's bar, and the entry's list still follows the project it picked. */
 @media (max-width: 639px) {{
-  .split .bar .count, .split .pane-toggle .lg {{ display: none; }}
+  .split .bar .since, .split .pane-toggle .lg {{ display: none; }}
   .split .pane-toggle {{ padding: 0 9px; }}
+  /* Filters, List, "…" and Next sit 8px apart, like the tab pills, so the picker keeps 120px at 480px. */
+  .split .bar .tools {{ gap: 8px; }}
 }}
 @media (max-width: 479px) {{
   .split .bar .proj {{ display: none; }}
+}}
+/* A phone's entry page: no view pills (Back returns to the view), so the bar is one row; Send sticks to the
+   bottom once the options are on screen, on a Paper White tray with a top hairline like the batch tray. */
+@media (max-width: 759px) {{
+  .entry {{ --bar-h: 57px; }}
+  .entry .bar .tabs {{ display: none; }}
+  form .send {{ position: sticky; bottom: 0; z-index: 1; margin: 0 -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--bg); border-top: 1px solid var(--line); }}
+  body:has(form .send) #stale {{ bottom: calc(90px + env(safe-area-inset-bottom)); }}
 }}
 @media (prefers-reduced-motion: reduce) {{
   .btn:active {{ transform: none; }}
   .btn.busy::after, .improve-status .spin {{ animation: none; border-right-color: currentColor; }}
   .landed .ticks .t2, .answered.landed {{ animation: none; }}
-  .node .tw {{ transition: none; }}
+  .node .tw, .bg .tw {{ transition: none; }}
 }}
 </style>
 </head>
@@ -534,9 +636,10 @@ const es = new EventSource("/events");
 let open = false, dirty = false, leaving = false;
 document.documentElement.classList.add("js");
 document.addEventListener("input", () => { dirty = true; });
-// Opening or closing a branch of the Topics tree counts as touching the page: a reload would fold it back.
+// Toggling a Topics branch or Runs group counts as touching the page: a reload would fold it back.
 // A click, not the toggle event: the browser fires toggle for every open branch on load. Enter and Space click too.
-document.addEventListener("click", (e) => { if (e.target.closest(".tree summary")) dirty = true; });
+// So does opening or closing an entry's Background: a reload would put it back.
+document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary, .bg > summary")) dirty = true; });
 // A /topics#<id> link opens that topic's branch: every fold above it, then scrolls to it. Not a touch, so no dirty.
 // A malformed fragment (#%E0) makes decodeURIComponent throw; it must not stop the rest of this script.
 let target = null;
@@ -549,7 +652,7 @@ if (target && target.closest(".tree")) {
 }
 // Filters apply as soon as one changes; the panel closes on Escape or a click outside it.
 // So does the bar's project picker.
-document.querySelectorAll(".filt select, .proj select").forEach((el) => el.addEventListener("change", () => el.form.requestSubmit()));
+document.querySelectorAll(".filt select, .proj select, .toolbar select").forEach((el) => el.addEventListener("change", () => el.form.requestSubmit()));
 const filt = document.querySelector(".filt");
 // J presses Next (or Finish), K goes back to the inbox and E dismisses, unless a field or dialog has the keys.
 document.addEventListener("keydown", (e) => {
@@ -558,12 +661,15 @@ document.addEventListener("keydown", (e) => {
   const to = keys[e.key] ? document.querySelector(keys[e.key]) : null;
   if (to) { e.preventDefault(); to.click(); }
 });
-if (filt) {
-  document.addEventListener("click", (e) => { if (filt.open && !filt.contains(e.target)) filt.open = false; });
+// The entry's "…" menu closes the same way as the filters panel.
+const more = document.querySelector(".bar .more-menu");
+[filt, more].forEach((pop) => {
+  if (!pop) return;
+  document.addEventListener("click", (e) => { if (pop.open && !pop.contains(e.target)) pop.open = false; });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && filt.open) { filt.open = false; filt.querySelector("summary").focus(); }
+    if (e.key === "Escape" && pop.open) { pop.open = false; pop.querySelector("summary").focus(); }
   });
-}
+});
 addEventListener("beforeunload", () => { leaving = true; es.close(); });
 // Answer and follow-up posts navigate away. Show progress on the clicked button and ignore a second click.
 // Do not disable it: a disabled submitter drops its name and value from the post.
@@ -791,7 +897,18 @@ async function catchUp() {
   const now = document.querySelector(".thread"), next = page.querySelector(".thread");
   const form = document.querySelector('form[action*="/answer"]');
   if (next && now) now.replaceWith(next);
-  else if (next && form) form.after(next);
+  // A first reply goes where the server puts the thread: after Background, which follows the form.
+  else if (next && form) (document.querySelector("details.bg") || form).after(next);
+}
+// A picture that loaded inside a closed Background (a phone) measured nothing; opening it loads it again, now visible.
+const bgBox = frame && frame.closest("details.bg");
+if (bgBox) {
+  bgBox.querySelector("summary").addEventListener("click", () => {
+    if (bgBox.open) return;
+    requestAnimationFrame(() => {
+      if (bgBox.open && frame.getBoundingClientRect().height < 10) { frame.style.height = ""; frame.setAttribute("src", frame.getAttribute("src")); }
+    });
+  });
 }
 if (frame) {
   addEventListener("message", (e) => {
@@ -822,7 +939,7 @@ if (frame) {
 es.onmessage = () => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || (filt && filt.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open]")) {
+  if (dirty || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open]")) {
     document.getElementById("stale").hidden = false;
     catchUp();
     return;
@@ -1136,8 +1253,24 @@ def _sort_choice(qs: dict, cookie_header: str | None) -> tuple[str, str | None]:
 
 
 def _view(qs: dict) -> dict[str, str]:
-    """The filters a link keeps from a query string (parse_qs form), one value each, empty ones dropped."""
-    return {key: _query_value(qs, key) for key in LINK_KEYS if _query_value(qs, key)}
+    """The filters and toolbar choices a link keeps from a query string (parse_qs form), one value each."""
+    out: dict[str, str] = {}
+    for key in LINK_KEYS:
+        value = _query_value(qs, key)
+        if not value:
+            continue
+        if key == "group" and value not in grouping.GROUPS:
+            continue
+        if key == "sort" and value not in SORTS:
+            continue
+        out[key] = value
+    return out
+
+
+def _travel_query(qs: dict) -> dict[str, str]:
+    """Toolbar sort and group choices that travel in URLs across tab switches and filter clears."""
+    view = _view(qs)
+    return {key: view[key] for key in ("group", "sort") if key in view}
 
 
 def _vq(qs: dict) -> str:
@@ -1175,6 +1308,21 @@ def _finished_choice(qs: dict, cookie_header: str | None) -> tuple[bool, str | N
     return _cookie(cookie_header, FINISHED_COOKIE) == "1", None
 
 
+def _seen_choice(cookie_header: str | None) -> tuple[datetime | None, str]:
+    """The visitor's last-seen timestamp from ib_seen, and the Set-Cookie recording this visit."""
+    raw = _cookie(cookie_header, SEEN_COOKIE)
+    since: datetime | None = None
+    if raw:
+        try:
+            parsed = datetime.fromisoformat(raw)
+            since = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        except ValueError:
+            since = None
+    now = datetime.now(timezone.utc)
+    cookie = f"{SEEN_COOKIE}={now.strftime('%Y-%m-%dT%H:%M:%S.%fZ')}; Path=/; Max-Age={GROUP_MAX_AGE}; SameSite=Lax"
+    return since, cookie
+
+
 def _feed_spec(qs: dict, sort: str = "needs") -> dict:
     """Translate query-string view filters and sort choice into store.list_entries arguments."""
     if sort not in SORTS:
@@ -1195,6 +1343,8 @@ def _feed_spec(qs: dict, sort: str = "needs") -> dict:
             states = [] if state in HIDDEN_STATES else [state]
         else:
             states = list(ACTIVE_STATES)
+            if not kind:
+                kind = "ask"
         order = sort
     base = {
         "kind": kind,
@@ -1202,6 +1352,7 @@ def _feed_spec(qs: dict, sort: str = "needs") -> dict:
         "project": project,
         "engine": engine,
         "exclude_dismissed": exclude_dismissed,
+        "exclude_activity": True,
     }
     return {
         "base": base,
@@ -1248,7 +1399,7 @@ def next_entry(listed: list[dict], entry_id: str, after: str | None = None) -> s
 
 LOCAL = ZoneInfo("America/Sao_Paulo")
 CLOSED_REACH = ("held", "unreachable")
-REACH_CHIP = {"live": ("Live", "green"), "resumable": ("Resumable", "blue"), "held": ("Held", "amber"), "unreachable": ("Unreachable", "red")}
+REACH_CHIP = {"live": ("Live", "green"), "resumable": ("Resumable", "blue"), "held": ("Held", "amber")}
 STATE_CHIP = {
     "answered": ("Answered", "blue"), "delivered": ("Answered", "green"), "undelivered": ("Answered, not delivered", "red"),
     "expired": ("Expired", "grey"), "withdrawn": ("Withdrawn", "grey"), "superseded": ("Superseded", "grey"),
@@ -1313,13 +1464,13 @@ def _by_day(rows: list[dict], vq: str = "") -> str:
     )
 
 
-def _grouped(groups: list[grouping.Group], vq: str = "") -> str:
-    """Group by: one section per intent or root with a one-line heading; tree nests forked intents one level."""
+def _grouped(groups: list[grouping.Group], vq: str = "", *, show_project: bool = True) -> str:
+    """Group by: one section per group with a one-line heading; tree nests forked intents one level."""
     def rows(items: list[dict]) -> str:
-        return ('<ul class="list">' + "".join(_card(row, vq=vq) for row in items) + "</ul>") if items else ""
+        return ('<ul class="list">' + _cards(items, vq) + "</ul>") if items else ""
 
     def heading(group: grouping.Group, tag: str) -> str:
-        project = _who(group.lead) if group.key and tag == "h2" else ""
+        project = _who(group.lead) if show_project and group.key and tag == "h2" else ""
         text = " · ".join(bit for bit in (group.title, project) if bit)
         return f'<{tag} title="{_esc(text)}">{_esc(text)}</{tag}>'
 
@@ -1390,6 +1541,55 @@ def _who(row: dict) -> str:
     return Path(project).name if project else (asker.get("script") or "")
 
 
+_ORIGIN_ICON = {
+    True: ("Interactive", '<circle cx="8" cy="5" r="2.5"/><path d="M3 14v-1a5 5 0 0 1 10 0v1"/>'),
+    False: ("Unattended", '<circle cx="8" cy="8" r="5.5"/><path d="M8 4.5V8l2 1.5"/>'),
+    None: ("Attendance unknown", '<circle cx="8" cy="8" r="5.5"/><path d="M6 8h4"/>'),
+}
+
+
+def _session_pill(entry: dict, *, detail: bool = False) -> str:
+    asker = entry.get("asker") or {}
+    sid = reach.origin_session_id(entry)
+    session = entry.get("session_origin") or {}
+    if not (sid or asker.get("agent") or asker.get("script") or asker.get("engine")):
+        return ""
+    label, path = _ORIGIN_ICON[asker.get("attended")]
+    icon = (f'<svg role="img" aria-label="{label}" viewBox="0 0 16 16" fill="none" '
+            f'stroke="currentColor" stroke-width="1.4" stroke-linecap="round">{path}</svg>')
+    engine = session.get("agent_type") or asker.get("engine")
+    identity = " · ".join(str(bit) for bit in (asker.get("agent"), asker.get("item")) if bit)
+    if not identity:
+        identity = asker.get("script")
+    bits = (engine, sid[:8] if sid else None, identity)
+    text = "".join(f"<span>{_esc(bit)}</span>" for bit in bits if bit)
+    if not sid:
+        return f'<span class="origin-pill">{icon}{text}</span>'
+    state = session.get("state")
+    if state not in ("live", "idle", "ended"):
+        state = "unknown"
+    pill = (
+        f'<a class="origin-pill" href="{reach.REGISTRY_BOARD}/?{_esc(urlencode({"session": sid}))}" '
+        f'target="_blank" rel="noopener" title="Open in Agent Registry">{icon}{text}<span class="origin-state" '
+        f'data-state="{state}">{state.capitalize()}</span></a>'
+    )
+    if detail:
+        project = session.get("project") or asker.get("agent_project")
+        if not project and asker.get("project"):
+            project = Path(asker["project"]).name
+        age = _ago(session.get("last_ping"))
+        seen = f"Seen {age}" if age else "Last seen unknown"
+        details = " · ".join([*(_esc(bit) for bit in (session.get("title"), project) if bit),
+                              f'<span class="nw">{_esc(seen)}</span>'])
+        pill += f'<p class="origin-detail">{details}</p>'
+    return pill
+
+
+def _with_session_origins(entries: list[dict]) -> list[dict]:
+    sessions = reach.session_origins(entries)
+    return [dict(entry, session_origin=sessions.get(reach.origin_session_id(entry))) for entry in entries]
+
+
 _KIND_BADGE = {
     "ask": ("q", "Question", '<path d="M4.3 4.5a1.75 1.75 0 1 1 2.5 1.6c-.5.3-.8.7-.8 1.2v.2" fill="none" stroke="currentColor" '
             'stroke-width="1.6" stroke-linecap="round"/><circle cx="6" cy="9.6" r=".9" fill="currentColor"/>'),
@@ -1413,9 +1613,18 @@ def _avatar(row: dict, small: bool = False, kind: bool = False) -> str:
     )
 
 
-def _bar(left: str, count: int | None, tools: str = "", tabs: str = "", picker: str = "") -> str:
-    """The top bar: left (title or Back) with the project picker, the view pills, and the waiting count with the page's tools."""
-    right = f'<span class="count">{count} waiting</span>' if count else ""
+def _bar(
+    left: str,
+    since: tuple[int, str] | None = None,
+    tools: str = "",
+    tabs: str = "",
+    picker: str = "",
+) -> str:
+    """The top bar: left (title or Back) with the project picker, the view pills, and new-since count with tools."""
+    right = (
+        f'<span class="since" role="status">{since[0]} new<span class="lg"> since {_esc(since[1])}</span></span>'
+        if since and since[0] > 0 else ""
+    )
     return (
         f'<header class="bar"><div class="bar-in"><div class="lead">{left}{picker}</div>{tabs}'
         f'<div class="tools">{right}{tools}</div></div></header>'
@@ -1461,12 +1670,33 @@ _PANE_TOGGLE = (
 )
 
 
-def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "") -> str:
-    """One feed row. vq is the view its link keeps, so the entry page lists the same feed."""
-    engine = (row.get("asker") or {}).get("engine") or ""
+def _cards(rows: list[dict], vq: str = "") -> str:
+    """Feed rows, with open questions on the same blocker folded into one row (grouping.clusters)."""
+    return "".join(_card(lead, vq=vq, members=members) for lead, members in grouping.clusters(rows))
+
+
+def _blocked_line(members: list[dict], vq: str = "") -> str:
+    """Under a clustered row: what each question in it blocks, each a link to that question."""
+    links = "".join(
+        f'<a href="/e/{_esc(row["id"])}{_esc(vq)}" title="{_esc(row["title"])}">{_esc(grouping.blocked_item(row))}</a>'
+        for row in members
+    )
+    key = grouping.blocker_of(members[0]) or ""
+    return f'<p class="blocked" title="{_esc(key)}"><span>Blocks</span>{links}</p>'
+
+
+def _card(
+    row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "",
+    members: list[dict] | None = None,
+) -> str:
+    """One feed row. vq is the view its link keeps, so the entry page lists the same feed.
+    members: the open questions on this row's blocker, itself first; more than one makes it a cluster."""
+    cluster = members if members and len(members) > 1 else None
+    pill = _session_pill(row)
     answer = row.get("answer") or {}
     said = f"You: {_shown(row, answer.get('value'))}" if row["kind"] == "ask" and answer else ""
-    meta = " · ".join(_esc(bit) for bit in (_who(row), engine, said) if bit)
+    project = (row.get("asker") or {}).get("project")
+    meta = " · ".join(_esc(bit) for bit in (Path(project).name if project else "", said) if bit)
     unread = " unread" if row["kind"] == "post" and row["state"] == "unread" else ""
     # The discussion the row belongs to, above its title: the last two names of its topic path.
     path = grouping.path_of(row)
@@ -1480,84 +1710,133 @@ def _card(row: dict, *, pick: bool = True, current: bool = False, by_day: bool =
         last = f'<span class="ctx-last">{"&nbsp;› " if lead else ""}{_esc(names[-1])}</span>'
         line = f'<span class="ctx" title="{_esc(ctx[1])}">{more}{lead}{last}</span>'
     has = " has-ctx" if ctx else ""
+    if cluster:
+        # One box for the whole cluster: /batch splits the comma-joined ids.
+        ids, label = ",".join(m["id"] for m in cluster), f"Select the {len(cluster)} questions on this blocker"
+    else:
+        ids, label = row["id"], f"Select {row['id']}"
     box = (
-        f'<label class="pick"><input type="checkbox" name="id" value="{_esc(row["id"])}" aria-label="Select {_esc(row["id"])}"></label>'
+        f'<label class="pick"><input type="checkbox" name="id" value="{_esc(ids)}" aria-label="{_esc(label)}"></label>'
         if pick else ""
     )
     here = ' aria-current="page"' if current else ""
+    blocked = _blocked_line(cluster, vq) if cluster else ""
+    count = f'<span class="chip">{len(cluster)} questions</span>' if cluster else ""
+    origin = f'<div class="row-origin">{pill}</div>' if pill else ""
+    wrapper = "row-body has-origin" if pill or cluster else "row-body"
     return (
-        f'<li class="item">{box}'
+        f'<li class="item">{box}<div class="{wrapper}">'
         f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>{_avatar(row, kind=True)}<b>{_esc(row["title"])}</b>{line}'
         f'<time>{_esc(_hour(row.get("created_at")) if by_day else _clock(row.get("created_at")))}</time>'
         f'<small>{meta}<span class="rid"> · <span class="id">{_esc(row["id"])}</span></span></small>'
-        f'<span class="chips">{_urgent(row)}{_chip(row)}</span></a>'
+        f'<span class="chips">{_urgent(row)}{_chip(row)}{count}</span></a>{blocked}{origin}</div>'
         "</li>"
     )
 
 
-TABS = (("Active", "/", {}), ('<span class="lg">Needs answer</span><span class="sm">To answer</span>', "/?kind=ask&state=open", {"kind": "ask", "state": "open"}),
-        ("Info", "/?kind=post", {"kind": "post"}), ("History", "/?history=1", {"history": "1"}), ("Topics", "/topics", {}))
+TABS = (
+    ("To answer", "/", {}),
+    ("Updates", "/?kind=post", {"kind": "post"}),
+    ("Runs", "/?activity=1", {"activity": "1"}),
+    ("Done", "/?history=1", {"history": "1"}),
+)
 
 
 def _tab(current: dict) -> tuple[str, dict]:
-    """The tab a view belongs to. History holds any kind; otherwise the kind picks Info or Needs answer."""
-    if current.get("history"):
+    """The tab a view belongs to."""
+    if current.get("activity") == "1":
+        pick = 2
+    elif current.get("history"):
         pick = 3
     elif current.get("kind") == "post":
-        pick = 2
-    elif current.get("kind") == "ask":
         pick = 1
     else:
         pick = 0
     return TABS[pick][1], TABS[pick][2]
 
 
-def _tab_href(href: str, base: str) -> str:
-    """A tab's link from base: the feed, or an entry page, which keeps him on that entry. Topics always leaves."""
-    if base == "/" or href == "/topics":
-        return href
-    query = href.partition("?")[2]
-    return base + (f"?{query}" if query else "")
+def _tab_href(href: str, base: str, carry: dict[str, str] | None = None) -> str:
+    """A tab's link from base: the feed, or an entry page, which keeps him on that entry."""
+    target = href if base == "/" or href == "/?activity=1" else (base + (f"?{href.partition('?')[2]}" if href.partition("?")[2] else ""))
+    if not carry:
+        return target
+    path, _, query = target.partition("?")
+    params = {k: v[0] for k, v in parse_qs(query).items() if v}
+    params.update(carry)
+    return f"{path}?{urlencode(params)}"
 
 
-def _tabs(home: str, base: str = "/") -> str:
-    """The view tabs, with the one at home marked current."""
+def _tabs(
+    home: str, base: str = "/", counts: tuple[int, int] = (0, 0), carry: dict[str, str] | None = None,
+) -> str:
+    """The view tabs, with the one at home marked current and answerable/unread counts on To answer and Updates."""
     mark = ' aria-current="page"'
-    tabs = "".join(
-        f'<a href="{_tab_href(href, base)}"{mark if href == home else ""}>{label}</a>' for label, href, _ in TABS
-    )
-    return f'<nav class="tabs" aria-label="Views">{tabs}</nav>'
+    to_answer, updates = counts
+    tabs = []
+    for label, href, _ in TABS:
+        count = to_answer if href == "/" else (updates if href == "/?kind=post" else 0)
+        badge = f' <span class="n">{count}</span>' if count else ""
+        if href == "/" and count:
+            aria = f' aria-label="To answer, {count} question{"" if count == 1 else "s"}"'
+        elif href == "/?kind=post" and count:
+            aria = f' aria-label="Updates, {count} unread"'
+        else:
+            aria = ""
+        tabs.append(f'<a href="{_esc(_tab_href(href, base, carry))}"{mark if href == home else ""}{aria}>{label}{badge}</a>')
+    return f'<nav class="tabs" aria-label="Views">{"".join(tabs)}</nav>'
 
 
-def _group_select(group: str) -> str:
+def _group_select(group: str, *, bare: bool = False) -> str:
     opts = "".join(
         f'<option value="{value}"{" selected" if value == group else ""}>{label}</option>' for value, label in GROUP_LABELS
     )
+    if bare:
+        return f'<select name="group" aria-label="Group by">{opts}</select>'
     return f'<label>Group by<select name="group">{opts}</select></label>'
 
 
-def _sort_select(sort: str) -> str:
+def _sort_select(sort: str, *, bare: bool = False) -> str:
     opts = "".join(
         f'<option value="{value}"{" selected" if value == sort else ""}>{label}</option>' for value, label in SORT_LABELS
     )
+    if bare:
+        return f'<select name="sort" aria-label="Sort by">{opts}</select>'
     return f'<label>Sort by<select name="sort">{opts}</select></label>'
 
 
 def _nav(
     qs: dict, intents: list[tuple[str, str]] = (), group: str = "none",
-    sort: str = "needs", base: str = "/",
+    sort: str = "needs", base: str = "/", counts: tuple[int, int] = (0, 0),
 ) -> tuple[str, str]:
-    """The view tabs, and the filter button and panel that sit in the header bar.
+    """The view tabs, and the filter button and panel.
 
-    base is the page they act on: the feed, or an entry page, where they narrow the list beside it.
-    Group by only shapes the feed, so an entry page leaves it out. Sort by, like Group by, is never counted.
+    base is the page they act on: the feed (where filters sit in the list toolbar under the bar),
+    or an entry page (where filters sit in the header bar and keep Sort by).
     The project is the bar's picker, not a filter here."""
-    current = {key: _query_value(qs, key) for key in ("kind", "state", "history") if _query_value(qs, key)}
+    current = {key: _query_value(qs, key) for key in ("activity", "kind", "state", "history") if _query_value(qs, key)}
     home, want = _tab(current)
+    carry = _travel_query(qs)
+    if home == "/?activity=1":
+        return _tabs(home, counts=counts, carry=carry), ""
     # The filter panel narrows the current tab: it keeps the tab's history, and counts
-    # only what differs from the tab. Group by is a view, so it is never counted.
+    # only what differs from the tab. Group by and Sort by are views, so they are never counted.
     hidden = '<input type="hidden" name="history" value="1">' if current.get("history") else ""
-    on = sum(1 for key in ("kind", "engine", "state", "intent") if _query_value(qs, key) != want.get(key))
+    if base == "/":
+        hidden += "".join(f'<input type="hidden" name="{k}" value="{_esc(v)}">' for k, v in carry.items())
+    elif "group" in carry:
+        hidden += f'<input type="hidden" name="group" value="{_esc(carry["group"])}">'
+    on = sum(
+        1 for key in ("kind", "engine", "state", "intent")
+        if (
+            (_query_value(qs, key) or "ask") != "ask"
+            if key == "kind" and home == "/" and not current.get("history")
+            else (
+                _query_value(qs, key) not in (None, "open")
+                if key == "state" and home == "/" and not current.get("history") and _query_value(qs, "kind") in (None, "ask")
+                else _query_value(qs, key) != want.get(key)
+            )
+        )
+    )
     intent = _query_value(qs, "intent")
     if intent and intent not in {value for value, _ in intents}:
         intents = [(intent, intent), *intents]
@@ -1573,29 +1852,79 @@ def _nav(
 
     badge = f"<b>{on}</b>" if on else ""
     said = f", {on} on" if on else ""
-    clear = f'<a class="btn" href="{_esc(_tab_href(home, base))}">Clear</a>' if on else ""
+    clear = f'<a class="btn" href="{_esc(_tab_href(home, base, carry))}">Clear</a>' if on else ""
+    btn_label = '<span class="lg">Filters</span>' if base == "/" else ""
     filters = (
-        f'<details class="filt{" on" if on else ""}"><summary aria-label="Filters{said}" title="Filters">{_FUNNEL}{badge}</summary>'
+        f'<details class="filt{" on" if on else ""}"><summary aria-label="Filters{said}" title="Filters">{_FUNNEL}{btn_label}{badge}</summary>'
         f'<form method="get" action="{_esc(base)}">'
         + hidden
         + options("Type", "kind", (("ask", "Question"), ("post", "Report")))
         + options("Engine", "engine", ("claude", "codex", "cursor"))
         + options("State", "state", ("open", "unread", "answered", "delivered", "undelivered", "expired", "read"))
         + (options("Intent", "intent", intents) if intents else "")
-        + (_group_select(group) if base == "/" else "")
-        + _sort_select(sort)
+        + (_sort_select(sort) if base != "/" else "")
         + f'<div class="pair">{clear}<button class="btn go" type="submit">Apply</button></div>'
         "</form></details>"
     )
-    return _tabs(home, base), filters
+    return _tabs(home, base, counts, carry), filters
 
 
-def _waiting(rows: list[dict]) -> int:
-    return sum(1 for row in rows if row["kind"] == "ask" and row["state"] == "open")
+def _toolbar(qs: dict, group: str, sort: str, filters: str) -> str:
+    """The list toolbar under the bar: sort, group, and the filters popover."""
+    view = _view(qs)
+    hidden = "".join(
+        f'<input type="hidden" name="{key}" value="{_esc(value)}">'
+        for key, value in view.items() if key not in ("sort", "group")
+    )
+    return (
+        '<div class="toolbar" role="region" aria-label="List controls">'
+        '<form class="tb-form" method="get" action="/">'
+        + hidden
+        + f'<label class="tb-ctl"><span class="tb-lbl">Sort</span>{_sort_select(sort, bare=True)}</label>'
+        + f'<label class="tb-ctl"><span class="tb-lbl">Group</span>{_group_select(group, bare=True)}</label>'
+        + '<button class="btn go" type="submit">Apply</button>'
+        "</form>"
+        + filters
+        + "</div>"
+    )
+
+
+def _activity_page(rows: list[dict], qs: dict, counts: tuple[int, int], projects: list[str]) -> str:
+    days = {}
+    for row in rows:
+        when = _local(row["created_at"])
+        groups = days.setdefault(when.date(), {})
+        groups.setdefault(row["project"], []).append(row)
+    labels = _project_labels(projects)
+    sections = []
+    for groups in days.values():
+        first = next(iter(groups.values()))[0]
+        sections.append(f'<section class="day"><h2>{_esc(_day(first["created_at"]))}</h2>')
+        for project, runs in groups.items():
+            label = labels.get(project, "Unknown project")
+            failed = sum(run["failed"] for run in runs)
+            count = f'{len(runs)} {"run" if len(runs) == 1 else "runs"} · {failed} failed'
+            links = "".join(
+                f'<li><a href="/e/{_esc(run["id"])}?activity=1">{_esc(run["title"])}</a></li>'
+                for run in runs
+            )
+            sections.append(
+                f'<details class="activity-group"><summary><b>{_esc(label)}</b> '
+                f'<span>· {count}</span></summary><ul>{links}</ul></details>'
+            )
+        sections.append("</section>")
+    body = "".join(sections) or '<p class="empty"><b>No activity yet</b>Autopilot run notices will show up here.</p>'
+    tabs = _tabs("/?activity=1", counts=counts, carry=_travel_query(qs))
+    return (
+        _HEAD.format(title="Inbox Activity", body="")
+        + _bar("<h1>Inbox</h1>", tabs=tabs, picker=_project_picker(qs, projects))
+        + "<main>" + body + "</main>" + _SCRIPT
+    )
 
 
 def _feed_page(
-    rows: list[dict], qs: dict, error: str | None = None, banner: str = "", waiting: int | None = None,
+    rows: list[dict], qs: dict, error: str | None = None, banner: str = "",
+    counts: tuple[int, int] = (0, 0), since: tuple[int, str] | None = None,
     projects: list[str] = (), intents: list[tuple[str, str]] = (), group: str = "none", sort: str = "needs",
     next_cursor: str | None = None,
 ) -> str:
@@ -1603,12 +1932,13 @@ def _feed_page(
     vq = _vq(qs)
     line = f'<p class="notice warn">{_esc(banner)}</p>' if banner else ""
     if rows:
-        if group in ("intent", "tree"):
-            listing = _grouped(grouping.group_rows(rows, group), vq)
+        rows = _with_session_origins(rows)
+        if group != "none":
+            listing = _grouped(grouping.group_rows(rows, group), vq, show_project=(group != "project"))
         elif _query_value(qs, "history") == "1":
             listing = _by_day(rows, vq)
         else:
-            listing = '<ul class="list">' + "".join(_card(row, vq=vq) for row in rows) + "</ul>"
+            listing = '<ul class="list">' + _cards(rows, vq) + "</ul>"
         more = ""
         if next_cursor:
             params = {**_view(qs), "after": next_cursor}
@@ -1628,15 +1958,16 @@ def _feed_page(
             body = '<p class="empty"><b>Nothing here</b>Nothing matches this view.</p>'
         else:
             body = (
-                '<p class="empty"><b>All caught up</b>New questions and reports land here. '
-                'Answered questions and read reports are in <a href="/?history=1">History</a>.</p>'
+                '<p class="empty"><b>All caught up</b>New questions land here. '
+                'Answered questions and read reports are in <a href="/?history=1">Done</a>.</p>'
             )
-    count = _waiting(rows) if waiting is None else waiting
-    tabs, filters = _nav(qs, intents, group, sort)
+    tabs, filters = _nav(qs, intents, group, sort, counts=counts)
+    toolbar = _toolbar(qs, group, sort, filters)
     return (
         _HEAD.format(title="Inbox", body="")
-        + _bar("<h1>Inbox</h1>", count, filters, tabs, _project_picker(qs, projects))
+        + _bar("<h1>Inbox</h1>", since, "", tabs, _project_picker(qs, projects))
         + "<main>"
+        + toolbar
         + line
         + err
         + body
@@ -1669,7 +2000,8 @@ def _control_fields(control: dict) -> str:
     if ctype in ("choice", "multi"):
         kind = "radio" if ctype == "choice" else "checkbox"
         fields = []
-        for opt in control.get("options") or []:
+        # The recommended option leads, its description the reason; the rest keep the asker's order.
+        for opt in sorted(control.get("options") or [], key=lambda opt: not opt.get("recommended")):
             rec = "<em>Recommended</em>" if opt.get("recommended") else ""
             checked = " checked" if opt.get("default") else ""
             desc = f"<small>{_esc(opt['description'])}</small>" if opt.get("description") else ""
@@ -1693,10 +2025,10 @@ def _control_fields(control: dict) -> str:
 def _control_buttons(control: dict) -> str:
     if control.get("type") == "approve":
         return (
-            '<div class="pair"><button class="btn primary" type="submit" name="value" value="approve">Approve</button>'
+            '<div class="pair send"><button class="btn primary" type="submit" name="value" value="approve">Approve</button>'
             '<button class="btn" type="submit" name="value" value="revise">Revise</button></div>'
         )
-    return '<button class="btn primary" type="submit">Send answer</button>' if control.get("type") else ""
+    return '<div class="send"><button class="btn primary" type="submit">Send answer</button></div>' if control.get("type") else ""
 
 
 def _closed_notice(delivery: dict) -> str:
@@ -1705,11 +2037,6 @@ def _closed_notice(delivery: dict) -> str:
         when = _reach(delivery).partition("answerable at ")[2]
         later = f" at {when}" if when else " later"
         return f'<p class="notice warn">This session is out of tokens. You can answer{_esc(later)}.</p>'
-    if word == "unreachable":
-        return (
-            '<p class="notice err">This session can\'t be reached, so an answer can\'t be delivered. '
-            "Dismiss clears it from the inbox.</p>"
-        )
     return ""
 
 
@@ -1732,12 +2059,37 @@ def _dismissable(entry: dict) -> bool:
 WITHDRAW_CONFIRM = "Withdraw this question? The agent stops waiting for an answer."
 
 
+_DOTS = (
+    '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">'
+    '<circle cx="4.5" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15.5" cy="10" r="1.6"/></svg>'
+)
+
+
 def _drop_form(entry: dict, then: str) -> str:
-    """The Dismiss button beside the entry's state, for every entry that has no full-width one. E presses it."""
+    """The Dismiss item in the bar's "…" menu, for every entry that has no full-width one. E presses it, closed or open."""
     ask = ' data-confirm="' + _esc(WITHDRAW_CONFIRM) + '"' if entry["kind"] == "ask" and entry["state"] == "open" else ""
     return (
-        f'<form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
-        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form>'
+        f'<details class="more-menu"><summary aria-label="More actions" title="More actions">{_DOTS}</summary>'
+        f'<div class="menu"><form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
+        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form></div></details>'
+    )
+
+
+def _background(inner: str, words: int, picture: bool, files: int) -> str:
+    """The detail, the agent's picture and attachments under the answer, labeled with their size.
+
+    Rendered open, so the material is on the page with or without JS; a phone closes it before the first paint."""
+    bits = ["Background"]
+    if words:
+        bits.append(_many(words, "word"))
+    if picture:
+        bits.append("1 picture")
+    if files:
+        bits.append(_many(files, "file"))
+    return (
+        f'<details class="bg" open><summary>{_TWISTY}<span>{_esc(" · ".join(bits))}</span></summary>'
+        f'<div class="bg-in">{inner}</div></details>'
+        '<script>if (matchMedia("(max-width: 759px)").matches) document.currentScript.previousElementSibling.open = false;</script>'
     )
 
 
@@ -1951,6 +2303,20 @@ def _on_topic(related: list[dict], vq: str = "") -> str:
     return f'<section class="ontopic" aria-label="On this topic"><h2>On this topic</h2><ul>{items}</ul></section>'
 
 
+def _blocker_notice(entry: dict, blocked: list[dict], vq: str = "") -> str:
+    """Above the answer form: the answer also goes to every other question on the same blocker."""
+    # Oldest first, as the feed's cluster row lists them.
+    group = sorted([entry, *blocked], key=lambda row: (str(row.get("created_at") or ""), row["id"]))
+    others = len(blocked)
+    asks = "question waits" if others == 1 else "questions wait"
+    return (
+        f'<div class="notice blocker"><p>{others} other {asks} on the same blocker '
+        f'(<code>{_esc(entry.get("blocker") or "")}</code>). Your answer goes to all {len(group)}.</p>'
+        + _blocked_line(group, vq)
+        + "</div>"
+    )
+
+
 def _step(next_id: str | None, vq: str = "") -> str:
     """The Next button: the entry after this one in the feed, or Finish, back to the inbox, at the end. J presses it.
 
@@ -1961,11 +2327,13 @@ def _step(next_id: str | None, vq: str = "") -> str:
 
 
 def _entry_page(
-    entry: dict, error: str | None = None, frame_origin: str | None = None, waiting: int | None = None,
+    entry: dict, error: str | None = None, frame_origin: str | None = None, counts: tuple[int, int] = (0, 0),
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
     qs: dict | None = None, projects: list[str] = (), intents: list[tuple[str, str]] = (), sort: str = "needs",
+    blocked: list[dict] | None = None,
 ) -> str:
     """One entry. sidebar is the feed, shown beside the entry on wide screens only.
+    blocked: the other open questions on this one's blocker (store.blocked_with); the answer goes to them too.
 
     qs is the view it was opened in (parse_qs form): the side list, the bar's pills and filters,
     Back, Next and Finish all keep it."""
@@ -1976,23 +2344,41 @@ def _entry_page(
     if next_id:
         keep["next"] = next_id
     then = f"?{urlencode(keep)}" if keep else ""
-    engine = (entry.get("asker") or {}).get("engine") or ""
     created = entry.get("created_at")
     # Each piece wraps as a unit, so a narrow screen never splits "3 min / ago".
-    bits = (_who(entry), engine, _clock(created), _ago(created))
+    project = (entry.get("asker") or {}).get("project")
+    project_name = Path(project).name if project and not reach.origin_session_id(entry) else ""
+    bits = (project_name, _clock(created), _ago(created))
     meta = " · ".join(f'<span class="nw">{_esc(bit)}</span>' for bit in bits if bit)
     # An urgent entry already carries the Urgent chip.
-    kind = "Report" if entry["kind"] == "post" else ("Question" if entry.get("priority") == "urgent" else "Normal priority")
-    body = ' class="split"' if sidebar is not None else ""
+    activity = entry.get("class") == "activity"
+    if entry["kind"] == "post":
+        kind = "Run notice" if activity else "Report"
+    else:
+        kind = "Question" if entry.get("priority") == "urgent" else "Normal priority"
+    body = ' class="entry split"' if sidebar is not None else ' class="entry"'
     base = f"/e/{quote(entry['id'])}"
-    tabs, filters = _nav(qs or {}, intents, sort=sort, base=base)
-    tools = filters + ((_PANE_TOGGLE + _step(next_id, vq)) if sidebar is not None else _step(next_id, vq))
+    delivery = entry.get("delivery") or {}
+    # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed
+    # gets the one in the bar's "…" menu.
+    wide_dismiss = entry["kind"] == "ask" and (
+        (entry["state"] == "undelivered" and not _dismissed(entry))
+        or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
+    )
+    drop = _drop_form(entry, then) if not activity and _dismissable(entry) and not wide_dismiss else ""
+    tabs, filters = _nav(qs or {}, intents, sort=sort, base=base, counts=counts)
+    tools = filters + (_PANE_TOGGLE if sidebar is not None else "") + drop + _step(next_id, vq)
     picker = _project_picker(qs or {}, projects, base)
-    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), waiting, tools, tabs, picker)]
+    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
+    entry, *listed = _with_session_origins([entry, *(sidebar or [])])
     if sidebar is not None:
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
-        listed = sidebar if any(row["id"] == entry["id"] for row in sidebar) else [entry, *sidebar]
-        rows = "".join(_card(row, pick=False, current=row["id"] == entry["id"], vq=vq) for row in listed)
+        listed = listed if any(row["id"] == entry["id"] for row in listed) else [entry, *listed]
+        # The pane folds a blocker's questions into one row like the feed; it is current when this entry is in it.
+        rows = "".join(
+            _card(lead, pick=False, current=any(m["id"] == entry["id"] for m in members), vq=vq, members=members)
+            for lead, members in grouping.clusters(listed)
+        )
         parts.append(
             '<div class="split-body"><nav class="pane" id="inbox-pane" aria-label="Inbox entries">'
             f'<ul class="list">{rows}</ul></nav>'
@@ -2002,28 +2388,26 @@ def _entry_page(
     parts.append("<main>")
     if error:
         parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
-    delivery = entry.get("delivery") or {}
     asker = entry.get("asker") or {}
     session_id = asker.get("session_id")
     ana_agent = asker.get("agent") if (
         not session_id and entry["kind"] == "ask" and entry["state"] == "open" and asker.get("item")
     ) else None
     can_follow_up = bool(session_id or ana_agent)
-    # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed gets this one.
-    wide_dismiss = entry["kind"] == "ask" and (
-        (entry["state"] == "undelivered" and not _dismissed(entry))
-        or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
-    )
-    drop = _drop_form(entry, then) if _dismissable(entry) and not wide_dismiss else ""
+    # An open question puts its answer right under the summary; the rest moves into Background below it.
+    answering = entry["kind"] == "ask" and entry["state"] == "open"
+    chips = "" if activity else _urgent(entry) + _chip(entry)
+    pill = _session_pill(entry, detail=True)
+    origin_meta = f'<div class="entry-origin">{pill}</div>' if pill else ""
     improve_split, improve_status, improve_dialog = _improve_box(entry, then)
-    actions_html = ""
-    if not wide_dismiss and (improve_split or drop):
-        actions_html = f'<div class="sub-actions">{improve_split}{drop}</div>'
+    # Improve sits at the end of the chip line; on an unreachable question it joins the wide Dismiss below.
+    actions_html = f'<div class="sub-actions">{improve_split}</div>' if improve_split and not wide_dismiss else ""
     parts.append(
         _crumbs(entry)
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
-        f'<div class="meta sub">{_urgent(entry)}{_chip(entry)}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{actions_html}</div>'
+        + origin_meta
+        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{actions_html}</div>'
     )
     if improve_status:
         parts.append(improve_status)
@@ -2038,22 +2422,34 @@ def _entry_page(
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts)}</div>')
     has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
+    material = []
+    where = "above" if answering else "below"
     if has_frame:
         # The version in the address makes a newer page a new src, which a touched page swaps in place.
         src = f"{origin}/h/{eid}?v={entry.get('html_version') or 0}"
-        choices, note = "", "Reference only. Answer below."
+        choices, note = "", f"Reference only. Answer {where}."
         if bridged(entry):
             ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
             choices = f' data-choices="{_esc(json.dumps(ids))}"'
-            note = "Click a choice in the picture to pick it below. Nothing is sent until you send the answer."
-        parts.append(
+            note = f"Click a choice in the picture to pick it {where}. Nothing is sent until you send the answer."
+        material.append(
             f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" scrolling="no" src="{_esc(src)}"{choices} title="Agent attachment"></iframe>'
             f"<p>{_esc(note)}</p></div>"
         )
     if entry.get("detail"):
-        parts.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+        material.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
     thread_html = _thread(entry, origin, by_name, seen_artifacts)
-    parts.append(_attachments(entry, seen_artifacts))
+    files = _attachments(entry, seen_artifacts)
+    material.append(files)
+    background = "".join(material)
+    if answering and background:
+        background = _background(
+            background, len((entry.get("detail") or "").split()), has_frame, files.count("<li>"),
+        )
+    else:
+        # A report, or a question already answered: the material is the page, in its old place.
+        parts.append(background)
+        background = ""
     source = entry.get("source") or {}
     if source.get("url"):
         parts.append(f'<p class="source"><a href="{_esc(source["url"])}" target="_blank" rel="noopener">Open source</a></p>')
@@ -2067,7 +2463,9 @@ def _entry_page(
     if entry["kind"] == "ask" and entry["state"] == "open":
         delivery = entry.get("delivery") or {}
         parts.append(_closed_notice(delivery))
-        # Keep Improve alongside the wide Dismiss when there is no answer form.
+        if blocked:
+            parts.append(_blocker_notice(entry, blocked, vq))
+        # Unreachable: Improve and Dismiss only — no disabled answer form competing with the way out.
         if delivery.get("reachability") == "unreachable":
             parts.append(f'<div class="dismiss-actions">{improve_split}{_dismiss_form(entry["id"], then)}</div>')
         else:
@@ -2097,6 +2495,8 @@ def _entry_page(
             )
             review_button = ""
             review_saved = ""
+    # Under the answer (or the unreachable Dismiss), so the question and its controls lead on a phone.
+    parts.append(background)
     if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
         parts.append(_held_delivery_notice(entry["id"], followup=True))
     parts.append(thread_html)
@@ -2229,7 +2629,10 @@ def _tree_node(view: topic_graph.View, seen: set[str]) -> str:
     )
 
 
-def _topics_page(views: list[topic_graph.View] | None, finished: bool, waiting: int | None = None) -> str:
+def _topics_page(
+    views: list[topic_graph.View] | None, finished: bool,
+    counts: tuple[int, int] = (0, 0), since: tuple[int, str] | None = None,
+) -> str:
     """The Topics tab: every intent and what's under it, as an outline. views is None when the registry didn't answer."""
     if views is None:
         body = '<p class="notice warn">The agent registry didn\'t answer, so the topics can\'t be shown. Reload to try again.</p>'
@@ -2246,7 +2649,7 @@ def _topics_page(views: list[topic_graph.View] | None, finished: bool, waiting: 
             body = f'<p class="empty"><b>{empty}</p>' + body
     return (
         _HEAD.format(title="Topics", body="")
-        + _bar("<h1>Inbox</h1>", waiting, tabs=_tabs("/topics"))
+        + _bar("<h1>Inbox</h1>", since, tabs=_tabs("/topics", counts=counts))
         + "<main>"
         + body
         + "</main>"
@@ -2254,15 +2657,44 @@ def _topics_page(views: list[topic_graph.View] | None, finished: bool, waiting: 
     )
 
 
-def open_count(conn, project: str | None = None) -> int:
-    """Open questions: every project's, or only project's when it names one."""
+def tab_counts(conn, project: str | None = None) -> tuple[int, int]:
+    """Counts for To answer (open questions answerable now) and Updates (unread posts)."""
+    where_proj = " AND project = %s" if project else ""
+    params = (project,) if project else ()
+    row = conn.execute(
+        f"""
+        SELECT
+            count(*) FILTER (
+                WHERE kind = 'ask' AND state = 'open'
+                  AND COALESCE(delivery->>'reachability', '') NOT IN ('held', 'unreachable')
+            ) AS to_answer,
+            count(*) FILTER (WHERE kind = 'post' AND state = 'unread') AS updates
+        FROM entries
+        WHERE state IN ('open', 'unread'){where_proj}
+        """,
+        params,
+    ).fetchone()
+    return (row["to_answer"], row["updates"]) if row else (0, 0)
+
+
+def new_since_count(conn, since: datetime | None, project: str | None = None) -> int:
+    """Active entries created after `since`, scoped to `project` when picked."""
+    if since is None:
+        return 0
+    where_proj = " AND project = %s" if project else ""
+    params: list = [since, list(ACTIVE_STATES)]
     if project:
-        row = conn.execute(
-            "SELECT count(*) AS n FROM entries WHERE kind = 'ask' AND state = 'open' AND project = %s", (project,),
-        ).fetchone()
-    else:
-        row = conn.execute("SELECT count(*) AS n FROM entries WHERE kind = 'ask' AND state = 'open'").fetchone()
-    return row["n"]
+        params.append(project)
+    row = conn.execute(
+        f"""
+        SELECT count(*) AS n FROM entries
+        WHERE created_at > %s
+          AND state = ANY(%s)
+          AND delivery->>'dismissed' IS DISTINCT FROM 'true'{where_proj}
+        """,
+        params,
+    ).fetchone()
+    return row["n"] if row else 0
 
 
 def dismiss(conn, entry_id: str) -> None:
@@ -2337,31 +2769,43 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/":
             group, group_cookie = _group_choice(qs, self.headers.get("Cookie"))
             sort, sort_cookie = _sort_choice(qs, self.headers.get("Cookie"))
+            after = _query_value(qs, "after")
+            since, seen_cookie = _seen_choice(self.headers.get("Cookie"))
             with db.connect() as conn:
                 from agent_inbox.notify import urgent_counts
                 projects = store.list_projects(conn)
                 project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
                 qs = _scoped(qs, project)
-                rows, next_cursor = load_feed_page(conn, qs, sort, after=_query_value(qs, "after"))
+                if _query_value(qs, "activity") == "1":
+                    activity = store.activity_runs(conn, project)
+                    self._html(200, _activity_page(activity, qs, tab_counts(conn, project), projects))
+                    return
+                rows, next_cursor = load_feed_page(conn, qs, sort, after=after)
                 # The intent filter offers the intents in the view before it narrows it.
                 intents = load_feed_intents(conn, qs, sort)
-                self._html(200, _feed_page(
-                    rows, qs, banner=urgent_counts(conn, project), waiting=open_count(conn, project),
-                    projects=projects, intents=intents, group=group, sort=sort,
-                    next_cursor=next_cursor,
-                ), cookie=[c for c in (group_cookie, sort_cookie) if c])
+                banner, counts = urgent_counts(conn, project), tab_counts(conn, project)
+                new_n = new_since_count(conn, since, project)
+                since_info = (new_n, _hour(since)) if (since and new_n > 0) else None
+            cookies = [c for c in (group_cookie, sort_cookie, None if after else seen_cookie) if c]
+            self._html(200, _feed_page(
+                rows, qs, banner=banner, counts=counts, since=since_info, projects=projects, intents=intents,
+                group=group, sort=sort, next_cursor=next_cursor,
+            ), cookie=cookies)
             return
         if method == "GET" and path == "/topics":
             finished, cookie = _finished_choice(qs, self.headers.get("Cookie"))
+            since, _ = _seen_choice(self.headers.get("Cookie"))
             # The registry call runs before the store connection opens, so a slow registry never holds one.
             tree = topics.graph()
             with db.connect() as conn:
                 views = None
                 if tree is not None:
                     views = topic_graph.build(tree, store.entry_states(conn, topic_graph.asked_entries(tree)))
-                # The outline is every project's; the count, like every tab's, is the picked project's.
+                # The outline is every project's; the counts, like every tab's, are the picked project's.
                 project, _ = _project_choice({}, self.headers.get("Cookie"), store.list_projects(conn))
-                self._html(200, _topics_page(views, finished, waiting=open_count(conn, project)), cookie=cookie)
+                new_n = new_since_count(conn, since, project)
+                since_info = (new_n, _hour(since)) if (since and new_n > 0) else None
+                self._html(200, _topics_page(views, finished, counts=tab_counts(conn, project), since=since_info), cookie=cookie)
             return
         art = re.fullmatch(r"/e/([^/]+)/a/([^/]+)", path)
         if method == "GET" and art:
@@ -2412,6 +2856,13 @@ class InboxHandler(BaseHTTPRequestHandler):
             spec = _feed_spec(view, sort)
             # Check the feed before opening marks a report read, so the entry keeps its place in it.
             pre_entry = store.get_entry(conn, entry_id)
+            if pre_entry.get("class") == "activity":
+                view = {**view, "activity": ["1"]}
+                self._html(status, _entry_page(
+                    pre_entry, error, _frame_origin(self.headers.get("Host")), tab_counts(conn, project),
+                    qs=view, projects=projects,
+                ))
+                return
             in_view = store.entry_in_feed(conn, entry_id, **spec["where"])
             first_page = load_feed(conn, view, sort, limit=FEED_PAGE_SIZE)
             # The intent filter offers the intents in the view before it narrows it, as on the feed.
@@ -2443,11 +2894,13 @@ class InboxHandler(BaseHTTPRequestHandler):
                 next_id = after
             else:
                 next_id = default_next
-            self._html(status, _entry_page(
-                entry, error, _frame_origin(self.headers.get("Host")), open_count(conn, project), sidebar=listed,
-                next_id=next_id, related=store.same_topic(conn, entry), qs=view,
-                projects=projects, intents=intents, sort=sort,
-            ), cookie=cookie)
+            counts, related = tab_counts(conn, project), store.same_topic(conn, entry)
+            blocked = store.blocked_with(conn, entry)
+        self._html(status, _entry_page(
+            entry, error, _frame_origin(self.headers.get("Host")), counts, sidebar=listed,
+            next_id=next_id, related=related, qs=view, projects=projects, intents=intents, sort=sort,
+            blocked=blocked,
+        ), cookie=cookie)
 
     def _post_entry(
         self, entry_id: str, action: str, after: str | None = None, qs: dict | None = None,
@@ -2461,11 +2914,14 @@ class InboxHandler(BaseHTTPRequestHandler):
                     values = form.get("value") or []
                     control = entry.get("control") or {}
                     value = values if control.get("type") == "multi" else (values[0] if values else "")
-                    store.answer(
+                    # A question on a shared blocker answers every open question on it at once.
+                    done = store.answer_blocker(
                         conn, entry_id, value,
                         comment=(form.get("comment") or [""])[0],
                         via="web",
                     )
+                    if after in done["answered"]:
+                        after = None
                 elif action == "dismiss":
                     dismiss(conn, entry_id)
                 elif action == "review":
@@ -2508,7 +2964,9 @@ class InboxHandler(BaseHTTPRequestHandler):
         applied = 0
         errors: list[str] = []
         with db.connect() as conn:
-            for entry_id in form.get("id") or []:
+            # A clustered row ticks every question on its blocker as one comma-joined value.
+            picked = [part for value in form.get("id") or [] for part in value.split(",") if part]
+            for entry_id in dict.fromkeys(picked):
                 try:
                     if action == "withdraw":
                         store.withdraw(conn, entry_id, note_later=True)
@@ -2522,15 +2980,15 @@ class InboxHandler(BaseHTTPRequestHandler):
             if applied == 0:
                 message = errors[0] if errors else "nothing selected"
                 from agent_inbox.notify import urgent_counts
-                group, _ = _group_choice({}, self.headers.get("Cookie"))
-                sort, _ = _sort_choice({}, self.headers.get("Cookie"))
+                group, _ = _group_choice(view, self.headers.get("Cookie"))
+                sort, _ = _sort_choice(view, self.headers.get("Cookie"))
                 projects = store.list_projects(conn)
                 project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
                 view = _scoped(view, project)
                 rows, next_cursor = load_feed_page(conn, view, sort)
                 self._html(409, _feed_page(
                     rows, view, message, banner=urgent_counts(conn, project),
-                    waiting=open_count(conn, project), projects=projects,
+                    counts=tab_counts(conn, project), projects=projects,
                     intents=load_feed_intents(conn, view, sort), group=group, sort=sort,
                     next_cursor=next_cursor,
                 ))

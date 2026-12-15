@@ -79,9 +79,16 @@ def test_improve_split_button_and_dialog_on_phone_and_desktop(conn, monkeypatch,
             assert base["main"] and base["toggle"] and base["drop"]
             assert base["main"]["t"] == base["toggle"]["t"]
             assert base["main"]["r"] <= base["toggle"]["l"] + 1
-            assert base["toggle"]["r"] <= base["drop"]["l"]
             if unreachable:
+                # Improve sits beside the wide Dismiss under the notice.
+                assert base["wide"] is True and base["inChipLine"] is False
+                assert base["toggle"]["r"] <= base["drop"]["l"]
                 assert base["toggle"]["t"] == base["drop"]["t"]
+            else:
+                # Improve ends the chip line; Dismiss is in the bar's "…" menu above it.
+                assert base["inChipLine"] is True and base["wide"] is False
+                assert base["main"]["t"] >= base["barBottom"]
+                assert base["drop"]["t"] < base["barBottom"]
             assert vp["menu"]["visible"] is True
             assert vp["menu"]["l"] >= 0 and vp["menu"]["r"] <= vp["menu"]["w"]
             assert vp["dialog"]["open"] is True

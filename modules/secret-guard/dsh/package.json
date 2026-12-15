@@ -1,0 +1,16 @@
+{
+  "name": "secret-guard-dsh",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cordis plugin: blocks a DeepSeek Harness shell call that would print a secret file's contents",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml"
+  ]
+}

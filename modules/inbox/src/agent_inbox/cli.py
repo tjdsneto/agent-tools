@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from agent_inbox import artifacts, db, poll, store, waiting
+from agent_inbox import artifacts, clarity, db, poll, store, waiting
 from agent_inbox.constants import (
     ENGINES,
     EXIT_CONFLICT,
@@ -80,6 +80,13 @@ def build_parser() -> argparse.ArgumentParser:
     wait.add_argument("--timeout", type=float, default=WAIT_TIMEOUT_SEC)
 
     sub.add_parser("serve")
+    activity = sub.add_parser("backfill-activity", help="count historical autopilot notices eligible for Activity")
+    activity.add_argument("--apply", action="store_true", help="reclassify the matching notices")
+
+    projects = sub.add_parser("backfill-worktree-projects", help="preview historical worktree project corrections")
+    projects.add_argument("--apply", action="store_true", help="apply the project corrections")
+    projects.add_argument("--map", action="append", nargs=2, default=[], metavar=("OLD", "REPO"),
+                          help="map an exact removed worktree path to its main repository path")
 
     get = sub.add_parser("get")
     get.add_argument("id")
@@ -90,6 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--project")
     ls.add_argument("--engine", choices=ENGINES)
     ls.add_argument("--session-id")
+    ls.add_argument("--blocker", help="only questions waiting on this blocker key")
     ls.add_argument("--limit", type=int, default=50)
     ls.add_argument("--json", action="store_true")
 
@@ -109,6 +117,10 @@ def build_parser() -> argparse.ArgumentParser:
     ans.add_argument("--value", action="append", required=True, help="repeat for multi")
     ans.add_argument("--comment")
     ans.add_argument("--via", choices=VIAS, default="cli")
+    ans.add_argument(
+        "--all-blocked", action="store_true",
+        help="also answer every other open question on the same blocker key",
+    )
 
     fu = sub.add_parser("followup")
     fu.add_argument("id")
@@ -184,6 +196,15 @@ def _asker(args: argparse.Namespace) -> dict:
     if not engine and args.script and not args.session_id:
         run_engine = run_meta.get("engine")
         engine = run_engine if isinstance(run_engine, str) else None
+    # A script entry can have a source session without using it to deliver replies.
+    origin_var = {
+        "claude": "CLAUDE_CODE_SESSION_ID",
+        "codex": "CODEX_THREAD_ID",
+        "cursor": "CURSOR_CONVERSATION_ID",
+        "agy": "AGY_CONVERSATION_ID",
+        "dsh": "DSH_SESSION_ID",
+    }.get(engine)
+    origin_session_id = os.environ.get(origin_var) if run_dir and origin_var else None
     return {
         "engine": engine,
         "model": args.model,
@@ -196,6 +217,7 @@ def _asker(args: argparse.Namespace) -> dict:
             "item": args.item if args.item is not None else item,
             "run": Path(run_dir).name if run_dir else None,
             "ana_session_id": os.environ.get("ANA_SESSION_ID"),
+            "origin_session_id": origin_session_id,
         },
     }
 
@@ -216,6 +238,18 @@ def _table(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _warn_clarity(request: dict, files: list[dict], *, question: bool) -> None:
+    kinds = {file["kind"] for file in files}
+    measures = clarity.measure(
+        request, attached=bool(kinds & {"image", "video", "embed"}), text_attached="text" in kinds,
+        question=question,
+    )
+    for name, value in measures.items():
+        limit = clarity.LIMITS[name]
+        if value > limit:
+            print(f"warning: inbox clarity: {name}: {value} (limit {limit})", file=sys.stderr)
+
+
 def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
     cmd = args.cmd
     if cmd == "wait":
@@ -226,31 +260,39 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         return {"ok": True}, EXIT_OK
 
     with db.connect() as conn:
-        if cmd == "ask":
-            req = validate_request(_read_request(args), "ask")
+        if cmd in {"ask", "post"}:
+            raw = _read_request(args)
+            req = validate_request(raw, cmd)
+            asker = _asker(args)
+            files = _files(args)
+            wait = cmd == "ask" and args.wait
+            _warn_clarity({"project": Path(asker["cwd"]).name, **raw, **req}, files, question=cmd == "ask")
             entry = store.create_entry(
-                conn, "ask", req, mode="wait" if args.wait else "resume", script=args.script,
-                files=_files(args), **_asker(args),
+                conn, cmd, req, mode="wait" if wait else "resume", script=args.script,
+                files=files, **asker,
             )
             url = entry_url(entry["id"])
-            if not args.wait:
+            if not wait:
                 return {"entry": entry["id"], "state": entry["state"], "url": url}, EXIT_OK
             # The answer is the only stdout in wait mode; the link goes to stderr now.
             print(json.dumps({"entry": entry["id"], "url": url}), file=sys.stderr, flush=True)
-        elif cmd == "post":
-            req = validate_request(_read_request(args), "post")
-            entry = store.create_entry(conn, "post", req, script=args.script, files=_files(args), **_asker(args))
-            return {"entry": entry["id"], "state": entry["state"], "url": entry_url(entry["id"])}, EXIT_OK
+        elif cmd == "backfill-activity":
+            return {"matched": store.backfill_activity(conn, apply=args.apply), "applied": args.apply}, EXIT_OK
+        elif cmd == "backfill-worktree-projects":
+            changes = store.backfill_worktree_projects(conn, dict(args.map), apply=args.apply)
+            return {"changes": changes, "applied": args.apply}, EXIT_OK
         elif cmd == "get":
             return store.get_entry(conn, args.id), EXIT_OK
         elif cmd == "list":
             rows = store.list_entries(
                 conn, kind=args.kind, states=args.states, project=args.project,
-                engine=args.engine, session_id=args.session_id, limit=args.limit,
+                engine=args.engine, session_id=args.session_id, blocker=args.blocker, limit=args.limit,
             )
             return (rows if args.json else _table(rows)), EXIT_OK
         elif cmd == "answer":
             value = args.value[0] if len(args.value) == 1 else args.value
+            if args.all_blocked:
+                return store.answer_blocker(conn, args.id, value, comment=args.comment, via=args.via), EXIT_OK
             return store.answer(conn, args.id, value, comment=args.comment, via=args.via), EXIT_OK
         elif cmd == "followup":
             return store.add_followup(conn, args.id, args.text, via=args.via), EXIT_OK

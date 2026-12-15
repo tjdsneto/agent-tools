@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {"ts": "2026-08-14T00:00:00+00:00", "account": "personal", "sender": "News@Example.com",
+     "from_name": "Example News", "list_id": "", "method": "rfc8058-one-click",
+     "url": "https://example.com/u", "result": "HTTP 200", "ok": true, "messages_at_time": 12},
+    {"ts": "2026-08-14T00:00:00+00:00", "account": "personal", "sender": "hello@example.org",
+     "from_name": "Example Org", "list_id": "", "method": "manual-required",
+     "url": "mailto:unsub@example.org", "result": "not attempted", "ok": false, "messages_at_time": 3}
+  ]
+}

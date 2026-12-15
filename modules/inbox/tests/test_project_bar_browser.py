@@ -58,7 +58,7 @@ def test_picker_fits_the_bar_at_every_width(measured):
         for label, m in measured[width].items():
             where = (width, label, m)
             assert m["docW"] <= m["vw"], where
-            # No tab is cut off: the strip holds all five without scrolling.
+            # No tab is cut off: the strip holds all four without scrolling.
             assert m["tabs"]["scrollWidth"] <= m["tabs"]["clientWidth"], where
             # The title or Back stays on one line: the picker gives way first.
             assert m["title"]["height"] <= 44, where

@@ -65,7 +65,10 @@ async function checkViewport(name, width, height, mobile) {
 	const base = await evaluate(`(() => {
 		const main = document.querySelector('.improve-main');
 		const toggle = document.querySelector('.improve-toggle');
-		const drop = document.querySelector('.drop .btn, .dismiss .btn');
+		// Dismiss: the wide button under an unreachable notice, otherwise the bar's "…" menu that holds it.
+		const drop = document.querySelector('.dismiss-actions .dismiss .btn, .bar .more-menu summary');
+		const sub = document.querySelector('.meta.sub');
+		const bar = document.querySelector('.bar');
 		const mr = main?.getBoundingClientRect();
 		const tr = toggle?.getBoundingClientRect();
 		const dr = drop?.getBoundingClientRect();
@@ -74,6 +77,9 @@ async function checkViewport(name, width, height, mobile) {
 			main: mr ? { l: Math.round(mr.left), r: Math.round(mr.right), t: Math.round(mr.top), h: Math.round(mr.height) } : null,
 			toggle: tr ? { l: Math.round(tr.left), r: Math.round(tr.right), t: Math.round(tr.top), h: Math.round(tr.height) } : null,
 			drop: dr ? { l: Math.round(dr.left), r: Math.round(dr.right), t: Math.round(dr.top), h: Math.round(dr.height) } : null,
+			wide: !!document.querySelector('.dismiss-actions .improve-split'),
+			inChipLine: !!(sub && sub.querySelector('.improve-split')),
+			barBottom: bar ? Math.round(bar.getBoundingClientRect().bottom) : null,
 		};
 	})()`);
 	await shot(`${name}-rest.png`);

@@ -40,12 +40,14 @@ def ask(conn, title):
     return store.create_entry(conn, "ask", req, engine="claude", session_id="s-1")
 
 
-def test_the_topics_tab_follows_history(conn, http, fake_registry):
+def test_topics_is_not_a_tab_and_stays_reachable_by_url(conn, http, fake_registry):
     serve(fake_registry)
     _, _, feed = get(http, "/")
-    assert '<a href="/?history=1">History</a><a href="/topics">Topics</a></nav>' in feed
+    assert '<a href="/?history=1">Done</a></nav>' in feed
+    assert 'href="/topics"' not in feed
     status, _, page = get(http, "/topics")
-    assert status == 200 and '<a href="/topics" aria-current="page">Topics</a>' in page
+    nav = page[page.index('<nav class="tabs"'):page.index("</nav>", page.index('<nav class="tabs"'))]
+    assert status == 200 and 'aria-current="page"' not in nav
     assert fake_registry.calls == [["topics", "--tree", "--events"]]
     assert "No topics yet" in page
 
@@ -141,7 +143,7 @@ def test_a_registry_that_doesnt_answer_shows_a_notice(conn, http, fake_registry)
     status, _, page = get(http, "/topics")
     assert status == 200
     assert "<p class=\"notice warn\">The agent registry didn't answer" in page
-    assert '<a href="/topics" aria-current="page">Topics</a>' in page
+    assert '<nav class="tabs" aria-label="Views">' in page
 
 
 def test_the_inbox_state_decides_what_waits(conn, http, fake_registry):
@@ -164,7 +166,10 @@ def test_resume_shows_only_for_sessions_that_are_not_live(conn, http, fake_regis
 def test_opening_a_branch_offers_the_reload_instead_of_folding_it_back(conn, http, fake_registry):
     serve(fake_registry)
     _, _, page = get(http, "/topics")
-    assert 'document.addEventListener("click", (e) => { if (e.target.closest(".tree summary")) dirty = true; });' in page
+    assert (
+        'document.addEventListener("click", (e) => { '
+        'if (e.target.closest(".tree summary, .activity-group summary, .bg > summary")) dirty = true; });'
+    ) in page
     assert '"toggle"' not in page  # browsers fire toggle for every open branch on load
 
 
