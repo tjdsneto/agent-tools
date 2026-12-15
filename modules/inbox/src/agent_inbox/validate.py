@@ -183,12 +183,14 @@ def normalize_source(source: Any, *, project: str = "", stored: bool = False) ->
         if kind != "ana-issue" or match:
             clean["kind"] = kind
             clean.setdefault("id", match["id"] if match else ref)
-            clean.setdefault("project", (match["project"] if match else None) or project)
+            clean["project"] = clean.get("project") or (match["project"] if match else None) or project
             # Older references did not record an issue title.
             clean.setdefault("title", "")
             return clean
 
     if {"kind", "project", "id", "title"} <= clean.keys() and clean["kind"] in SOURCE_KINDS:
+        # A source written without a project belongs to the entry's own project.
+        clean["project"] = clean["project"] or project
         return clean
 
     if stored:

@@ -235,3 +235,11 @@ def test_source_with_unknown_keys_is_still_rejected(kind):
         raw["control"] = {"type": "approve"}
     with pytest.raises(ValidationError, match="source takes"):
         validate_request(raw, kind)
+
+
+@pytest.mark.parametrize("source", [
+    {"kind": "ana-issue", "project": "", "id": "0141", "title": ""},
+    {"kind": "ana", "ref": "0141", "project": ""},
+])
+def test_stored_source_without_a_project_takes_the_entry_project(source):
+    assert normalize_source(source, project="agent-tools", stored=True)["project"] == "agent-tools"
