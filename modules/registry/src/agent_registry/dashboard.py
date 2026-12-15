@@ -17,6 +17,20 @@ _STATIC_DIR = Path(__file__).parent / "static"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
+def _request_hostname(value: str | None) -> str:
+    if not value:
+        return ""
+    host = value.strip()
+    if host.startswith("["):
+        end = host.find("]")
+        return host[1:end] if end != -1 else host
+    if host.count(":") == 1:
+        name, port = host.split(":", 1)
+        if port.isdigit():
+            return name.lower()
+    return host.lower()
+
+
 class DashboardHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         # Quiet by default; dashboard is a local viewer.
@@ -69,6 +83,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self._serve_static("dashboard.html")
 
     def _serve_inspect(self, query: str) -> None:
+        # Transcript text: refuse a page that reached this port under another name (DNS rebinding).
+        if _request_hostname(self.headers.get("Host")) not in _LOOPBACK_HOSTS:
+            self._json({"error": "host must be loopback"}, status=403)
+            return
         qs = parse_qs(query)
         sid = (qs.get("session", [""])[0] or "").strip()
         if not sid or "/" in sid or "\\" in sid:
