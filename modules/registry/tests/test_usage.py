@@ -37,6 +37,35 @@ def test_claude_tokens_sum_usage(tmp_path, monkeypatch):
         "cache_creation_input_tokens": 4,
     }
 
+def test_claude_tokens_count_each_message_once(tmp_path):
+    # Claude Code writes one line per content block and repeats the message usage on each.
+    projects = tmp_path / "projects" / "abc"
+    projects.mkdir(parents=True)
+    other = tmp_path / "projects" / "resumed-elsewhere"
+    other.mkdir(parents=True)
+    sid = "sess-dup"
+    usage = {"input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 4}
+
+    def line(mid, block):
+        return json.dumps({"type": "assistant", "message": {"id": mid, "content": [block], "usage": usage}}) + "\n"
+
+    (projects / f"{sid}.jsonl").write_text(
+        line("msg_1", {"type": "text", "text": "a"})
+        + line("msg_1", {"type": "tool_use", "id": "t1"})
+        + line("msg_1", {"type": "tool_use", "id": "t2"})
+        + line("msg_2", {"type": "text", "text": "b"}),
+        encoding="utf-8",
+    )
+    # A resumed copy of the same message in another project folder is the same API call.
+    (other / f"{sid}.jsonl").write_text(line("msg_2", {"type": "text", "text": "b"}), encoding="utf-8")
+    from agent_registry.usage import claude_tokens
+    assert claude_tokens(sid, projects_root=tmp_path / "projects") == {
+        "input_tokens": 20,
+        "output_tokens": 4,
+        "cache_read_input_tokens": 200,
+        "cache_creation_input_tokens": 8,
+    }
+
 def test_codex_tokens_use_total(tmp_path):
     root = tmp_path / "sessions" / "2026" / "11" / "17"
     root.mkdir(parents=True)
