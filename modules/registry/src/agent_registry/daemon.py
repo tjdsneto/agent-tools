@@ -27,7 +27,7 @@ from agent_registry.constants import (
     EXIT_OK,
     EXIT_USAGE,
 )
-from agent_registry.dashboard import DashboardHandler
+from agent_registry.dashboard import DashboardHandler, _request_hostname
 from agent_registry.store import CorruptRegistryError, registry_path
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -59,19 +59,6 @@ def _is_json_content_type(value: str | None) -> bool:
     media_type = value.split(";", 1)[0].strip().lower()
     return media_type == "application/json"
 
-
-def _request_hostname(value: str | None) -> str:
-    if not value:
-        return ""
-    host = value.strip()
-    if host.startswith("["):
-        end = host.find("]")
-        return host[1:end] if end != -1 else host
-    if host.count(":") == 1:
-        name, port = host.split(":", 1)
-        if port.isdigit():
-            return name.lower()
-    return host.lower()
 
 
 def _require_str(params: dict, name: str) -> str:

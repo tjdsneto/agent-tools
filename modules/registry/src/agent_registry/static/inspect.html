@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Inspect session · agent-registry</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-2: #f1f3f5;
+      --line: #e4e7eb;
+      --line-strong: #d3d8de;
+      --text: #16191d;
+      --text-2: #5a636e;
+      --text-3: #8b939d;
+      --ok: #1a7f37;
+      --info: #0969da;
+      --warn: #9a6700;
+      --danger: #cf222e;
+      --radius: 8px;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d0f12;
+        --surface: #14171b;
+        --surface-2: #1a1e23;
+        --line: rgba(255, 255, 255, 0.06);
+        --line-strong: rgba(255, 255, 255, 0.1);
+        --text: #e6e8eb;
+        --text-2: #9aa3ad;
+        --text-3: #6b7480;
+        --ok: #3fb950;
+        --info: #58a6ff;
+        --warn: #d29922;
+        --danger: #f85149;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    main { max-width: 1080px; margin: 0 auto; padding: 16px 16px 48px; }
+    a { color: var(--info); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    h1 { font-size: 17px; margin: 8px 0 2px; font-weight: 600; overflow-wrap: anywhere; }
+    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); margin: 0 0 10px; font-weight: 600; }
+    .meta { color: var(--text-2); overflow-wrap: anywhere; }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .muted { color: var(--text-3); }
+    .note { color: var(--text-3); font-size: 12px; margin: 6px 0 0; }
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin-top: 14px;
+    }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 14px; }
+    .tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+    .tile .label { color: var(--text-2); font-size: 12px; }
+    .tile .value { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .tile .sub { color: var(--text-3); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--text-2); font-weight: 500; font-size: 12px; border-top: 0; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .table-wrap { overflow-x: auto; }
+    .how { display: inline-block; padding: 1px 6px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: 11px; white-space: nowrap; }
+    .tag { display: inline-block; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--warn); color: var(--warn); font-size: 11px; white-space: nowrap; }
+    .skill-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin: 14px 0 4px; font-weight: 600; }
+    .skill-head .muted { font-weight: 400; }
+    details.skill { border-top: 1px solid var(--line); }
+    details.skill > summary { cursor: pointer; list-style: none; padding: 7px 0 7px 14px; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; position: relative; }
+    details.skill > summary::-webkit-details-marker { display: none; }
+    details.skill > summary::before { content: "▸"; color: var(--text-3); position: absolute; left: 0; }
+    details.skill[open] > summary::before { content: "▾"; }
+    .skill-name { font-family: var(--mono); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+    .skill-when { color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .skill-size { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .skill-body { padding: 0 0 10px 14px; }
+    .skill-body dl { margin: 0; display: grid; grid-template-columns: minmax(120px, 190px) 1fr; gap: 6px 12px; }
+    .skill-body dt { color: var(--text-2); font-size: 12px; }
+    .skill-body dd { margin: 0; overflow-wrap: anywhere; }
+    .skill-body ul { margin: 0; padding-left: 16px; }
+    .skill-body li { margin: 0 0 4px; }
+    .quote { color: var(--text-2); }
+    td.desc { color: var(--text-2); overflow-wrap: anywhere; }
+    @media (max-width: 600px) {
+      .skill-body dl { grid-template-columns: 1fr; gap: 2px; }
+      .skill-body dd { margin-bottom: 6px; }
+    }
+    input[type="text"], input[type="search"] {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font: inherit;
+    }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .bars { display: grid; grid-template-columns: minmax(120px, 34%) 1fr; gap: 4px 10px; align-items: center; }
+    .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+    .bar-track { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .bar { height: 10px; background: var(--info); border-radius: 0 4px 4px 0; min-width: 2px; }
+    .bar-value { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
+    details.turn { border-top: 1px solid var(--line); }
+    details.turn:first-of-type { border-top: 0; }
+    details.turn > summary { cursor: pointer; padding: 8px 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+    details.turn > summary > .muted { flex: 0 0 56px; }
+    details.turn > summary::-webkit-details-marker { display: none; }
+    details.turn > summary::before { content: "▸"; color: var(--text-3); position: absolute; margin-left: -14px; }
+    details.turn[open] > summary::before { content: "▾"; }
+    .turn-body { padding: 0 0 10px; }
+    .turn-prompt { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .turn-figures { margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td.model { white-space: nowrap; }
+    tr.tools-row td { border-top: 0; padding-top: 0; padding-left: 16px; }
+    @media (max-width: 600px) {
+      .narrow-hide { display: none; }
+      main { padding: 12px 10px 40px; }
+      .section { padding: 12px; }
+      th, td { padding: 5px 6px; }
+    }
+    .tool { display: block; font-family: var(--mono); font-size: 11.5px; padding: 1px 0; overflow-wrap: anywhere; }
+    .tool b { font-weight: 600; }
+    .tool.err b { color: var(--danger); }
+    .err-tag { color: var(--danger); font-family: var(--sans); font-size: 11px; }
+    .empty { color: var(--text-3); padding: 6px 0; }
+    .banner { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: var(--surface); margin-top: 14px; }
+    .banner.warn { border-color: var(--warn); }
+    summary.plain { cursor: pointer; color: var(--text-2); }
+  </style>
+</head>
+<body>
+<main>
+  <a href="/">← Board</a>
+  <div id="root"><p class="muted">Reading the transcript…</p></div>
+</main>
+<script>
+(function () {
+  "use strict";
+  const root = document.getElementById("root");
+  const params = new URLSearchParams(location.search);
+  const sid = params.get("session") || "";
+  const agent = params.get("agent") || "";
+  const HOW = {
+    model: "Model called the Skill tool",
+    slash: "You ran it as a slash command",
+    hook: "A hook pasted it into the context",
+    file_read: "Read its SKILL.md file",
+  };
+
+  function esc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function usd(v) {
+    if (v == null) return "—";
+    if (v === 0) return "$0";
+    if (v < 0.01) return "$" + v.toFixed(4);
+    if (v < 1) return "$" + v.toFixed(3);
+    return "$" + v.toFixed(2);
+  }
+  function num(v) {
+    v = Number(v || 0);
+    if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e7 ? 1 : 2) + "M";
+    if (v >= 1e3) return (v / 1e3).toFixed(v >= 1e4 ? 0 : 1) + "k";
+    return String(v);
+  }
+  function when(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    if (isNaN(d)) return "";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+  function day(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    if (isNaN(d)) return "";
+    return d.toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+  function tokenSum(t) {
+    return t ? (t.input + t.output + t.cache_read + t.cache_write) : 0;
+  }
+
+  function tiles(r) {
+    const t = r.totals;
+    const cost = t.cost_usd;
+    let costSub = "API list price, as of " + esc(t.prices_as_of || "?");
+    if (!t.cost_complete) {
+      costSub = cost == null
+        ? "No price for " + esc(t.unpriced_models.join(", ") || "these models")
+        : "Partial: no price for " + esc(t.unpriced_models.join(", "));
+    }
+    const tk = t.tokens;
+    const skills = r.skills;
+    const loadedNames = Array.from(new Set(skills.loaded.map(function (l) { return l.name; })));
+    const avail = skills.available;
+    return (
+      '<div class="tiles">' +
+        tile("Estimated cost", cost == null ? "unknown" : usd(cost), costSub) +
+        tile("Tokens", num(tokenSum(tk)),
+          "in " + num(tk.input) + " · out " + num(tk.output) + " · cache read " + num(tk.cache_read) + " · cache write " + num(tk.cache_write)) +
+        tile("Tool calls", String(Object.values(r.tools.counts).reduce(function (a, b) { return a + b; }, 0)),
+          r.tools.errors ? r.tools.errors + " returned an error" : "none returned an error") +
+        tile("Skills loaded", String(loadedNames.length),
+          (skills.tokens_est_total ? "≈" + num(skills.tokens_est_total) + " tokens of skill text · " : "") +
+          (avail ? "of " + avail.length + " available" : "skill listing not in the transcript")) +
+      "</div>"
+    );
+  }
+  function tile(label, value, sub) {
+    return '<div class="tile"><div class="label">' + esc(label) + '</div><div class="value">' + value +
+      '</div><div class="sub">' + sub + "</div></div>";
+  }
+
+  const DETAIL_LABEL = {
+    model: "What the model passed",
+    slash: "Skill source",
+    hook: "Hook",
+    file_read: "Command",
+  };
+
+  function sizeText(l) {
+    if (l.tokens_est == null) return "size unknown";
+    return "≈" + num(l.tokens_est) + " tokens";
+  }
+
+  function loadedItem(l, prompts) {
+    const rows = [];
+    function row(label, html) { rows.push("<dt>" + esc(label) + "</dt><dd>" + html + "</dd>"); }
+    if (l.description) {
+      row("What the model saw", esc(l.description));
+    } else if (l.listed_name_only) {
+      row("What the model saw", '<span class="tag">name only</span> The skill list gave its name and no description.');
+    } else {
+      row("What the model saw", '<span class="muted">This skill was not in the session’s skill list.</span>');
+    }
+    if (l.file_description) row("Its SKILL.md says", esc(l.file_description));
+    if (l.reason) row("The model’s words before it", '<span class="quote">“' + esc(l.reason) + "”</span>");
+    if (l.detail) row(DETAIL_LABEL[l.how] || "Detail", '<span class="mono">' + esc(l.detail) + "</span>");
+    if (l.named_in && l.named_in.length) {
+      row("Named earlier in", "<ul>" + l.named_in.map(function (n) {
+        return "<li><b>" + esc(n.label) + '</b> <span class="mono muted">' + esc(n.snippet) + "</span></li>";
+      }).join("") + "</ul>");
+    }
+    const prompt = l.turn === 0 ? "Session start, before the first prompt." : (prompts[l.turn] || "");
+    if (prompt) row("Turn " + l.turn, esc(prompt));
+    let size = l.chars == null ? "Not known: the transcript does not hold the text it added." : num(l.chars) + " characters, ≈" + num(l.tokens_est) + " tokens.";
+    if (l.shared && l.how === "file_read") size += " One command read this skill with others; the size is that command’s whole output.";
+    if (l.shared && l.how === "hook") size += " One hook pasted this skill with others; the size is its part of that text.";
+    row("Size", size);
+    const search = [l.name, l.description, l.file_description].join(" ").toLowerCase();
+    return '<details class="skill" data-search="' + esc(search) + '"><summary>' +
+      '<span class="skill-name">' + esc(l.name) + "</span>" +
+      '<span class="how">' + esc(HOW[l.how] || l.how) + "</span>" +
+      (l.listed_name_only ? '<span class="tag" title="The model saw only the name of this skill">name only</span>' : "") +
+      '<span class="skill-when">turn ' + esc(l.turn) + (l.ts ? " · " + esc(when(l.ts)) : "") + "</span>" +
+      '<span class="skill-size">' + esc(sizeText(l)) + "</span>" +
+      '</summary><div class="skill-body"><dl>' + rows.join("") + "</dl></div></details>";
+  }
+
+  function skillsSection(r) {
+    const s = r.skills;
+    const prompts = {};
+    r.turns.forEach(function (t) { prompts[t.turn] = t.prompt; });
+    const loaded = s.loaded.map(function (l) { return loadedItem(l, prompts); }).join("") ||
+      '<p class="empty">No skill was loaded in this session.</p>';
+    let notLoaded = "";
+    if (s.available_not_loaded) {
+      const descriptions = s.descriptions || {};
+      const rows = s.available_not_loaded.map(function (n) {
+        const d = descriptions[n];
+        const shown = d ? esc(d) : (d === "" ? '<span class="tag">name only</span>' : "");
+        return '<tr data-search="' + esc((n + " " + (d || "")).toLowerCase()) + '"><td class="mono">' + esc(n) +
+          '</td><td class="desc">' + shown + "</td></tr>";
+      }).join("");
+      let listNote = "";
+      if (s.listed_name_only) {
+        listNote = '<p class="note">' + s.listed_name_only + " of " + (s.available || []).length +
+          " skills were listed by name only: the model never saw their description, so it could pick them only by name.</p>";
+      }
+      notLoaded =
+        '<details id="not-loaded" style="margin-top:14px"><summary class="plain">Available but not loaded (' + s.available_not_loaded.length + ")</summary>" +
+        listNote +
+        '<div class="table-wrap" style="margin-top:6px"><table><thead><tr><th>Skill</th><th>What the model saw</th></tr></thead><tbody id="not-loaded-rows">' +
+        rows + "</tbody></table></div></details>";
+    }
+    const loads = s.loaded.length;
+    const head = '<div class="skill-head">Loaded <span class="muted">' + loads + (loads === 1 ? " load" : " loads") +
+      (s.tokens_est_total ? " · ≈" + num(s.tokens_est_total) + " tokens of skill text" : "") + "</span></div>";
+    return (
+      '<section class="section"><h2>Skills</h2>' +
+      '<input type="search" id="skill-search" placeholder="Search skills by name or description" aria-label="Search skills" />' +
+      '<p class="note" id="skill-search-count" hidden></p>' +
+      head + '<div id="loaded-skills">' + loaded + "</div>" + notLoaded +
+      '<p class="note">Open a skill to see what the model saw of it, what was said just before it loaded, and where its name appeared earlier. ' +
+      "Turn 0 is session start. Hook loads are matched from the pasted text and can miss a skill that carries no name or heading. " +
+      "Tokens are estimated at four characters each.</p>" +
+      "</section>"
+    );
+  }
+
+  function injectionsSection(r) {
+    if (!r.injections.length) return "";
+    const total = r.injections.reduce(function (a, i) { return a + i.chars; }, 0);
+    const rows = r.injections.map(function (i) {
+      return "<tr><td>" + esc(i.hook) + "</td><td class=\"num\">" + esc(i.turn) + "</td><td class=\"num\">" + esc(when(i.ts)) +
+        "</td><td class=\"num\">" + num(i.chars) + "</td><td class=\"num\">≈" + num(Math.round(i.chars / 4)) +
+        "</td><td class=\"mono\">" + esc(i.skills.join(", ")) + "</td><td class=\"mono muted\" title=\"" + esc(i.preview) + "\">" +
+        esc(i.preview.slice(0, 90)) + "</td></tr>";
+    }).join("");
+    return (
+      '<section class="section"><h2>Context added by hooks</h2>' +
+      '<div class="table-wrap"><table><thead><tr><th>Hook</th><th class="num">Turn</th><th class="num">Time</th><th class="num">Chars</th><th class="num">Tokens</th><th>Skills in it</th><th>Starts with</th></tr></thead><tbody>' +
+      rows + "</tbody></table></div>" +
+      '<p class="note">' + r.injections.length + " injections, " + num(total) + " characters in all. Tokens are estimated at four characters each.</p></section>"
+    );
+  }
+
+  function toolsSection(r) {
+    const counts = r.tools.counts;
+    const names = Object.keys(counts);
+    if (!names.length) return '<section class="section"><h2>Tool calls</h2><p class="empty">No tool calls.</p></section>';
+    const max = Math.max.apply(null, names.map(function (n) { return counts[n]; }));
+    const bars = names.map(function (n) {
+      const pct = Math.max(1, Math.round(counts[n] / max * 100));
+      return '<div class="bar-label mono" title="' + esc(n) + '">' + esc(n) + '</div>' +
+        '<div class="bar-track" title="' + esc(n) + ": " + counts[n] + ' calls"><div class="bar" style="width:' + pct + '%"></div><span class="bar-value">' + counts[n] + "</span></div>";
+    }).join("");
+    let largest = "";
+    if (r.tools.largest_results.length) {
+      largest = '<h2 style="margin-top:16px">Largest results</h2><div class="table-wrap"><table><thead><tr><th>Tool</th><th class="num">Turn</th><th class="num">Chars</th><th>Call</th></tr></thead><tbody>' +
+        r.tools.largest_results.map(function (c) {
+          return "<tr><td class=\"mono\">" + esc(c.name) + "</td><td class=\"num\">" + esc(c.turn) + "</td><td class=\"num\">" + num(c.result_chars) +
+            "</td><td class=\"mono muted\">" + esc(c.detail) + "</td></tr>";
+        }).join("") + "</tbody></table></div>" +
+        '<p class="note">A result stays in the context after it arrives, so a large one is paid for again on every later step.</p>';
+    }
+    return '<section class="section"><h2>Tool calls</h2><div class="bars">' + bars + "</div>" + largest + "</section>";
+  }
+
+  function costSection(r) {
+    const turns = r.turns.filter(function (t) { return t.steps.length; });
+    if (!turns.length) return "";
+    const priced = turns.some(function (t) { return t.cost_usd != null; });
+    const value = function (t) { return priced ? (t.cost_usd || 0) : tokenSum(t.tokens); };
+    const max = Math.max.apply(null, turns.map(value)) || 1;
+    const bars = turns.map(function (t) {
+      const v = value(t);
+      const pct = Math.max(1, Math.round(v / max * 100));
+      const label = "Turn " + t.turn + (t.prompt ? " · " + t.prompt : " · session start");
+      const shown = priced ? usd(t.cost_usd) + (t.cost_complete ? "" : " (partial)") : num(v) + " tokens";
+      return '<div class="bar-label" title="' + esc(label) + '">' + esc(label) + "</div>" +
+        '<div class="bar-track" title="' + esc(label + ": " + shown + ", " + t.steps.length + " steps, " + t.tool_calls + " tool calls") + '">' +
+        '<div class="bar" style="width:' + pct + '%"></div><span class="bar-value">' + esc(shown) + "</span></div>";
+    }).join("");
+    return '<section class="section"><h2>' + (priced ? "Cost by turn" : "Tokens by turn") + '</h2><div class="bars">' + bars + "</div></section>";
+  }
+
+  function timelineSection(r) {
+    if (!r.turns.length) return "";
+    const body = r.turns.map(function (t, index) {
+      const steps = t.steps.map(function (s) {
+        const tk = s.tokens;
+        const tools = s.tools.map(function (c) {
+          return '<span class="tool' + (c.error ? " err" : "") + '"><b>' + esc(c.name) + "</b> " + esc(c.detail) +
+            (c.result_chars != null ? ' <span class="muted">→ ' + num(c.result_chars) + " chars</span>" : "") +
+            (c.error ? ' <span class="err-tag">error</span>' : "") + "</span>";
+        }).join("");
+        return "<tr><td class=\"num\">" + esc(when(s.ts)) + "</td><td class=\"mono model narrow-hide\">" + esc(s.model || "") +
+          "</td><td class=\"num narrow-hide\">" + (tk ? num(tk.input) : "—") + "</td><td class=\"num\">" + (tk ? num(tk.output) : "—") +
+          "</td><td class=\"num\">" + (tk ? num(tk.cache_read) : "—") + "</td><td class=\"num narrow-hide\">" + (tk ? num(tk.cache_write) : "—") +
+          "</td><td class=\"num\">" + usd(s.cost_usd) + "</td></tr>" +
+          '<tr class="tools-row"><td colspan="7">' + (tools || '<span class="muted">text only</span>') + "</td></tr>";
+      }).join("");
+      const kind = t.kind === "slash" ? "slash command" : t.kind === "queued" ? "sent mid-turn" : "";
+      const prompt = t.turn === 0 ? "Session start" : (t.prompt || "");
+      return '<details class="turn"' + (index < 1 ? " open" : "") + "><summary>" +
+        '<span class="muted">Turn ' + esc(t.turn) + "</span>" +
+        '<span class="turn-prompt" title="' + esc(prompt) + '">' + esc(prompt) + (kind ? ' <span class="how">' + kind + "</span>" : "") + "</span>" +
+        '<span class="turn-figures">' + usd(t.cost_usd) + (t.cost_usd != null && !t.cost_complete ? " (partial)" : "") + " · " + num(tokenSum(t.tokens)) + " tokens · " + t.steps.length + " steps · " + t.tool_calls + " tools</span>" +
+        "</summary><div class=\"turn-body table-wrap\"><table><thead><tr><th class=\"num\">Time</th><th class=\"narrow-hide\">Model</th><th class=\"num narrow-hide\">In</th><th class=\"num\">Out</th><th class=\"num\">Cache read</th><th class=\"num narrow-hide\">Cache write</th><th class=\"num\">Cost</th></tr></thead><tbody>" +
+        (steps || '<tr><td colspan="7" class="empty">No model steps.</td></tr>') + "</tbody></table></div></details>";
+    }).join("");
+    return '<section class="section"><h2>Timeline</h2>' + body +
+      '<p class="note">One row per model call. Its cost covers the context it read and what it wrote, including the tool calls it asked for.</p></section>';
+  }
+
+  function header(r) {
+    const o = r.origin || {};
+    const title = o.title || r.session_id;
+    const bits = [
+      r.agent_type,
+      o.project,
+      (r.models || []).join(", "),
+      r.started_at ? day(r.started_at) + " → " + day(r.ended_at) : "",
+      r.turn_count != null ? r.turn_count + " turns · " + r.step_count + " model calls" : "",
+    ].filter(Boolean);
+    return "<h1>" + esc(title) + "</h1>" +
+      '<div class="meta">' + esc(bits.join(" · ")) + "</div>" +
+      '<div class="meta mono muted">' + esc(r.session_id) + (r.cwd ? " · " + esc(r.cwd) : "") + "</div>";
+  }
+
+  function render(r) {
+    document.title = ((r.origin && r.origin.title) || r.session_id) + " · inspect";
+    if (!r.supported) {
+      root.innerHTML = header(r) + '<div class="banner warn">' + esc(r.reason || "This session can't be inspected.") + "</div>";
+      return;
+    }
+    root.innerHTML = header(r) + tiles(r) + skillsSection(r) + costSection(r) + toolsSection(r) +
+      injectionsSection(r) + timelineSection(r) +
+      '<p class="note">' + esc(r.totals.prices_source || "") + "</p>";
+    wireSkillSearch();
+  }
+
+  function wireSkillSearch() {
+    const input = document.getElementById("skill-search");
+    const count = document.getElementById("skill-search-count");
+    const notLoaded = document.getElementById("not-loaded");
+    if (!input) return;
+    input.addEventListener("input", function () {
+      const q = input.value.trim().toLowerCase();
+      let loadedHits = 0;
+      let otherHits = 0;
+      document.querySelectorAll("#loaded-skills details.skill").forEach(function (el) {
+        const hit = !q || el.dataset.search.indexOf(q) !== -1;
+        el.hidden = !hit;
+        if (hit) loadedHits++;
+      });
+      document.querySelectorAll("#not-loaded-rows tr").forEach(function (el) {
+        const hit = !q || el.dataset.search.indexOf(q) !== -1;
+        el.hidden = !hit;
+        if (hit) otherHits++;
+      });
+      // A search looks at both lists, so show the second one while searching.
+      if (notLoaded && q) notLoaded.open = true;
+      if (count) {
+        count.hidden = !q;
+        count.textContent = loadedHits + " loaded and " + otherHits + " not loaded match “" + input.value.trim() + "”.";
+      }
+    });
+  }
+
+  if (!sid) {
+    root.innerHTML = '<div class="banner warn">No session given. Open this page from a row on the board.</div>';
+    return;
+  }
+  const url = "/api/inspect?session=" + encodeURIComponent(sid) + (agent ? "&agent=" + encodeURIComponent(agent) : "");
+  fetch(url, { cache: "no-store" })
+    .then(function (res) { return res.json(); })
+    .then(render)
+    .catch(function (err) {
+      root.innerHTML = '<div class="banner warn">Could not load the inspection: ' + esc(err && err.message ? err.message : err) + "</div>";
+    });
+})();
+</script>
+</body>
+</html>
