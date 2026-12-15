@@ -17,6 +17,8 @@ from agent_inbox.errors import ValidationError
 
 SOURCE_KEYS = {"kind", "project", "id", "title", "url"}
 SOURCE_KINDS = {"ana-issue", "github-issue", "github-pr", "file"}
+# The shape posts accepted before questions gained canonical sources.
+POST_SOURCE_KEYS = {"kind", "ref", "url"}
 LEGACY_ISSUE = re.compile(r"(?:(?P<project>[^#/\s]+)[#/\s]+)?(?P<id>[0-9]+)")
 TOPIC_ID = re.compile(r"tp-[a-z0-9]+")
 
@@ -199,6 +201,16 @@ def normalize_source(source: Any, *, project: str = "", stored: bool = False) ->
     raise ValidationError("source needs kind (ana-issue, github-issue, github-pr, file), project, id and title")
 
 
+def _post_source(source: Any, *, project: str) -> Any:
+    """Posts keep their earlier contract; a canonical or mappable source is still normalized."""
+    try:
+        return normalize_source(source, project=project)
+    except ValidationError:
+        if isinstance(source, dict) and set(source) <= POST_SOURCE_KEYS:
+            return source
+        raise ValidationError("source takes only kind, ref, url, or kind, project, id, title and url") from None
+
+
 def validate_request(raw: Any, kind: str, *, script: str | None = None, project: str = "") -> dict:
     if not isinstance(raw, dict):
         raise ValidationError("request must be a JSON object")
@@ -216,7 +228,10 @@ def validate_request(raw: Any, kind: str, *, script: str | None = None, project:
             raise ValidationError("html must be a string")
         if len(html.encode()) > HTML_MAX_BYTES:
             raise ValidationError("html exceeds 2 MB")
-    source = normalize_source(raw.get("source"), project=project)
+    if kind == "ask":
+        source = normalize_source(raw.get("source"), project=project)
+    else:
+        source = _post_source(raw.get("source"), project=project)
     topic = raw.get("topic")
     if topic is not None and not (isinstance(topic, str) and TOPIC_ID.fullmatch(topic)):
         raise ValidationError("topic must be a topic id like tp-7k3q")
