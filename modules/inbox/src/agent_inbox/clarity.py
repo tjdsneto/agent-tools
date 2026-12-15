@@ -13,7 +13,8 @@ LIMITS = {
     "context_missing": 0,  # no context layer, or one under CONTEXT_MIN_WORDS words
     "mechanism_hits": 0,  # field dumps, branch/worktree paths, config keys as content
     "options_restated": 0,  # detail re-lists control option ids (radios already show them)
-    "visual_without_picture": 0,  # UI/banner/layout topic with no html and no --attached
+    "visual_without_picture": 0,  # UI or design proposal with no html and no --attached
+    "unexplained_jargon": 0,  # tracked terms with no gloss right after them
     "file_pointer_only": 0,  # detail points at tmp/file instead of holding the judged text
     "prose_compare_missing_arms": 0,  # style/prose A/B without the arms on the page
 }
@@ -51,6 +52,61 @@ VISUAL = re.compile(
     r"wireframe|hero|icon\s+grid|icon\s+pick|before/?after)\b",
     re.I,
 )
+
+# Explicit design-change signals: a proposal phrase next to a table, schema,
+# service, flow or ownership, or a before/after pair of sentences. Mentioning an
+# existing service or table is not a proposal. This is a self-check for the
+# crafter's draft; a phrasing outside these signals is the crafter's judgment.
+DESIGN_SUBJECT = r"(?:table|schema|service|flow|workflow)"
+DESIGN_CHANGE = re.compile(
+    r"\b(?:add(?:ing)?|introduc(?:e|ing)|creat(?:e|ing))\s+(?:[\w-]+\s+){0,5}"
+    rf"{DESIGN_SUBJECT}\b"
+    r"|\b(?:approv(?:e|ing)|recommend(?:ing)?|propos(?:e|ing)|us(?:e|ing))\s+"
+    r"(?:[\w-]+\s+){0,3}(?:new|separate|additive)\s+(?:[\w-]+\s+){0,4}"
+    rf"{DESIGN_SUBJECT}\b"
+    r"|\b(?:change|changing)\s+(?:who\s+owns|ownership\s+of)\b"
+    r"|\b(?:move|moving|transfer|transferring|shift|shifting)\s+(?:[\w-]+\s+){0,5}ownership\b"
+    r"|\b(?:take|taking)\s+over\s+(?:[\w-]+\s+){1,5}from\s+\w+",
+    re.I,
+)
+# "Today X. Under the proposal Y." — the after sentence may follow one more sentence.
+BEFORE_AFTER = re.compile(
+    r"(?:^|[.?!]\s+)(?:today|currently|right\s+now)\b[^.?!]*[.?!]\s+"
+    r"(?:[^.?!]*[.?!]\s+)?"
+    r"(?:under\s+(?:the|this|my|our)\s+proposal|with\s+(?:the|this)\s+change|"
+    r"after\s+(?:the|this)\s+change)\b",
+    re.I,
+)
+NEGATED_PROPOSAL = re.compile(
+    r"\b(?:not|never|no\s+need\s+to|without|avoid(?:ing)?|\w+n['’]t)"
+    r"\s+(?:(?:need\s+to|plan\s+to|intend\s+to|have\s+to|want\s+to|be)\s+)?$",
+    re.I,
+)
+
+JARGON = (
+    r"disposable\s+postgres(?:ql)?",
+    r"worker\s+slots?",
+    r"additive\s+migrations?",
+)
+# A gloss right after the term: a parenthesis, a colon or dash, or an
+# is/means/which-is clause. The cold read still decides if it explains well.
+GLOSS = re.compile(
+    r"[`\"'”’]?\s*(?:\((?P<aside>[^)]*)\)"
+    r"|(?::|[—–])\s*\w+\s+\w+"
+    r"|,?\s*(?:(?:which|that)\s+(?:is|are|means?)|is|are|means?|meaning|i\.e\.,?)\s+\w+\s+\w+)",
+    re.I,
+)
+# A parenthesis that says when or how often, not what the term is.
+ASIDE_TIMING_START = re.compile(
+    r"^\s*(?:\d|(?:on|at|in|during|before|after|since|until|last|next|this|yesterday|"
+    r"today|tomorrow|earlier|recently)\b)",
+    re.I,
+)
+ASIDE_FREQUENCY = re.compile(
+    r"\b(?:once|twice|thrice|again|already|times?|ago|daily|weekly|monthly|every)\b",
+    re.I,
+)
+
 
 FILE_POINTER = re.compile(
     r"(?:\bhttps?://[^\s)`>]+)|"
@@ -179,10 +235,45 @@ def context_missing(entry: dict) -> int:
     return 1 if words(context_layer(entry)) < CONTEXT_MIN_WORDS else 0
 
 
+def proposes_design_change(text: str) -> bool:
+    if BEFORE_AFTER.search(text):
+        return True
+    return any(
+        not NEGATED_PROPOSAL.search(text[:match.start()])
+        for match in DESIGN_CHANGE.finditer(text)
+    )
+
+
 def looks_visual(title: str, summary: str, detail: str) -> bool:
     blob = " ".join([title or "", summary or "", detail or ""])
     cleaned = VISUAL_NOISE.sub(" ", blob)
-    return bool(VISUAL.search(cleaned))
+    return bool(VISUAL.search(cleaned)) or any(
+        proposes_design_change(text or "") for text in (title, summary, detail)
+    )
+
+
+def glossed(text: str, end: int) -> bool:
+    match = GLOSS.match(text, end)
+    if not match:
+        return False
+    aside = match.group("aside")
+    if aside is None:
+        return True
+    return (
+        words(aside) >= 2
+        and not ASIDE_TIMING_START.search(aside)
+        and not ASIDE_FREQUENCY.search(aside)
+    )
+
+
+def unexplained_jargon(text: str) -> int:
+    """Count tracked terms that never appear with a gloss right after them."""
+    hits = 0
+    for phrase in JARGON:
+        found = list(re.finditer(rf"\b{phrase}\b", text, re.I))
+        if found and not any(glossed(text, match.end()) for match in found):
+            hits += 1
+    return hits
 
 
 def has_picture(entry: dict, attached: bool) -> bool:
@@ -277,6 +368,9 @@ def measure(
         "mechanism_hits": mechanism_hits(body),
         "options_restated": options_restated(detail, control if isinstance(control, dict) else None),
         "visual_without_picture": visual_gap,
+        "unexplained_jargon": unexplained_jargon(
+            "\n".join((title, summary, context_layer(entry), detail))
+        ),
         "file_pointer_only": 0 if text_attached else file_pointer_only(detail),
         "prose_compare_missing_arms": prose_compare_missing_arms(title, summary, detail),
     }

@@ -8,8 +8,14 @@ check-ask-clarity path.json
 This is not a density contest. It flags habits that bury the introduction or pad
 the page with scratchpad: mechanism dumps, options restated under the radios, a
 summary that is already a wall of text, a missing or thin context layer, a visual
-topic with no picture, a file-pointer-only detail, and a prose A/B whose arms are
-missing from the page.
+or design-change topic with no picture, unexplained jargon, a file-pointer-only
+detail, and a prose A/B whose arms are missing from the page.
+
+The design-change and jargon flags catch explicit signals only: a proposal phrase
+(add, create, introduce, use a new, approve, move ... ownership, take over) next to
+a table, schema, service, flow or ownership; a "Today X. Under the proposal Y."
+pair; and a term from a short jargon list with no gloss right after it. A phrasing
+outside those signals is yours to judge.
 
 The context layer is the reintroduction for a reader who remembers nothing: the
 entry's `context` field, or, until the inbox accepts that field, a `## Context`
