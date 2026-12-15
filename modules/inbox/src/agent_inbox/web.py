@@ -4,6 +4,7 @@ import html
 import json
 import os
 import re
+from collections import Counter
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -286,9 +287,13 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
   column-gap: 12px; row-gap: 2px; align-items: center; min-height: 72px; padding: 12px 16px 12px 4px; color: inherit; text-decoration: none; }}
 .row:hover {{ background: var(--surf); }}
 .row .av {{ grid-area: av; align-self: center; }}
-.row b {{ grid-area: title; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.row b {{ grid-area: title; font-weight: 600; line-height: 1.35; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }}
 .row.unread b::before {{ content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 8px 2px 0; border-radius: 50%; background: var(--accent); }}
 .row small {{ grid-area: meta; color: var(--mute); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.row .sg {{ grid-area: sg; min-width: 0; color: var(--mute); font-size: 14px; line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.row .sg span {{ color: var(--grey-i); }}
 .row time {{ grid-area: time; justify-self: end; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
 .row .ctx {{ grid-area: ctx; display: flex; min-width: 0; color: var(--mute); font-size: 12px; line-height: 1.3; white-space: nowrap; }}
 .row .ctx-id {{ flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }}
@@ -300,10 +305,8 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
 .row .ctx-lead + .ctx-last {{ max-width: calc(100% - 1.5em); }}
 .row .ctx-more + .ctx-lead + .ctx-last {{ max-width: calc(100% - 3.5em); }}
 .row.has-ctx {{ grid-template-areas: "av ctx ctx" "av title time" "av meta meta" "av chips chips"; }}
-@media (max-width: 759px) {{
-  .row b {{ white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }}
-  .row .rid {{ display: none; }}
-}}
+.row.has-sg {{ grid-template-areas: "av title time" "av sg sg" "av meta meta" "av chips chips"; }}
+.row.has-ctx.has-sg {{ grid-template-areas: "av ctx ctx" "av title time" "av sg sg" "av meta meta" "av chips chips"; }}
 .day h2 {{ position: sticky; top: calc(var(--bar-h) - 1px); z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
   color: var(--mute); font-size: 13px; font-weight: 650; line-height: 1.2; }}
 .day:first-child h2 {{ padding-top: 4px; }}
@@ -542,6 +545,8 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
 @media (min-width: 760px) {{
   .row {{ grid-template-areas: "av title time" "av meta chips"; }}
   .row.has-ctx {{ grid-template-areas: "av ctx ctx" "av title time" "av meta chips"; }}
+  .row.has-sg {{ grid-template-areas: "av title time" "av sg sg" "av meta chips"; }}
+  .row.has-ctx.has-sg {{ grid-template-areas: "av ctx ctx" "av title time" "av sg sg" "av meta chips"; }}
   .row .chips {{ justify-content: flex-end; margin-top: 0; }}
   .list {{ margin: 0; border-top: 1px solid var(--line); }}
   .day h2 {{ margin: 0; padding-inline: 0; }}
@@ -576,8 +581,8 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
   .pane .list {{ margin: 0; border-top: 0; }}
   .pane .row {{ grid-template-areas: "av title time" "av meta meta" "av chips chips"; padding-left: 16px; }}
   .pane .row.has-ctx {{ grid-template-areas: "av ctx ctx" "av title time" "av meta meta" "av chips chips"; }}
-  .pane .row b {{ white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }}
-  .pane .row .rid {{ display: none; }}
+  .pane .row.has-sg {{ grid-template-areas: "av title time" "av sg sg" "av meta meta" "av chips chips"; }}
+  .pane .row.has-ctx.has-sg {{ grid-template-areas: "av ctx ctx" "av title time" "av sg sg" "av meta meta" "av chips chips"; }}
   .pane .row .chips {{ justify-content: flex-start; margin-top: 4px; }}
   .pane .row[aria-current="page"] {{ background: var(--line); }}
   .pane .row[aria-current="page"] .kb {{ box-shadow: 0 0 0 2px var(--line); }}
@@ -1405,7 +1410,7 @@ def next_entry(listed: list[dict], entry_id: str, after: str | None = None) -> s
 
 LOCAL = ZoneInfo("America/Sao_Paulo")
 CLOSED_REACH = ("held", "unreachable")
-REACH_CHIP = {"live": ("Live", "green"), "resumable": ("Resumable", "blue"), "held": ("Held", "amber")}
+REACH_CHIP = {"held": ("Held", "amber")}
 STATE_CHIP = {
     "answered": ("Answered", "blue"), "delivered": ("Answered", "green"), "undelivered": ("Answered, not delivered", "red"),
     "expired": ("Expired", "grey"), "withdrawn": ("Withdrawn", "grey"), "superseded": ("Superseded", "grey"),
@@ -1454,7 +1459,7 @@ def _day(value) -> str:
     return label if when.year == today.year else f"{label}, {when.year}"
 
 
-def _by_day(rows: list[dict], vq: str = "") -> str:
+def _by_day(rows: list[dict], vq: str = "", initials: dict[str, str] | None = None) -> str:
     """History, one list per day under a heading that sticks below the bar."""
     groups: list[tuple[str, list[dict]]] = []
     for row in rows:
@@ -1464,16 +1469,19 @@ def _by_day(rows: list[dict], vq: str = "") -> str:
         groups[-1][1].append(row)
     return "".join(
         f'<section class="day"><h2>{_esc(label)}</h2><ul class="list">'
-        + "".join(_card(row, by_day=True, vq=vq) for row in items)
+        + "".join(_card(row, by_day=True, vq=vq, initials=initials) for row in items)
         + "</ul></section>"
         for label, items in groups
     )
 
 
-def _grouped(groups: list[grouping.Group], vq: str = "", *, show_project: bool = True) -> str:
+def _grouped(
+    groups: list[grouping.Group], vq: str = "", *, show_project: bool = True,
+    initials: dict[str, str] | None = None,
+) -> str:
     """Group by: one section per group with a one-line heading; tree nests forked intents one level."""
     def rows(items: list[dict]) -> str:
-        return ('<ul class="list">' + _cards(items, vq) + "</ul>") if items else ""
+        return ('<ul class="list">' + _cards(items, vq, initials) + "</ul>") if items else ""
 
     def heading(group: grouping.Group, tag: str) -> str:
         project = _who(group.lead) if show_project and group.key and tag == "h2" else ""
@@ -1524,8 +1532,11 @@ def _chip(row: dict) -> str:
     state = row["state"]
     delivery = row.get("delivery") or {}
     if row["kind"] == "ask" and state == "open":
-        word = delivery.get("reachability")
-        label, tone = (_reach(delivery), REACH_CHIP[word][1]) if word in REACH_CHIP else ("Needs answer", "blue")
+        # A normal answerable question carries no state chip; only a held one is an exception.
+        if delivery.get("reachability") == "held":
+            label, tone = _reach(delivery), "amber"
+        else:
+            return ""
     elif row["kind"] == "ask" and state == "undelivered" and _delivery_held(row):
         label, tone = "Answered, held", "amber"
     else:
@@ -1539,6 +1550,39 @@ def _chip(row: dict) -> str:
 
 def _urgent(row: dict) -> str:
     return '<span class="chip red">Urgent</span>' if row.get("priority") == "urgent" else ""
+
+
+def _held_until(delivery: dict) -> str:
+    when = delivery.get("reachable_at")
+    if not when:
+        return "Held"
+    raw = str(when)
+    clock = raw.split("T", 1)[1][:5] if "T" in raw else raw
+    return f"Held until ~{clock}"
+
+
+def _row_chips(row: dict) -> str:
+    """A row's chips: only the exceptions (Urgent, Held until …, Not delivered)."""
+    chips = [_urgent(row)]
+    if row["kind"] == "ask":
+        delivery = row.get("delivery") or {}
+        if row["state"] == "open" and delivery.get("reachability") == "held":
+            chips.append(f'<span class="chip amber"><i></i>{_esc(_held_until(delivery))}</span>')
+        elif row["state"] == "undelivered":
+            chips.append('<span class="chip red"><i></i>Not delivered</span>')
+    return "".join(chips)
+
+
+def _suggested(row: dict) -> str:
+    """The recommended option's label for an open question, or "" when none is marked."""
+    if row["kind"] != "ask" or row["state"] != "open":
+        return ""
+    options = (row.get("control") or {}).get("options") or []
+    option = next((opt for opt in options if isinstance(opt, dict) and opt.get("recommended")), None)
+    label = (option or {}).get("label")
+    if not label:
+        return ""
+    return f'<span class="sg">Suggested: <span>{_esc(label)}</span></span>'
 
 
 def _who(row: dict) -> str:
@@ -1604,12 +1648,30 @@ _KIND_BADGE = {
 }
 
 
-def _avatar(row: dict, small: bool = False, kind: bool = False) -> str:
-    """The project's initial. kind adds a corner badge: a question mark for a question, an i for a report."""
-    name = _who(row) or (row.get("asker") or {}).get("engine") or "?"
+def _avatar_name(row: dict) -> str:
+    """The project a row is about: the source's project, else the asker's project or script."""
+    source = row.get("source") or {}
+    if row.get("kind") == "ask" and source.get("project"):
+        return source["project"]
+    return _who(row)
+
+
+def _avatar_initials(projects: list[str]) -> dict[str, str]:
+    """Project display name -> avatar initials: the first letter, or the first two when two projects share it."""
+    names = [Path(path).name or path for path in projects]
+    counts = Counter(name[:1].casefold() for name in names if name)
+    return {
+        name: (name[:2].capitalize() if counts[name[:1].casefold()] > 1 and len(name) > 1 else name[:1].upper())
+        for name in names if name
+    }
+
+
+def _avatar(row: dict, small: bool = False, kind: bool = False, initials: dict[str, str] | None = None) -> str:
+    """The project's initials. kind adds a corner badge: a question mark for a question, an i for a report."""
+    name = _avatar_name(row) or (row.get("asker") or {}).get("engine") or "?"
     tone = sum(name.encode()) % 7
     size = " sm" if small else ""
-    initial = _esc(name[:1].upper())
+    initial = _esc((initials or {}).get(name) or name[:1].upper())
     if not kind or row.get("kind") not in _KIND_BADGE:
         return f'<span class="av av{tone}{size}" aria-hidden="true">{initial}</span>'
     cls, label, icon = _KIND_BADGE[row["kind"]]
@@ -1676,9 +1738,12 @@ _PANE_TOGGLE = (
 )
 
 
-def _cards(rows: list[dict], vq: str = "") -> str:
+def _cards(rows: list[dict], vq: str = "", initials: dict[str, str] | None = None) -> str:
     """Feed rows, with open questions on the same blocker folded into one row (grouping.clusters)."""
-    return "".join(_card(lead, vq=vq, members=members) for lead, members in grouping.clusters(rows))
+    return "".join(
+        _card(lead, vq=vq, members=members, initials=initials)
+        for lead, members in grouping.clusters(rows)
+    )
 
 
 def _blocked_line(members: list[dict], vq: str = "") -> str:
@@ -1693,7 +1758,7 @@ def _blocked_line(members: list[dict], vq: str = "") -> str:
 
 def _card(
     row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "",
-    members: list[dict] | None = None,
+    members: list[dict] | None = None, initials: dict[str, str] | None = None,
 ) -> str:
     """One feed row. vq is the view its link keeps, so the entry page lists the same feed.
     members: the open questions on this row's blocker, itself first; more than one makes it a cluster."""
@@ -1701,10 +1766,9 @@ def _card(
     pill = _session_pill(row)
     answer = row.get("answer") or {}
     said = f"You: {_shown(row, answer.get('value'))}" if row["kind"] == "ask" and answer else ""
-    source = row.get("source") if row["kind"] == "ask" else None
+    source = row.get("source")
     project = (row.get("asker") or {}).get("project") if not source else None
     meta = " · ".join(_esc(bit) for bit in (Path(project).name if project else "", said) if bit)
-    separator = " · " if meta else ""
     unread = " unread" if row["kind"] == "post" and row["state"] == "unread" else ""
     path = grouping.path_of(row)
     ctx = grouping.context(path) if (
@@ -1728,6 +1792,8 @@ def _card(
         last = f'<span class="ctx-last">{"&nbsp;› " if lead else ""}{_esc(names[-1])}</span>'
         line = f'<span class="ctx" title="{_esc(ctx[1])}">{more}{lead}{last}</span>'
     has = " has-ctx" if source or ctx else ""
+    suggested = _suggested(row)
+    has += " has-sg" if suggested else ""
     if cluster:
         # One box for the whole cluster: /batch splits the comma-joined ids.
         ids, label = ",".join(m["id"] for m in cluster), f"Select the {len(cluster)} questions on this blocker"
@@ -1744,10 +1810,11 @@ def _card(
     wrapper = "row-body has-origin" if pill or cluster else "row-body"
     return (
         f'<li class="item">{box}<div class="{wrapper}">'
-        f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>{_avatar(row, kind=True)}<b>{_esc(row["title"])}</b>{line}'
+        f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>'
+        f'{_avatar(row, kind=True, initials=initials)}<b>{_esc(row["title"])}</b>{line}{suggested}'
         f'<time>{_esc(_hour(row.get("created_at")) if by_day else _clock(row.get("created_at")))}</time>'
-        f'<small>{meta}<span class="rid">{separator}<span class="id">{_esc(row["id"])}</span></span></small>'
-        f'<span class="chips">{_urgent(row)}{_chip(row)}{count}</span></a>{blocked}{origin}</div>'
+        f'<small>{meta}</small>'
+        f'<span class="chips">{_row_chips(row)}{count}</span></a>{blocked}{origin}</div>'
         "</li>"
     )
 
@@ -1951,12 +2018,13 @@ def _feed_page(
     line = f'<p class="notice warn">{_esc(banner)}</p>' if banner else ""
     if rows:
         rows = _with_session_origins(rows)
+        initials = _avatar_initials(projects)
         if group != "none":
-            listing = _grouped(grouping.group_rows(rows, group), vq, show_project=(group != "project"))
+            listing = _grouped(grouping.group_rows(rows, group), vq, show_project=(group != "project"), initials=initials)
         elif _query_value(qs, "history") == "1":
-            listing = _by_day(rows, vq)
+            listing = _by_day(rows, vq, initials)
         else:
-            listing = '<ul class="list">' + _cards(rows, vq) + "</ul>"
+            listing = '<ul class="list">' + _cards(rows, vq, initials) + "</ul>"
         more = ""
         if next_cursor:
             params = {**_view(qs), "after": next_cursor}
@@ -2416,12 +2484,14 @@ def _entry_page(
     picker = _project_picker(qs or {}, projects, base)
     parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
+    initials = _avatar_initials(list(projects))
     if sidebar is not None:
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
         listed = listed if any(row["id"] == entry["id"] for row in listed) else [entry, *listed]
         # The pane folds a blocker's questions into one row like the feed; it is current when this entry is in it.
         rows = "".join(
-            _card(lead, pick=False, current=any(m["id"] == entry["id"] for m in members), vq=vq, members=members)
+            _card(lead, pick=False, current=any(m["id"] == entry["id"] for m in members), vq=vq,
+                  members=members, initials=initials)
             for lead, members in grouping.clusters(listed)
         )
         parts.append(
@@ -2450,7 +2520,7 @@ def _entry_page(
     parts.append(
         (_question_context(entry) if entry["kind"] == "ask" else _crumbs(entry))
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
-        f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
+        f'<p class="meta who">{_avatar(entry, small=True, initials=initials)}<span>{meta}</span></p>'
         + origin_meta
         + f'<div class="meta sub">{chips}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{actions_html}</div>'
     )

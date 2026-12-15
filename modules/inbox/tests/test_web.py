@@ -290,14 +290,123 @@ def test_a_held_question_shows_when_and_cannot_be_answered(conn, http):
     assert "out of tokens" in body
     assert "<fieldset disabled>" in body
     _, feed = _get(http, "/")
-    assert "Held, answerable at ~02:10" in feed
+    assert "Held until ~02:10" in feed
+
+
+def _row_anchor(body: str, entry_id: str) -> str:
+    match = re.search(rf'<a class="row[^"]*" href="/e/{re.escape(entry_id)}"[^>]*>(.*?)</a>', body, re.S)
+    assert match, entry_id
+    return match.group(1)
+
+
+def test_row_shows_about_line_title_and_suggested_option(conn, http):
+    options = [
+        {"id": "a", "label": "Provide a zero-spend CLI setup", "recommended": True},
+        {"id": "b", "label": "Defer the live matrix"},
+    ]
+    source = {
+        "kind": "ana-issue", "project": "agent-tools", "id": "0079",
+        "title": "Cursor resume experiment matrix",
+    }
+    request = validate_request({
+        "title": "Can you set up a free Cursor CLI login so the resume experiment can run?",
+        "control": {"type": "choice", "options": options},
+        "source": source,
+    }, "ask")
+    asked = store.create_entry(conn, "ask", request, engine="claude", session_id="s-1", cwd="/x/agent-tools")
+    plain = store.create_entry(
+        conn, "ask", validate_request({"title": "A plain question", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-2", cwd="/x/agent-tools",
+    )
+    _, feed = _get(http, "/")
+    row = _row_anchor(feed, asked["id"])
+    assert 'class="ctx" title="agent-tools · 0079 Cursor resume experiment matrix"' in row
+    assert '<span class="ctx-id">agent-tools · 0079</span>' in row
+    assert '<span class="ctx-title">&nbsp;Cursor resume experiment matrix</span>' in row
+    assert "<b>Can you set up a free Cursor CLI login so the resume experiment can run?</b>" in row
+    assert '<span class="sg">Suggested: <span>Provide a zero-spend CLI setup</span></span>' in row
+    assert 'class="row has-ctx has-sg"' in feed
+    # The title clamps to two lines at every width, not only on a phone.
+    assert "-webkit-line-clamp: 2" in feed and "-webkit-box-orient: vertical" in feed
+    # A row with no recommended option has no suggested line.
+    plain_row = _row_anchor(feed, plain["id"])
+    assert 'class="sg"' not in plain_row and "Suggested:" not in plain_row
+
+
+def test_rows_show_only_exception_chips_and_no_deliver_section(conn, http):
+    def ask(title, **kwargs):
+        return store.create_entry(
+            conn, "ask", validate_request({"title": title, "control": CHOICE}, "ask"),
+            engine="claude", session_id=f"s-{title.lower().replace(' ', '-')}", cwd="/x/agent-tools", **kwargs,
+        )
+
+    normal = ask("Normal")
+    resumable = ask("Waiting question")
+    unreachable = ask("Gone question")
+    held = ask("Held question")
+    urgent = store.create_entry(
+        conn, "ask",
+        validate_request({"title": "Burning question", "control": CHOICE, "priority": "urgent"}, "ask"),
+        engine="claude", session_id="s-urgent", cwd="/x/agent-tools",
+    )
+    for entry, reachability in ((resumable, "resumable"), (unreachable, "unreachable")):
+        conn.execute(
+            "UPDATE entries SET delivery = %s WHERE id = %s",
+            (Jsonb({"reachability": reachability}), entry["id"]),
+        )
+    conn.execute(
+        """UPDATE entries SET delivery = delivery || '{"reachability": "held", "reachable_at": "2026-11-24T02:10:00"}'
+           WHERE id = %s""",
+        (held["id"],),
+    )
+    undelivered = ask("Not landed")
+    store.answer(conn, undelivered["id"], "a", via="web")
+    conn.execute("UPDATE entries SET state = 'undelivered' WHERE id = %s", (undelivered["id"],))
+    _, feed = _get(http, "/")
+    for entry in (normal, resumable, unreachable):
+        assert '<span class="chips"></span>' in _row_anchor(feed, entry["id"])
+    assert '<span class="chip amber"><i></i>Held until ~02:10</span>' in _row_anchor(feed, held["id"])
+    assert '<span class="chip red"><i></i>Not delivered</span>' in _row_anchor(feed, undelivered["id"])
+    assert '<span class="chip red">Urgent</span>' in _row_anchor(feed, urgent["id"])
+    for gone in ("Needs answer", "Resumable", "Unreachable", "Can't deliver yet"):
+        assert gone not in feed
+
+
+def test_row_omits_entry_id_and_engine_but_entry_page_keeps_them(conn, http):
+    entry = store.create_entry(
+        conn, "ask", validate_request({"title": "Which split?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1", cwd="/x/agent-tools",
+    )
+    _, feed = _get(http, "/")
+    row = _row_anchor(feed, entry["id"])
+    assert entry["id"] not in row
+    assert "claude" not in row
+    assert 'class="rid"' not in row and '<span class="id">' not in row
+    _, page = _get(http, f"/e/{entry['id']}")
+    assert f'<span class="id">{entry["id"]}</span>' in page
+    assert '<div class="entry-origin">' in page and "<span>claude</span>" in page
+
+
+def test_projects_sharing_an_initial_get_two_letter_avatars(conn, http):
+    asks = {}
+    for name in ("ana", "agent-tools", "obra"):
+        asks[name] = store.create_entry(
+            conn, "ask", validate_request({"title": f"Question from {name}", "control": CHOICE}, "ask"),
+            engine="claude", session_id=f"s-{name}", cwd=f"/x/{name}",
+        )
+    _, feed = _get(http, "/")
+    assert 'role="img" aria-label="Question">An<i class="kb q">' in _row_anchor(feed, asks["ana"]["id"])
+    assert 'role="img" aria-label="Question">Ag<i class="kb q">' in _row_anchor(feed, asks["agent-tools"]["id"])
+    assert 'role="img" aria-label="Question">O<i class="kb q">' in _row_anchor(feed, asks["obra"]["id"])
+    _, page = _get(http, f"/e/{asks['ana']['id']}")
+    assert '<span class="av av' in page and ' sm" aria-hidden="true">An</span>' in page
 
 
 def test_a_resumable_question_can_be_answered(conn, http):
     e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     conn.execute("""UPDATE entries SET delivery = delivery || '{"reachability": "resumable"}' WHERE id = %s""", (e["id"],))
     _, body = _get(http, f"/e/{e['id']}")
-    assert '<span class="chip blue">Resumable</span>' in body
+    assert "Resumable" not in body
     assert "<fieldset>" in body
 
 
@@ -399,8 +508,11 @@ def test_answered_questions_leave_the_default_view_for_history(conn, http):
     # The row says it was answered, and what with, like a chat preview.
     label = next(o["label"] for o in CHOICE["options"] if o["id"] == "a")
     assert f"You: {label}" in history
+    # A normal row carries no state chip; the entry page carries the Answered delivery mark.
+    assert '<span class="chip green"><svg class="ticks"' not in history
     assert 'aria-label="Delivered"></svg>' not in history  # ticks are drawn, not empty
-    assert '<span class="chip green"><svg class="ticks"' in history and "Answered</span>" in history
+    _, done_page = _get(http, f"/e/{done['id']}")
+    assert '<span class="chip green"><svg class="ticks"' in done_page and "Answered</span>" in done_page
     # An explicit state filter still finds them.
     _, filtered = _get(http, "/?state=delivered")
     assert done["id"] in filtered
@@ -973,7 +1085,7 @@ def test_on_this_topic_lists_the_other_entries_newest_first(conn, http, fake_reg
     section = body[body.index('<section class="ontopic"'):]
     assert section.index(f'href="/e/{newer["id"]}"') < section.index(f'href="/e/{older["id"]}"')
     assert elsewhere["id"] not in section and f'href="/e/{here["id"]}"' not in section
-    assert "2 h ago" in section and "Needs answer" in section
+    assert "2 h ago" in section and "Unread" in section and "Needs answer" not in section
 
 
 def test_on_this_topic_stops_at_ten(conn, fake_registry):
@@ -1205,7 +1317,9 @@ def test_held_delivery_shows_why_and_what_to_do(conn, http):
     }
     conn.execute("UPDATE entries SET state = 'undelivered', delivery = %s WHERE id = %s", (Jsonb(delivery), e["id"]))
     _, feed = _get(http, "/")
-    assert "Answered, held" in feed
+    row = feed.split(f'href="/e/{e["id"]}"', 1)[1].split("</a>", 1)[0]
+    assert '<span class="chip red"><i></i>Not delivered</span>' in row
+    assert "Answered, held" not in row
     _, page = _get(http, f"/e/{e['id']}")
     assert '<span class="chip amber"><i></i>Answered, held</span>' in page
     assert '<span class="chip amber"><i></i>Not delivered: held by the session</span>' in page
