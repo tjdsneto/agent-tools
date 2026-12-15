@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from agent_registry import archive, ops, origins, store
+from agent_registry import archive, ops, origins, session_inspect, store
 from agent_registry.constants import DASHBOARD_DEFAULT_PORT, EXIT_IO
 from agent_registry.project import project_key
 from agent_registry.store import CorruptRegistryError
@@ -41,6 +41,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._serve_sessions(parsed.query)
         elif path == "/api/archive":
             self._serve_archive(parsed.query)
+        elif path == "/inspect":
+            self._serve_static("inspect.html")
+        elif path == "/api/inspect":
+            self._serve_inspect(parsed.query)
         else:
             self.send_error(404, "Not Found")
 
@@ -62,11 +66,36 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self._json({"sessions": found})
 
     def _serve_html(self) -> None:
-        html_path = _STATIC_DIR / "dashboard.html"
+        self._serve_static("dashboard.html")
+
+    def _serve_inspect(self, query: str) -> None:
+        qs = parse_qs(query)
+        sid = (qs.get("session", [""])[0] or "").strip()
+        if not sid or "/" in sid or "\\" in sid:
+            self._json({"error": "session is required"}, status=400)
+            return
+        agent = (qs.get("agent", [""])[0] or "").strip().lower() or None
+        origin = None
+        try:
+            origin = origins.lookup({sid}).get(sid)
+        except CorruptRegistryError:
+            origin = None
+        if agent is None and origin:
+            agent = str(origin.get("agent_type") or "").lower() or None
+        try:
+            result = session_inspect.inspect_session(sid, agent)
+        except Exception as e:  # a malformed transcript must not take the board down
+            self._json({"supported": False, "session_id": sid, "reason": f"Could not read the transcript: {e}"}, status=500)
+            return
+        result["origin"] = origin
+        self._json(result)
+
+    def _serve_static(self, name: str) -> None:
+        html_path = _STATIC_DIR / name
         try:
             body = html_path.read_bytes()
         except OSError as e:
-            self.send_error(500, f"dashboard.html missing: {e}")
+            self.send_error(500, f"{name} missing: {e}")
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

@@ -558,6 +558,7 @@
       cursor: pointer;
     }
     .act-btn:hover { background: var(--surface-2); color: var(--text); }
+    a.act-btn { display: inline-flex; align-items: center; text-decoration: none; font-family: var(--sans); line-height: normal; }
     .act-btn:disabled { opacity: 0.5; cursor: default; }
     .act-btn.kill:hover { color: var(--danger); border-color: var(--danger); }
     .act-btn.resume {
@@ -1084,11 +1085,27 @@
     return actionBtn("Resume", "resume_session", sess, "resume");
   }
 
+  function inspectBtn(sess) {
+    if (!sess.session_id) return "";
+    const type = String(sess.agent_type || "").toLowerCase();
+    if (type !== "claude" && type !== "codex") {
+      return actionBtn("Inspect", "inspect_session", sess, "", {
+        disabled: true,
+        title: "Inspect reads Claude Code and Codex transcripts only",
+      });
+    }
+    return (
+      '<a class="act-btn" href="/inspect?session=' + encodeURIComponent(sess.session_id) +
+      "&agent=" + encodeURIComponent(type) + '" title="Skills, tool calls, tokens and cost">Inspect</a>'
+    );
+  }
+
   function actionsHtml(sess) {
     if (!sess.session_id) return "";
     return (
       '<div class="actions">' +
         openBtn(sess) +
+        inspectBtn(sess) +
         killBtn(sess) +
         resumeBtnAction(sess) +
         sendBtn(sess) +

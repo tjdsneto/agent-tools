@@ -82,6 +82,20 @@ Loopback daemon, CLI client, live usage, and board session actions. Each line be
 - The board sends no Send Message request for an empty modal. — `static/dashboard.html` `send-modal-submit`
 - Engine marks are the Claude, OpenAI, and Cursor icons, in a span with class `engine-{type}`. An unknown type keeps its first letter. — `static/dashboard.html` `engineMark`
 - The parent link stays `parent_session_id`; the board nests a row under the row whose `session_id` matches it, and marks the row an orphan when no such row is listed. — `static/dashboard.html` `buildForest`, `renderForest`
+- Inspect is a link to `/inspect?session=<id>&agent=<type>` on every Claude and Codex row, live or closed. Other harnesses show Inspect disabled with a tooltip. — `static/dashboard.html` `inspectBtn`
+
+## Session inspection
+
+- `GET /inspect` serves `static/inspect.html`. The page reads `GET /api/inspect?session=<id>[&agent=<type>]` and renders it. A missing session id, or one containing `/` or `\`, is HTTP 400. — `agent_registry.dashboard.DashboardHandler._serve_inspect`
+- Without `agent`, the harness comes from the registry row or the archive for that session id (`origins.lookup`). With neither, Claude and then Codex transcript folders are tried. The registry row, when found, is returned as `origin`. — `DashboardHandler._serve_inspect`, `session_inspect.inspect_session`
+- Claude Code (`~/.claude/projects/*/<id>.jsonl`) and Codex (`~/.codex/sessions/*/*/*/rollout-*-<id>.jsonl`) are read. Any other harness, or a session with no transcript, returns `supported: false` with a `reason`, and the page shows it. — `session_inspect.inspect_session`, `transcript_files`
+- Skills loaded are listed with how each arrived: `model` (a Claude `Skill` tool call), `slash` (an `invokedSkill` with no `sourceToolUseID`), `hook` (named in hook-injected text by "content of your 'x' skill", a frontmatter `name:`, or a `#` heading that equals an available skill name), and `file_read` (a Read or shell command on a `SKILL.md` path). A Skill call and its expanded text are one load. Available skills come from Claude `skill_listing` attachments and the Codex `<skills_instructions>` list; `available_not_loaded` is the rest, matching `ns:name` and `name` as one skill. — `session_inspect._Builder`, `detect_injected_skills`, `_skill_from_path`
+- Turns open on a typed prompt, a slash command, or a Claude `queued_command` sent mid-turn. Interrupt markers and `<…>` system text do not open a turn. Codex turns open on a user message (the text under `## My request` when files are attached) or a `user_message` event, and the same prompt twice in a row opens one turn. Turn 0 holds what happened before the first prompt. — `session_inspect._claude_prompt`, `_codex_user_prompt`, `_codex_turn`
+- One step is one model call. A Claude message streamed over several lines is one step, and its usage counts once. Codex steps come from `token_usage_record`, with `token_count` used only when a rollout has no records; Codex cached input is split out of `input_tokens`. — `session_inspect.inspect_claude`, `inspect_codex`, `codex_tokens`
+- Cost is an estimate at the API list prices in `prices.json`: input, output, cache reads at the listed rate (0.1× input when unlisted), cache writes at 1.25× input (5-minute) and 2× input (1-hour). Haiku 5.5 uses its long-context rates above 100K prompt tokens; a `fast` step uses the model's `fast_multiplier`. A model or speed with no price keeps its tokens, gets `cost_usd: null`, and is named in `unpriced_models`; it is never guessed. — `session_inspect.step_cost`, `prices.json`
+- A tool call is an error when Claude marks its result `is_error`, or a Codex output reports a non-zero exit code. — `session_inspect._claude_user`, `inspect_codex`
+- Tool details and prompts are clipped and pass through a token and password redaction before they leave the daemon. — `session_inspect.redact`, `_clip`
+- The page keeps the list of expected skills typed into it in `localStorage` under `agent-registry.inspect.expected-skills` and marks each as loaded or not. — `static/inspect.html` `wireExpected`
 
 ## Service lifecycle
 
@@ -96,5 +110,5 @@ Loopback daemon, CLI client, live usage, and board session actions. Each line be
 
 - The menu-bar client is `desktop/` and [menu-bar.md](menu-bar.md). It does not open `registry.json`.
 - No CLI command calls `agent_registry.dashboard.run_dashboard`. — `agent_registry.cli.main`
-- `DaemonHandler` subclasses `DashboardHandler` and serves its `/` and `/api/archive` routes by inheritance. — `agent_registry.daemon.DaemonHandler`
+- `DaemonHandler` subclasses `DashboardHandler` and serves its `/`, `/api/archive`, `/inspect`, and `/api/inspect` routes by inheritance. — `agent_registry.daemon.DaemonHandler`
 - Default `pytest` does not collect `tests/blackbox`. `pytest tests/blackbox -q` runs `test_claude_session_shows_tokens_on_the_board`. The HTML shell contains `engine-claude` and `tokens` and does not contain the token digits; those are on `/api/live`.
