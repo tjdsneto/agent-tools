@@ -212,7 +212,7 @@ def test_more_info_and_simplify_ask_the_session_to_update_the_entry(conn, http):
 def test_ana_question_followups_stay_in_the_thread_for_the_agent(conn, http, monkeypatch):
     req = validate_request({"title": "Which split?", "control": CHOICE}, "ask")
     entry = store.create_entry(
-        conn, "ask", req, script="autopilot", asker_identity={"agent": "worker", "item": "0110"},
+        conn, "ask", {**req, "topic": "tp-fixture"}, script="autopilot", asker_identity={"agent": "worker", "item": "0110"},
     )
     url = f"/e/{entry['id']}"
     status, page = _get(http, url)
@@ -240,7 +240,7 @@ def test_ana_question_followups_stay_in_the_thread_for_the_agent(conn, http, mon
 @pytest.mark.parametrize("identity", [None, {"agent": "worker"}, {"item": "0110"}])
 def test_script_question_needs_both_ana_identity_fields_for_followup_controls(conn, http, identity):
     req = validate_request({"title": "Which split?", "control": CHOICE}, "ask")
-    entry = store.create_entry(conn, "ask", req, script="autopilot", asker_identity=identity)
+    entry = store.create_entry(conn, "ask", {**req, "topic": "tp-fixture"}, script="autopilot", asker_identity=identity)
     _, page = _get(http, f"/e/{entry['id']}")
     assert ">More info</button>" not in page and ">Simplify</button>" not in page
     assert '<form class="follow"' not in page
@@ -248,7 +248,7 @@ def test_script_question_needs_both_ana_identity_fields_for_followup_controls(co
 
 
 def test_clarify_buttons_need_a_session_and_stay_available_while_held(conn, http):
-    scripted = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), script="cron")
+    scripted = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE, "topic": "tp-fixture"}, "ask"), script="cron")
     _, body = _get(http, f"/e/{scripted['id']}")
     assert "More info" not in body
     held = store.create_entry(conn, "ask", validate_request({"title": "Held", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
@@ -427,7 +427,7 @@ def test_a_read_report_leaves_updates_for_done(conn, http):
 
 
 def test_an_answered_script_ask_says_it_waits_for_the_script(conn, http):
-    e = store.create_entry(conn, "ask", validate_request({"title": "Ship?", "control": CHOICE}, "ask"), script="autopilot")
+    e = store.create_entry(conn, "ask", validate_request({"title": "Ship?", "control": CHOICE, "topic": "tp-fixture"}, "ask"), script="autopilot")
     store.answer(conn, e["id"], "a", via="web")
     _, body = _get(http, f"/e/{e['id']}")
     assert "Saved for autopilot to pick up" in body and 'data-state="saved"' in body
@@ -816,23 +816,23 @@ def _get_resp(http, path, headers=None):
     return resp.status, resp.getheader("Set-Cookie"), resp.read().decode()
 
 
-def _with_path(conn, fake_registry, path, title="Q", kind="ask"):
+def _with_path(conn, fake_registry, path, title="Q", kind="ask", explicit=False):
     """An entry from session s-1 in project agent-tools whose registry path is `path`."""
     fake_registry.replies["topic-path"] = path
     if kind == "ask":
-        req = validate_request({"title": title, "control": CHOICE}, "ask")
+        req = validate_request({"title": title, "control": CHOICE, **({"topic": path[-1]["id"]} if explicit else {})}, "ask")
     else:
         req = validate_request({"title": title}, "post")
     return store.create_entry(conn, kind, req, engine="claude", session_id="s-1", cwd="/x/agent-tools")
 
 
 def test_rows_show_the_last_two_path_names_above_the_title(conn, http, fake_registry):
-    deep = _with_path(conn, fake_registry, [ROOT, PLAN, FORK], title="Deep")
+    deep = _with_path(conn, fake_registry, [ROOT, PLAN, FORK], title="Deep", explicit=True)
     flat = _with_path(conn, fake_registry, None, title="Flat")
     _, body = _get(http, "/")
     # The last name has its own span so a narrow row cuts the names before it, never the topic.
     assert (
-        '<b>Deep</b><span class="ctx" title="Topic awareness › Write the plan › Manual check">'
+        '<span class="ctx" title="Topic awareness › Write the plan › Manual check">'
         '<span class="ctx-more">…&nbsp;›&nbsp;</span><span class="ctx-lead">Write the plan</span>'
         '<span class="ctx-last">&nbsp;› Manual check</span></span>'
     ) in body
@@ -841,22 +841,22 @@ def test_rows_show_the_last_two_path_names_above_the_title(conn, http, fake_regi
 
 
 def test_a_one_name_context_line_is_just_its_last_name(conn, http, fake_registry):
-    _with_path(conn, fake_registry, [ROOT], title="Root only")
+    _with_path(conn, fake_registry, [ROOT], title="Root only", explicit=True)
     _, body = _get(http, "/")
-    assert '<b>Root only</b><span class="ctx" title="Topic awareness"><span class="ctx-last">Topic awareness</span></span>' in body
+    assert '<span class="ctx" title="Topic awareness"><span class="ctx-last">Topic awareness</span></span>' in body
 
 
 def test_a_two_name_context_line_has_no_leading_ellipsis(conn, http, fake_registry):
-    _with_path(conn, fake_registry, [ROOT, PLAN], title="Two")
+    _with_path(conn, fake_registry, [ROOT, PLAN], title="Two", explicit=True)
     _, body = _get(http, "/")
     assert (
-        '<b>Two</b><span class="ctx" title="Topic awareness › Write the plan"><span class="ctx-lead">Topic awareness</span>'
+        '<span class="ctx" title="Topic awareness › Write the plan"><span class="ctx-lead">Topic awareness</span>'
         '<span class="ctx-last">&nbsp;› Write the plan</span></span>'
     ) in body
 
 
 def test_the_context_line_is_escaped(conn, http, fake_registry):
-    _with_path(conn, fake_registry, [{"id": "tp-x", "title": '<img src=x onerror="alert(1)">', "kind": "intent"}])
+    _with_path(conn, fake_registry, [{"id": "tp-x", "title": '<img src=x onerror="alert(1)">', "kind": "intent"}], explicit=True)
     _, body = _get(http, "/")
     assert "<img src=x" not in body
     assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in body
@@ -902,7 +902,7 @@ def test_a_batch_withdraw_does_not_wait_on_the_registry_per_entry(conn, http, fa
 
 
 def test_a_row_reads_its_title_before_its_topic_path(conn, http, fake_registry):
-    _with_path(conn, fake_registry, [ROOT, PLAN], title="On plan")
+    _with_path(conn, fake_registry, [ROOT, PLAN], title="On plan", explicit=True)
     _, body = _get(http, "/")
     row = body[body.index('<a class="row'):]
     assert row.index("On plan</b>") < row.index('class="ctx"')
@@ -951,7 +951,7 @@ def test_the_intent_filter_lists_intents_in_view_and_narrows(conn, http, fake_re
 
 
 def test_entry_page_shows_the_full_path_as_a_breadcrumb(conn, http, fake_registry):
-    e = _with_path(conn, fake_registry, [ROOT, PLAN, FORK], title="Deep")
+    e = _with_path(conn, fake_registry, [ROOT, PLAN, FORK], title="Deep", explicit=True)
     _, body = _get(http, f"/e/{e['id']}")
     crumbs = (
         '<nav class="crumbs" aria-label="Topic"><ol><li>Topic awareness</li><li>Write the plan</li>'
@@ -1039,18 +1039,18 @@ def test_other_controls_do_not_gain_the_radio(conn, http):
     text = {"type": "text", "size": "short"}
     approve = {"type": "approve"}
     for control in (multi, text, approve):
-        e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": control}, "ask"), script="cron")
+        e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": control, "topic": "tp-fixture"}, "ask"), script="cron")
         _, body = _get(http, f"/e/{e['id']}")
         assert 'value="other"' not in body
         assert "Comment (this alone is the reply)" not in body
 
 
 def test_the_receipt_says_other_and_shows_the_comment(conn, http):
-    e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), script="cron")
+    e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE, "topic": "tp-fixture"}, "ask"), script="cron")
     store.answer(conn, e["id"], "other", comment="because this", via="web")
     _, body = _get(http, f"/e/{e['id']}")
     assert "<b>Other</b>" in body and "because this" in body
-    stored = store.create_entry(conn, "ask", validate_request({"title": "Q2", "control": CHOICE}, "ask"), script="cron")
+    stored = store.create_entry(conn, "ask", validate_request({"title": "Q2", "control": CHOICE, "topic": "tp-fixture"}, "ask"), script="cron")
     conn.execute(
         """UPDATE entries SET control = '{"type":"choice","options":[{"id":"other","label":"Something else"},{"id":"a","label":"A"}]}'::jsonb WHERE id = %s""",
         (stored["id"],),
@@ -1428,11 +1428,11 @@ def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
         asker_identity={"attended": True},
     )
     unattended = store.create_entry(
-        conn, "ask", req, engine="codex", script="autopilot",
+        conn, "ask", {**req, "topic": "tp-fixture"}, engine="codex", script="autopilot",
         asker_identity={"attended": False, "agent": "worker", "item": "0006", "ana_session_id": "unattended-session"},
     )
     legacy = store.create_entry(conn, "ask", req, engine="cursor", session_id="legacy-session")
-    script = store.create_entry(conn, "ask", req, script="nightly")
+    script = store.create_entry(conn, "ask", {**req, "topic": "tp-fixture"}, script="nightly")
     store.create_entry(conn, "ask", validate_request({"title": "Follow-up", "control": CHOICE}, "ask"),
                        engine="claude", session_id="interactive-session")
     calls = []
@@ -1520,7 +1520,7 @@ def test_tabs_order_and_old_urls_land_on_matching_tab(conn, http):
 def test_tab_counts_exclude_held_and_unreachable_and_omit_waiting(conn, http):
     live = store.create_entry(conn, "ask", validate_request({"title": "Live", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     resumable = store.create_entry(conn, "ask", validate_request({"title": "Resumable", "control": CHOICE}, "ask"), engine="cursor", session_id="s-2")
-    store.create_entry(conn, "ask", validate_request({"title": "Script", "control": CHOICE}, "ask"), script="autopilot")
+    store.create_entry(conn, "ask", validate_request({"title": "Script", "control": CHOICE, "topic": "tp-fixture"}, "ask"), script="autopilot")
     held = store.create_entry(conn, "ask", validate_request({"title": "Held", "control": CHOICE}, "ask"), engine="claude", session_id="s-3")
     gone = store.create_entry(conn, "ask", validate_request({"title": "Gone", "control": CHOICE}, "ask"), engine="claude", session_id="s-4")
     conn.execute("UPDATE entries SET delivery = '{\"reachability\": \"live\"}'::jsonb WHERE id = %s", (live["id"],))
@@ -1713,3 +1713,68 @@ def test_activity_groups_by_local_day_and_project(conn, http):
     assert '<a href="/?activity=1" aria-current="page">Runs</a>' in detail
     assert '<a href="/?kind=post"' in detail
     assert 'data-state="unread"' not in detail
+
+
+def test_question_source_labels_and_groups_by_issue_identity(conn, http, fake_registry):
+    source = {"kind": "ana-issue", "project": "agent-tools", "id": "0099", "title": "Inbox question source"}
+    fake_registry.replies["topic-path"] = [ROOT, PLAN]
+
+    def question(title, subject):
+        request = validate_request({"title": title, "control": CHOICE, "source": subject}, "ask")
+        return store.create_entry(conn, "ask", request, engine="claude", session_id="s-source")
+
+    main = question("Show the source?", source)
+    sibling = question("Earlier wording", {**source, "title": "Old issue name"})
+    legacy = question("Legacy source", source)
+    conn.execute("UPDATE entries SET source = %s::jsonb WHERE id = %s",
+                 ('{"kind":"issue","ref":"agent-tools/0099"}', legacy["id"]))
+    other = question("Different issue", {**source, "project": "ana"})
+    _, feed = _get(http, "/")
+    row = feed.split(f'href="/e/{main["id"]}"', 1)[1].split("</a>", 1)[0]
+    assert 'class="ctx" title="agent-tools · 0099 Inbox question source"' in row
+    assert "Write the plan" not in row and "Topic awareness" not in row
+
+    _, detail = _get(http, f"/e/{main['id']}")
+    assert '<section class="about" aria-label="About"><h2>About</h2>agent-tools · 0099 Inbox question source' in detail
+    assert "Asked from: Topic awareness" in detail
+    related = detail.split('<section class="ontopic" aria-label="On this issue">')[1].split("</section>")[0]
+    assert sibling["id"] in related and legacy["id"] in related and other["id"] not in related
+
+    fake_registry.replies["topic-path"] = [{**ROOT, "title": source["title"]}]
+    same_intent = question("Same intent", source)
+    _, detail = _get(http, f"/e/{same_intent['id']}")
+    assert "Asked from:" not in detail
+
+
+@pytest.mark.parametrize("named_topic", [None, "tp-fixture"])
+def test_unattended_question_shows_origin_without_a_delivery_session(conn, http, fake_registry, named_topic):
+    def topic_path(*args):
+        if "--topic=tp-fixture" in args:
+            return [{"id": "tp-fixture", "kind": "topic", "title": "Explicit subject"}]
+        assert args[1:] == ("--type=codex", "--session-id=source-thread")
+        return [ROOT, PLAN]
+
+    fake_registry.replies["topic-path"] = topic_path
+    source = {"kind": "ana-issue", "project": "agent-tools", "id": "0099", "title": "Question source"}
+    request = validate_request({
+        "title": "Show unattended origin?", "source": source, "control": CHOICE, "topic": named_topic,
+    }, "ask", script="autopilot")
+    entry = store.create_entry(
+        conn, "ask", request, script="autopilot", engine="codex",
+        asker_identity={"origin_session_id": "source-thread"},
+    )
+    assert entry["asker"]["session_id"] is None
+    _, feed = _get(http, "/")
+    row = feed.split(f'href="/e/{entry["id"]}"', 1)[1].split("</a>", 1)[0]
+    assert "Topic awareness" not in row
+    _, detail = _get(http, f"/e/{entry['id']}")
+    assert "Asked from: Topic awareness" in detail
+
+
+def test_historical_link_only_source_is_visible_and_clickable(conn, http):
+    request = validate_request({"title": "Open the historical report?", "control": CHOICE}, "ask")
+    entry = store.create_entry(conn, "ask", request, engine="claude", session_id="s-source")
+    conn.execute("UPDATE entries SET source = %s::jsonb WHERE id = %s",
+                 ('{"kind":"report","url":"https://example.com/report"}', entry["id"]))
+    _, detail = _get(http, f"/e/{entry['id']}")
+    assert '<a href="https://example.com/report" target="_blank" rel="noopener">' in detail

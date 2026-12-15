@@ -36,7 +36,7 @@ def test_a_script_ask_resolves_its_named_topic(conn, fake_registry):
     fake_registry.replies["topic-path"] = PATH
     req = validate_request({"title": "Q", "control": CHOICE, "topic": "tp-plan"}, "ask")
     e = store.create_entry(conn, "ask", req, script="autopilot")
-    assert e["topic_path"] == PATH
+    assert e["topic_path"] == [PATH[0], {**PATH[1], "explicit": True}]
     assert fake_registry.calls[0] == ["topic-path", "--topic=tp-plan"]
 
 

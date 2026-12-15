@@ -18,7 +18,10 @@ KEY = "ana:main-checkout-dirty"
 
 
 def blocked_ask(conn, item, *, blocker=KEY, control=CHOICE, title=None):
-    raw = {"title": title or f"Clean ana's main checkout so {item} can ship?", "control": control}
+    raw = {
+        "title": title or f"Clean ana's main checkout so {item} can ship?", "control": control,
+        "source": {"kind": "ana-issue", "project": "ana", "id": item, "title": f"Item {item}"},
+    }
     if blocker is not None:
         raw["blocker"] = blocker
     return store.create_entry(

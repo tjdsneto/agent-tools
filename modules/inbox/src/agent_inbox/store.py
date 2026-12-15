@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -16,7 +17,7 @@ from agent_inbox import artifacts, grouping, topics
 from agent_inbox.constants import ASK_LIVE_STATES, CLOSED_STATES, HTML_MAX_BYTES, VIAS
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.ids import new_id
-from agent_inbox.validate import validate_answer, validate_control, validate_update
+from agent_inbox.validate import normalize_source, validate_answer, validate_control, validate_update
 
 ID_ATTEMPTS = 10
 LIST_HIDDEN = ("html", "summary", "detail", "improve")
@@ -138,6 +139,15 @@ def _shape_asker(row: dict) -> dict:
     }
 
 
+def _row_source(row: dict) -> dict | None:
+    identity = row.get("asker_identity") or {}
+    project = identity.get("agent_project") or Path(row.get("project") or "").name
+    try:
+        return normalize_source(row["source"], project=project, stored=True)
+    except ValidationError:
+        return None
+
+
 def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None = None) -> dict:
     entry = {
         "id": row["id"],
@@ -152,7 +162,7 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "detail": row["detail"],
         "html": row["html"],
         "control": row["control"],
-        "source": row["source"],
+        "source": _row_source(row),
         "expires_at": _iso(row["expires_at"]),
         "state": row["state"],
         "answer": row["answer"],
@@ -220,6 +230,8 @@ def create_entry(
         # A script asker has no session: it is never woken and reads its answer with `get`.
         if not script and (not engine or not session_id):
             raise ValidationError("ask needs --engine and --session-id, or --script for an asker that reads its own answer")
+        if script and not (req.get("source") or req.get("topic")):
+            raise ValidationError("a script ask needs a source or topic")
         mode, state = mode or "resume", "open"
     else:
         if not session_id and not script:
@@ -227,8 +239,19 @@ def create_entry(
         if session_id and not engine:
             raise ValidationError("--session-id needs --engine")
         mode, state = None, "read" if post_class == "activity" else "unread"
+    # The origin is for provenance. Only the delivery session is stored in session_id.
+    origin_session = session_id
+    if kind == "ask" and req.get("source") and not origin_session:
+        origin_session = (asker_identity or {}).get("origin_session_id")
     # Resolved before the insert: an unknown named topic must not leave an entry behind.
-    path = topics.path_for(engine=engine, session_id=session_id, topic=req.get("topic"))
+    named_topic = req.get("topic")
+    path = topics.path_for(engine=engine, session_id=origin_session, topic=named_topic)
+    if path and kind == "ask" and (named_topic or script):
+        path[-1]["explicit"] = bool(named_topic)
+        if named_topic and req.get("source") and engine and origin_session:
+            origin = grouping.intent_of(topics.path_for(engine=engine, session_id=origin_session, topic=None) or [])
+            if origin:
+                path[-1]["asked_from"] = origin
     params = {
         "kind": kind, "post_class": post_class, "engine": engine, "model": model, "session_id": session_id,
         "cwd": cwd, "project": project_root(cwd), "script": script,
@@ -683,6 +706,30 @@ def same_topic(conn: psycopg.Connection, entry: dict, limit: int = 10) -> list[d
         (path[-1]["id"], entry["id"], limit),
     ).fetchall()
     return [{k: v for k, v in _shape(r).items() if k not in LIST_HIDDEN} for r in rows]
+
+
+def related_entries(conn: psycopg.Connection, entry: dict, limit: int = 10) -> list[dict]:
+    source = entry.get("source")
+    if not source or entry["kind"] != "ask":
+        return same_topic(conn, entry, limit)
+    key = {field: source[field] for field in ("kind", "project", "id")}
+    if not key["project"] or key["kind"] == "legacy":
+        return []
+    # Legacy references need their stored project as a fallback before they can be compared.
+    rows = conn.execute(
+        """SELECT * FROM entries WHERE id <> %s AND
+        (source @> %s OR source ? 'ref' OR jsonb_typeof(source) = 'string')
+        ORDER BY created_at DESC, id DESC""",
+        (entry["id"], Jsonb(key)),
+    )
+    related = []
+    for row in rows:
+        candidate = _row_source(row)
+        if candidate and all(candidate[field] == value for field, value in key.items()):
+            related.append({k: v for k, v in _shape(row).items() if k not in LIST_HIDDEN})
+            if len(related) == limit:
+                break
+    return related
 
 
 def entry_states(conn: psycopg.Connection, ids: list[str]) -> dict[str, str]:

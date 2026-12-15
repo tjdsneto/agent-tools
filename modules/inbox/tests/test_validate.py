@@ -3,7 +3,7 @@ from datetime import datetime
 import pytest
 
 from agent_inbox.errors import ValidationError
-from agent_inbox.validate import validate_answer, validate_control, validate_request
+from agent_inbox.validate import normalize_source, validate_answer, validate_control, validate_request
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B", "recommended": True}]}
 MULTI = {"type": "multi", "options": [{"id": "x", "label": "X"}, {"id": "y", "label": "Y"}, {"id": "z", "label": "Z"}]}
@@ -145,3 +145,101 @@ def test_bridge_is_kept_only_when_true():
     assert "bridge" not in validate_control({**CHOICE, "bridge": False})
     with pytest.raises(ValidationError, match="bridge"):
         validate_control({**CHOICE, "bridge": "yes"})
+
+
+@pytest.mark.parametrize(("source", "project", "issue"), [
+    ({"kind": "ana-issue", "ref": "am-videos/0200"}, "am-videos", "0200"),
+    ("0051", "agent-tools", "0051"),
+    ({"kind": "issue", "ref": "ana#0068"}, "ana", "0068"),
+    ({"kind": "ana-issue", "ref": "agent-tools 0014"}, "agent-tools", "0014"),
+    ({"kind": "ana", "ref": "0141"}, "agent-tools", "0141"),
+    ({"kind": "ana-issue", "ref": "0062", "url": ""}, "agent-tools", "0062"),
+])
+def test_normalizes_legacy_issue_sources(source, project, issue):
+    req = validate_request({"title": "Question", "source": source}, "post", project="agent-tools")
+    assert req["source"] == {"kind": "ana-issue", "project": project, "id": issue, "title": ""}
+
+
+@pytest.mark.parametrize("kind", ["ana-issue", "github-issue", "github-pr", "file"])
+def test_canonical_source(kind):
+    source = {"kind": kind, "project": "agent-tools", "id": "0051", "title": "Issue", "url": "https://example.com"}
+    req = validate_request({"title": "Question", "control": {"type": "approve"}, "source": source}, "ask", script="cron")
+    assert req["source"] == source
+
+
+def test_script_question_rejects_missing_context():
+    with pytest.raises(ValidationError, match="script ask needs a source or topic"):
+        validate_request({"title": "Question", "control": {"type": "approve"}}, "ask", script="cron")
+
+
+@pytest.mark.parametrize(("source", "label"), [
+    ({"kind": "session", "ref": "Resume experiment"}, "Resume experiment"),
+    ({"kind": "ana-issue", "ref": "Issue without a number"}, "Issue without a number"),
+    ({"url": "https://example.com/report"}, "https://example.com/report"),
+    ({"kind": "note", "ref": "Unsafe link", "url": "javascript:alert(1)"}, "Unsafe link"),
+])
+def test_stored_legacy_source_keeps_reference_or_safe_link(source, label):
+    normalized = normalize_source(source, project="agent-tools", stored=True)
+    assert normalized["id"] == label
+    assert normalized.get("url") == (source.get("url") if "ref" not in source else None)
+    with pytest.raises(ValidationError):
+        normalize_source(source, project="agent-tools")
+
+
+# Payloads main's validator accepted. Only a script ask that names nothing is the intended change.
+EARLIER_SOURCES = [
+    {"url": "https://example.com/report"},
+    {"kind": "report", "ref": "nightly", "url": "https://example.com/report"},
+    {"kind": "handoff", "ref": "handoff-ana-evals", "url": "file:///Users/example/tmp/handoff-ana-evals.md"},
+    {"kind": "global-skills-review", "ref": "global-skills-review-2026-12-06"},
+    {"kind": "ana-run", "ref": ".ana/runs/20261125-180755-shipper/report.md"},
+    {"kind": "ana-issue", "ref": "0016", "url": "file:///Users/example/.ana/issues/0016-x.md"},
+    {"kind": "note", "ref": "Unsafe link", "url": "javascript:alert(1)"},
+    {},
+]
+
+
+@pytest.mark.parametrize("source", EARLIER_SOURCES)
+@pytest.mark.parametrize("post_class", ["report", "activity"])
+def test_post_keeps_the_source_contract_from_main(source, post_class):
+    req = validate_request({"title": "Report", "class": post_class, "source": source}, "post", script="autopilot")
+    assert req["source"] == source
+
+
+@pytest.mark.parametrize("source", EARLIER_SOURCES)
+def test_attended_ask_keeps_earlier_sources(source):
+    req = validate_request({"title": "Question", "control": {"type": "approve"}, "source": source}, "ask")
+    assert req["source"] == source
+
+
+@pytest.mark.parametrize("source", [s for s in EARLIER_SOURCES if s])
+def test_script_ask_with_an_earlier_reference_names_its_subject(source):
+    req = validate_request({"title": "Question", "control": {"type": "approve"}, "source": source}, "ask", script="hermes")
+    assert req["source"] == source
+
+
+@pytest.mark.parametrize("source", [{}, {"kind": "file"}, {"kind": "file", "ref": 5}])
+def test_script_ask_whose_source_names_nothing_is_rejected(source):
+    with pytest.raises(ValidationError, match="script ask needs a source or topic"):
+        validate_request({"title": "Question", "control": {"type": "approve"}, "source": source}, "ask", script="cron")
+    req = validate_request(
+        {"title": "Question", "control": {"type": "approve"}, "source": source, "topic": "tp-abcd"}, "ask", script="cron",
+    )
+    assert req["topic"] == "tp-abcd"
+
+
+@pytest.mark.parametrize("kind", ["ask", "post"])
+def test_source_with_unknown_keys_is_still_rejected(kind):
+    raw = {"title": "t", "source": {"kind": "k", "extra": 1}}
+    if kind == "ask":
+        raw["control"] = {"type": "approve"}
+    with pytest.raises(ValidationError, match="source takes"):
+        validate_request(raw, kind)
+
+
+@pytest.mark.parametrize("source", [
+    {"kind": "ana-issue", "project": "", "id": "0141", "title": ""},
+    {"kind": "ana", "ref": "0141", "project": ""},
+])
+def test_stored_source_without_a_project_takes_the_entry_project(source):
+    assert normalize_source(source, project="agent-tools", stored=True)["project"] == "agent-tools"

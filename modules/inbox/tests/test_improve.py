@@ -17,6 +17,8 @@ CHOICE = {
         {"id": "hold", "label": "Hold"},
     ],
 }
+# A script question names what it is about.
+SOURCE = {"kind": "ana-issue", "project": "my-proj", "id": "0110", "title": "Worker lease"}
 
 
 @pytest.fixture
@@ -238,7 +240,7 @@ def test_crafter_brief_recovers_ana_item_and_run_report(conn, http, monkeypatch,
     monkeypatch.setenv("ANA_RUN_DIR", str(repo / ".ana" / "runs" / "20261212-100000-worker"))
     ask = store.create_entry(
         conn, "ask",
-        validate_request({"title": "Approve lease?", "control": CHOICE}, "ask"),
+        validate_request({"title": "Approve lease?", "control": CHOICE, "source": SOURCE}, "ask"),
         script="autopilot", cwd=str(repo),
         asker_identity={
             "attended": False,
@@ -332,12 +334,12 @@ def test_ana_ask_is_unreachable_and_script_ask_no_followup(conn, http, monkeypat
     # Tiago, 2026-12-14: an ana agent's question gets no Improve follow-up (0148 adds it);
     # the rewrite states the facts it is missing. That holds even when the ask carries a session id.
     ana_ask = store.create_entry(
-        conn, "ask", validate_request({"title": "Ana ask?", "control": CHOICE}, "ask"),
+        conn, "ask", validate_request({"title": "Ana ask?", "control": CHOICE, "source": SOURCE}, "ask"),
         script="autopilot", session_id=session_id,
         asker_identity={"attended": False, "agent": "worker", "item": "0110"},
     )
     script_ask = store.create_entry(
-        conn, "ask", validate_request({"title": "Cron ask?", "control": CHOICE}, "ask"),
+        conn, "ask", validate_request({"title": "Cron ask?", "control": CHOICE, "source": SOURCE}, "ask"),
         script="nightly-cron",
     )
     launched = _stub_launch(monkeypatch, alive=True)
@@ -410,6 +412,7 @@ def test_start_crafter_applies_subprocess_response_to_selected_entry(conn, monke
             "summary": "Workers need a lease.",
             "detail": "Step lease clears too early.",
             "control": CHOICE,
+            "source": SOURCE,
         }, "ask"),
         script="autopilot",
     )

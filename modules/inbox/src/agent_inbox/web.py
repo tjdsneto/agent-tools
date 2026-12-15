@@ -291,6 +291,8 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
 .row small {{ grid-area: meta; color: var(--mute); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
 .row time {{ grid-area: time; justify-self: end; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
 .row .ctx {{ grid-area: ctx; display: flex; min-width: 0; color: var(--mute); font-size: 12px; line-height: 1.3; white-space: nowrap; }}
+.row .ctx-id {{ flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }}
+.row .ctx-title {{ min-width: 0; overflow: hidden; text-overflow: ellipsis; }}
 .row .ctx-more {{ flex: none; }}
 .row .ctx-lead {{ flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }}
 .row .ctx-last {{ flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }}
@@ -482,6 +484,10 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
 .crumbs ol {{ display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0 0 6px; padding: 0; list-style: none;
   color: var(--mute); font-size: 14px; line-height: 1.4; }}
 .crumbs li + li::before {{ content: "›"; margin-right: 6px; }}
+.about {{ margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--surf);
+  color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }}
+.about h2 {{ margin: 0 0 2px; font-size: 13px; color: var(--mute); }}
+.asked-from {{ margin: 4px 0 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }}
 .ontopic {{ margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }}
 .ontopic h2 {{ margin: 0 0 4px; font-size: 16px; }}
 .ontopic ul {{ list-style: none; margin: 0; padding: 0; }}
@@ -1695,21 +1701,33 @@ def _card(
     pill = _session_pill(row)
     answer = row.get("answer") or {}
     said = f"You: {_shown(row, answer.get('value'))}" if row["kind"] == "ask" and answer else ""
-    project = (row.get("asker") or {}).get("project")
+    source = row.get("source") if row["kind"] == "ask" else None
+    project = (row.get("asker") or {}).get("project") if not source else None
     meta = " · ".join(_esc(bit) for bit in (Path(project).name if project else "", said) if bit)
+    separator = " · " if meta else ""
     unread = " unread" if row["kind"] == "post" and row["state"] == "unread" else ""
-    # The discussion the row belongs to, above its title: the last two names of its topic path.
     path = grouping.path_of(row)
-    ctx = grouping.context(path)
+    ctx = grouping.context(path) if (
+        row["kind"] != "ask" or (path and (path[-1].get("explicit") or (row.get("asker") or {}).get("script")))
+    ) else None
     line = ""
-    if ctx:
+    if source:
+        identity = _source_identity(source)
+        title = source["title"]
+        suffix = f"&nbsp;{_esc(title)}" if title else ""
+        line = (
+            f'<span class="ctx" title="{_esc(_source_label(source))}">'
+            f'<span class="ctx-id">{_esc(identity)}</span>'
+            f'<span class="ctx-title">{suffix}</span></span>'
+        )
+    elif ctx:
         # One span per part, so a narrow row ellipsizes the name in the middle, never the topic.
         names = [grouping.name(node) for node in path]
         more = '<span class="ctx-more">…&nbsp;›&nbsp;</span>' if len(names) > 2 else ""
         lead = f'<span class="ctx-lead">{_esc(names[-2])}</span>' if len(names) > 1 else ""
         last = f'<span class="ctx-last">{"&nbsp;› " if lead else ""}{_esc(names[-1])}</span>'
         line = f'<span class="ctx" title="{_esc(ctx[1])}">{more}{lead}{last}</span>'
-    has = " has-ctx" if ctx else ""
+    has = " has-ctx" if source or ctx else ""
     if cluster:
         # One box for the whole cluster: /batch splits the comma-joined ids.
         ids, label = ",".join(m["id"] for m in cluster), f"Select the {len(cluster)} questions on this blocker"
@@ -1728,7 +1746,7 @@ def _card(
         f'<li class="item">{box}<div class="{wrapper}">'
         f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>{_avatar(row, kind=True)}<b>{_esc(row["title"])}</b>{line}'
         f'<time>{_esc(_hour(row.get("created_at")) if by_day else _clock(row.get("created_at")))}</time>'
-        f'<small>{meta}<span class="rid"> · <span class="id">{_esc(row["id"])}</span></span></small>'
+        f'<small>{meta}<span class="rid">{separator}<span class="id">{_esc(row["id"])}</span></span></small>'
         f'<span class="chips">{_urgent(row)}{_chip(row)}{count}</span></a>{blocked}{origin}</div>'
         "</li>"
     )
@@ -2282,6 +2300,33 @@ def _review_box(entry: dict, then: str) -> str:
     return button, saved, dialog
 
 
+def _source_identity(source: dict) -> str:
+    return " · ".join(filter(None, (source["project"], source["id"])))
+
+
+def _source_label(source: dict) -> str:
+    return " ".join(filter(None, (_source_identity(source), source["title"])))
+
+
+def _question_context(entry: dict) -> str:
+    source = entry.get("source")
+    path = grouping.path_of(entry)
+    explicit = path and path[-1].get("explicit", bool((entry.get("asker") or {}).get("script")))
+    intent = path[-1].get("asked_from") if explicit else grouping.intent_of(path)
+    asked_from = ""
+    if intent:
+        name = grouping.name(intent)
+        subjects = (source["title"], _source_label(source)) if source else ()
+        if name.strip().casefold() not in {subject.strip().casefold() for subject in subjects}:
+            asked_from = f'<p class="asked-from">Asked from: {_esc(name)}</p>'
+    if not source:
+        return _crumbs(entry) if explicit else asked_from
+    label = _esc(_source_label(source))
+    if source.get("url"):
+        label = f'<a href="{_esc(source["url"])}" target="_blank" rel="noopener">{label}</a>'
+    return f'<section class="about" aria-label="About"><h2>About</h2>{label}{asked_from}</section>'
+
+
 def _crumbs(entry: dict) -> str:
     """The entry's topic path, root first, above the title."""
     path = grouping.path_of(entry)
@@ -2291,7 +2336,7 @@ def _crumbs(entry: dict) -> str:
     return f'<nav class="crumbs" aria-label="Topic"><ol>{items}</ol></nav>'
 
 
-def _on_topic(related: list[dict], vq: str = "") -> str:
+def _on_topic(related: list[dict], vq: str = "", *, label: str = "On this topic") -> str:
     """The other entries on the same topic: title, state and age, each linking to its page."""
     if not related:
         return ""
@@ -2300,7 +2345,7 @@ def _on_topic(related: list[dict], vq: str = "") -> str:
         f'<span class="end">{_chip(row)}<time>{_esc(_ago(row.get("created_at")))}</time></span></a></li>'
         for row in related
     )
-    return f'<section class="ontopic" aria-label="On this topic"><h2>On this topic</h2><ul>{items}</ul></section>'
+    return f'<section class="ontopic" aria-label="{label}"><h2>{label}</h2><ul>{items}</ul></section>'
 
 
 def _blocker_notice(entry: dict, blocked: list[dict], vq: str = "") -> str:
@@ -2403,7 +2448,7 @@ def _entry_page(
     # Improve sits at the end of the chip line; on an unreachable question it joins the wide Dismiss below.
     actions_html = f'<div class="sub-actions">{improve_split}</div>' if improve_split and not wide_dismiss else ""
     parts.append(
-        _crumbs(entry)
+        (_question_context(entry) if entry["kind"] == "ask" else _crumbs(entry))
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
         f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
         + origin_meta
@@ -2451,7 +2496,7 @@ def _entry_page(
         parts.append(background)
         background = ""
     source = entry.get("source") or {}
-    if source.get("url"):
+    if entry["kind"] != "ask" and source.get("url"):
         parts.append(f'<p class="source"><a href="{_esc(source["url"])}" target="_blank" rel="noopener">Open source</a></p>')
     parts.append(_answered(entry))
     if entry["kind"] == "ask" and entry["state"] == "undelivered":
@@ -2514,7 +2559,10 @@ def _entry_page(
     parts.append(improve_dialog)
     parts.append(_viewer_dialog())
     # After the follow-up form, so the thread and its reply box stay together.
-    parts.append(_on_topic(related or [], vq))
+    label = "On this topic"
+    if source and entry["kind"] == "ask":
+        label = "On this issue" if source["kind"] in {"ana-issue", "github-issue"} else "On this source"
+    parts.append(_on_topic(related or [], vq, label=label))
     parts.append("</main>" + ("</div>" if sidebar is not None else "") + _SCRIPT)
     return "".join(parts)
 
@@ -2894,7 +2942,7 @@ class InboxHandler(BaseHTTPRequestHandler):
                 next_id = after
             else:
                 next_id = default_next
-            counts, related = tab_counts(conn, project), store.same_topic(conn, entry)
+            counts, related = tab_counts(conn, project), store.related_entries(conn, entry)
             blocked = store.blocked_with(conn, entry)
         self._html(status, _entry_page(
             entry, error, _frame_origin(self.headers.get("Host")), counts, sidebar=listed,

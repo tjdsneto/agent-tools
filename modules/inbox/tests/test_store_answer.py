@@ -108,7 +108,7 @@ def test_a_script_ask_is_answerable_and_never_dispatched(conn, monkeypatch):
     """No session: nothing to wake, so no reachability gate; the script reads the answer itself."""
     from agent_inbox import dispatch
     req = validate_request({"title": "Ship it?", "control": CHOICE}, "ask")
-    e = store.create_entry(conn, "ask", req, script="autopilot")
+    e = store.create_entry(conn, "ask", {**req, "topic": "tp-fixture"}, script="autopilot")
     assert e["state"] == "open" and e["asker"]["session_id"] is None
 
     def no_lookup(entry):

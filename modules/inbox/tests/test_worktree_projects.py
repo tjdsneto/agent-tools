@@ -22,7 +22,10 @@ def test_worktree_project_and_backfill(conn, tmp_path, capsys):
     nested.mkdir()
 
     def ask(cwd):
-        req = validate_request({"title": "Worktree question", "control": {"type": "text"}}, "ask")
+        req = validate_request({
+            "title": "Worktree question", "control": {"type": "text"},
+            "source": {"kind": "file", "project": "repo", "id": "notes.md", "title": "Notes"},
+        }, "ask")
         return store.create_entry(conn, "ask", req, script="fixture", cwd=str(cwd))
 
     linked = ask(nested)
