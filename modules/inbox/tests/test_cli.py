@@ -300,3 +300,19 @@ def test_autopilot_derives_source_from_ana_issue(inbox_db, monkeypatch, capsys, 
     assert out(capsys)["source"] == {
         "kind": "ana-issue", "project": "source-fixture", "id": "0042", "title": "Review: options",
     }
+
+
+@pytest.mark.parametrize("source, shown", [
+    ({"url": "https://example.com/report"}, {"kind": "legacy", "id": "https://example.com/report", "url": "https://example.com/report"}),
+    ({"kind": "report", "ref": "nightly", "url": "https://example.com/r"}, {"kind": "legacy", "id": "nightly", "url": "https://example.com/r"}),
+])
+def test_post_with_an_earlier_source_is_stored_and_shown(source, shown, inbox_db, monkeypatch, capsys):
+    stdin(monkeypatch, {"title": "Nightly run done", "source": source})
+    assert main(["post", "--script", "autopilot"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    with db.connect() as conn:
+        stored = conn.execute("SELECT source FROM entries WHERE id = %s", (eid,)).fetchone()
+    assert stored["source"] == source
+    assert main(["get", eid]) == EXIT_OK
+    got = out(capsys)["source"]
+    assert {key: got.get(key) for key in shown} == shown

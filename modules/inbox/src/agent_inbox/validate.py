@@ -17,8 +17,8 @@ from agent_inbox.errors import ValidationError
 
 SOURCE_KEYS = {"kind", "project", "id", "title", "url"}
 SOURCE_KINDS = {"ana-issue", "github-issue", "github-pr", "file"}
-# The shape posts accepted before questions gained canonical sources.
-POST_SOURCE_KEYS = {"kind", "ref", "url"}
+# The shape every request accepted before questions gained canonical sources.
+LEGACY_SOURCE_KEYS = {"kind", "ref", "url"}
 LEGACY_ISSUE = re.compile(r"(?:(?P<project>[^#/\s]+)[#/\s]+)?(?P<id>[0-9]+)")
 TOPIC_ID = re.compile(r"tp-[a-z0-9]+")
 # A shared blocker's key, e.g. "ana:main-checkout-dirty". One token, so two askers cannot
@@ -156,6 +156,9 @@ def normalize_source(source: Any, *, project: str = "", stored: bool = False) ->
         return None
     if isinstance(source, str):
         source = {"kind": "ana-issue", "ref": source}
+    if isinstance(source, dict) and source.get("url") == "":
+        # Some earlier writers sent an empty url for "no link".
+        source = {key: value for key, value in source.items() if key != "url"}
     if not isinstance(source, dict) or set(source) - (SOURCE_KEYS | {"ref"}):
         raise ValidationError("source takes kind, project, id, title and optional url")
     if any(not isinstance(value, str) or (not value.strip() and not (stored and key in {"project", "title"}))
@@ -174,7 +177,7 @@ def normalize_source(source: Any, *, project: str = "", stored: bool = False) ->
             clean.pop("url")
 
     ref = clean.pop("ref", None)
-    kind = {"issue": "ana-issue", "pull-request": "github-pr"}.get(clean.get("kind"), clean.get("kind"))
+    kind = {"issue": "ana-issue", "ana": "ana-issue", "pull-request": "github-pr"}.get(clean.get("kind"), clean.get("kind"))
     if ref and kind in SOURCE_KINDS:
         match = LEGACY_ISSUE.fullmatch(ref) if kind == "ana-issue" else None
         if kind != "ana-issue" or match:
@@ -204,14 +207,25 @@ def normalize_source(source: Any, *, project: str = "", stored: bool = False) ->
     raise ValidationError("source needs kind (ana-issue, github-issue, github-pr, file), project, id and title")
 
 
-def _post_source(source: Any, *, project: str) -> Any:
-    """Posts keep their earlier contract; a canonical or mappable source is still normalized."""
+def _request_source(source: Any, *, project: str) -> Any:
+    """Normalize a canonical or mappable source; keep the earlier kind/ref/url shape as written.
+
+    Callers already in use send references this contract cannot map to an issue (a
+    handoff, a skills review, a file:// link). They stay accepted and display as a
+    reference, so a caller written against the earlier contract does not lose its entry."""
     try:
         return normalize_source(source, project=project)
     except ValidationError:
-        if isinstance(source, dict) and set(source) <= POST_SOURCE_KEYS:
+        if isinstance(source, dict) and set(source) <= LEGACY_SOURCE_KEYS:
             return source
-        raise ValidationError("source takes only kind, ref, url, or kind, project, id, title and url") from None
+        raise ValidationError("source takes kind, project, id, title and url (or the earlier kind, ref, url)") from None
+
+
+def _names_something(source: Any, project: str) -> bool:
+    try:
+        return normalize_source(source, project=project, stored=True) is not None
+    except ValidationError:
+        return False
 
 
 def validate_request(raw: Any, kind: str, *, script: str | None = None, project: str = "") -> dict:
@@ -231,10 +245,7 @@ def validate_request(raw: Any, kind: str, *, script: str | None = None, project:
             raise ValidationError("html must be a string")
         if len(html.encode()) > HTML_MAX_BYTES:
             raise ValidationError("html exceeds 2 MB")
-    if kind == "ask":
-        source = normalize_source(raw.get("source"), project=project)
-    else:
-        source = _post_source(raw.get("source"), project=project)
+    source = _request_source(raw.get("source"), project=project)
     topic = raw.get("topic")
     if topic is not None and not (isinstance(topic, str) and TOPIC_ID.fullmatch(topic)):
         raise ValidationError("topic must be a topic id like tp-7k3q")
@@ -256,7 +267,7 @@ def validate_request(raw: Any, kind: str, *, script: str | None = None, project:
             raise ValidationError("blocker must be one token like ana:main-checkout-dirty (letters, digits, . _ : / @ -)")
         out["blocker"] = blocker
     if kind == "ask":
-        if script and not (source or topic):
+        if script and not (topic or _names_something(source, project)):
             raise ValidationError("a script ask needs a source or topic")
         if "control" not in raw:
             raise ValidationError("ask needs a control")
