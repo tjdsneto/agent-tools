@@ -17,6 +17,10 @@ Then from the repo root: `./install.sh` (creates `modules/inbox/.venv`, links `a
 
 Store location: `AGENT_INBOX_DSN` (default `host=localhost port=5433 dbname=agent_inbox`).
 
+Improve asks the session that wrote an entry for missing facts only when that
+session is in the registry and not marked unreachable. An ana agent's question
+gets no follow-up yet: the rewrite states the facts it is missing.
+
 Improve uses Claude Code from the inbox process's PATH. If Claude is absent
 from that PATH, the inbox checks the installed Node versions under
 `~/.nvm` (or `NVM_DIR`) and picks the newest version with an executable

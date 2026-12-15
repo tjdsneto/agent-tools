@@ -241,7 +241,8 @@ def test_crafter_brief_recovers_ana_item_and_run_report(conn, http, monkeypatch,
     brief = launched[0]["brief"]
     assert "Fix worker lease crash." in brief
     assert "Worker tested Postgres table creation." in brief
-    assert '{"followup":' in brief
+    assert "Follow-up is available this attempt." not in brief
+    assert "Follow-up is unavailable this attempt." in brief
 
 
 def test_followup_waits_for_reply_then_restarts_and_finishes_round(conn, http, monkeypatch):
@@ -314,10 +315,13 @@ def test_followup_waits_for_reply_then_restarts_and_finishes_round(conn, http, m
     assert "Go further toward simplification" in launched[2]["brief"]
 
 
-def test_ana_ask_followup_and_script_ask_no_followup(conn, http, monkeypatch):
+@pytest.mark.parametrize("session_id", [None, "s-ana"])
+def test_ana_ask_is_unreachable_and_script_ask_no_followup(conn, http, monkeypatch, session_id):
+    # Tiago, 2026-12-14: an ana agent's question gets no Improve follow-up (0148 adds it);
+    # the rewrite states the facts it is missing. That holds even when the ask carries a session id.
     ana_ask = store.create_entry(
         conn, "ask", validate_request({"title": "Ana ask?", "control": CHOICE}, "ask"),
-        script="autopilot",
+        script="autopilot", session_id=session_id,
         asker_identity={"attended": False, "agent": "worker", "item": "0110"},
     )
     script_ask = store.create_entry(
@@ -328,17 +332,39 @@ def test_ana_ask_followup_and_script_ask_no_followup(conn, http, monkeypatch):
 
     _post(http, f"/e/{script_ask['id']}/improve")
     assert "Follow-up is unavailable this attempt." in launched[0]["brief"]
+    assert "Improve cannot ask" not in launched[0]["brief"]
 
     _post(http, f"/e/{ana_ask['id']}/improve")
-    assert "Follow-up is available this attempt." in launched[1]["brief"]
+    brief = launched[1]["brief"]
+    assert "Follow-up is unavailable this attempt." in brief
+    assert "Follow-up is available this attempt." not in brief
+    assert "The author is an ana agent, which Improve cannot ask." in brief
+    assert "Name each fact the rewrite is missing on the page" in brief
+
+    # A crafter that asks anyway queues nothing for the agent, and Improve stays retryable.
     monkeypatch.setattr(improve, "_read_result", lambda _: {"followup": "Missing item context?"})
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
-    assert improve.advance_entry(conn, ana_ask["id"]) == "waiting"
-    thread = store.get_entry(conn, ana_ask["id"])["thread"]
-    store.add_reply(conn, ana_ask["id"], "Here is the context.", reply_token=thread[-1]["reply_token"])
+    assert improve.advance_entry(conn, ana_ask["id"]) == "failed"
+    saved = store.get_entry(conn, ana_ask["id"])
+    assert not saved["thread"]
+    assert "unavailable author" in saved["improve"]["rounds"][-1]["error"]
+
+    # The retry rewrites from what it has and states the missing facts on the page.
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: True)
-    assert improve.advance_entry(conn, ana_ask["id"]) == "restarted"
-    assert "Here is the context." in launched[2]["brief"]
+    assert improve.request_improve(conn, ana_ask["id"])["round"] == 2
+    rewrite = {
+        "title": "Approve the lease change for item 0110?",
+        "detail": "## Context\n\nStill unknown: which run hit the crash, and when it ran.",
+    }
+    monkeypatch.setattr(improve, "_read_result", lambda _: {"update": rewrite})
+    monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
+    assert improve.advance_entry(conn, ana_ask["id"]) == "done"
+    saved = store.get_entry(conn, ana_ask["id"])
+    assert saved["title"] == rewrite["title"]
+    assert "Still unknown" in saved["detail"]
+    assert saved["control"] == ana_ask["control"]
+    assert not saved["thread"]
+    assert len(launched) == 3
 
 
 def test_failed_crafter_allows_retry(conn, http, monkeypatch):

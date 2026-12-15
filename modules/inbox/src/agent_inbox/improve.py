@@ -53,14 +53,23 @@ def improvable(entry: dict) -> bool:
     )
 
 
+def is_ana_ask(entry: dict) -> bool:
+    """Whether the entry was written by an ana agent (``--agent``, or ``ANA_AGENT`` in its run)."""
+    return bool((entry.get("asker") or {}).get("agent"))
+
+
 def can_ask_original(entry: dict) -> bool:
-    """Whether the original asking session or ana agent can receive a follow-up."""
+    """Whether Improve may send the original asking session a follow-up.
+
+    Only a registry session the inbox has not marked unreachable qualifies. An ana
+    agent's question is treated as unreachable: Improve sends it no follow-up and the
+    rewrite states the facts it is missing (Tiago, 2026-12-14; the ana follow-up is 0148).
+    """
     if (entry.get("delivery") or {}).get("reachability") == "unreachable":
         return False
-    asker = entry.get("asker") or {}
-    if asker.get("session_id"):
-        return True
-    return entry["kind"] == "ask" and bool(asker.get("agent")) and bool(asker.get("item"))
+    if is_ana_ask(entry):
+        return False
+    return bool((entry.get("asker") or {}).get("session_id"))
 
 
 def _find_ana_root(asker: dict) -> Path | None:
@@ -266,6 +275,11 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
             "Follow-up is unavailable this attempt. Return a rewrite using the available facts "
             "and state any unfillable gap plainly."
         )
+        if is_ana_ask(entry) and not reply_seq:
+            lines.append(
+                "The author is an ana agent, which Improve cannot ask. Name each fact the rewrite "
+                "is missing on the page, so Tiago sees what is unknown."
+            )
     return "\n".join(lines) + "\n"
 
 
