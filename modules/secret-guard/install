@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Wire secret-guard into every enabled harness that runs it. Each merge keeps the
+# harness's other hooks; running it again replaces only what it wrote.
+#   Claude Code   ~/.claude/settings.json  PreToolUse (matcher Bash)   → bin/secret-guard claude
+#   Antigravity   agy plugin "secret-guard" (staged copy, absolute bin path) → bin/secret-guard agy
+#   DeepSeek      ~/.dsh/profiles/{desktop,tui,web,headless}/cordis.patch.yml insert → dsh/index.js
+# Cursor and Codex have no adapter yet.
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+MOD="$(cd "$(dirname "$SOURCE")" && pwd)"
+ROOT="$(cd "$MOD/../.." && pwd)"
+GUARD="$MOD/bin/secret-guard"
+ENABLED="$("$ROOT/scripts/manifest" harnesses --tsv | cut -f1 | tr '\n' ' ')"
+enabled() { [[ " $ENABLED " == *" $1 "* ]]; }
+
+chmod +x "$GUARD"
+command -v jq >/dev/null 2>&1 || echo "warning: jq is not on PATH; secret-guard stays off until it is" >&2
+
+if enabled claude; then
+  # secret-leak-guard-hook is this guard's earlier name; an install that still runs it gets this one instead.
+  python3 "$ROOT/lib/claude_hooks.py" merge "$HOME/.claude/settings.json" "$MOD/claude/hooks.json" "$GUARD" \
+    --owned modules/secret-guard/bin/secret-guard --owned secret-leak-guard-hook
+  echo "secret-guard: Claude Code PreToolUse(Bash) → $HOME/.claude/settings.json"
+fi
+
+if enabled dsh; then
+  MOD="$MOD" ROOT="$ROOT" python3 - <<'PY'
+import importlib.util
+import os
+from pathlib import Path
+
+root, mod_dir = Path(os.environ["ROOT"]), Path(os.environ["MOD"])
+spec = importlib.util.spec_from_file_location(
+    "merge_cordis_patch", root / "modules" / "registry" / "plugin" / "dsh" / "merge_cordis_patch.py"
+)
+merge = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(merge)
+
+for profile in ("desktop", "tui", "web", "headless"):
+    profile_dir = Path.home() / ".dsh" / "profiles" / profile
+    if not profile_dir.is_dir():
+        continue
+    patch = profile_dir / "cordis.patch.yml"
+    existing = patch.read_text(encoding="utf-8") if patch.exists() else ""
+    patch.write_text(
+        merge.merge_cordis_patch(
+            existing,
+            mod_dir / "dsh",
+            plugin_id="secret-guard",
+            marker="secret-guard Cordis plugin",
+            managed_by="modules/secret-guard/install",
+        ),
+        encoding="utf-8",
+    )
+    print(f"secret-guard: DeepSeek Harness {profile} → {patch}")
+PY
+fi
+
+if enabled agy; then
+  if command -v agy >/dev/null 2>&1; then
+    # `agy plugin install` copies the plugin out of the repo, so the copy carries the absolute guard path.
+    STAGE="$(mktemp -d)"
+    cp -R "$MOD/antigravity" "$STAGE/secret-guard"
+    STAGE_HOOKS="$STAGE/secret-guard/hooks.json" GUARD="$GUARD" python3 - <<'PY'
+import json
+import os
+import shlex
+from pathlib import Path
+
+path = Path(os.environ["STAGE_HOOKS"])
+guard = shlex.quote(os.environ["GUARD"])
+
+def render(value):
+    if isinstance(value, dict):
+        return {k: render(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [render(v) for v in value]
+    if isinstance(value, str):
+        return value.replace("__BIN__", guard)
+    return value
+
+path.write_text(json.dumps(render(json.loads(path.read_text(encoding="utf-8"))), indent=2) + "\n", encoding="utf-8")
+PY
+    if agy plugin install "$STAGE/secret-guard"; then
+      echo "secret-guard: Antigravity plugin → $HOME/.gemini/config/plugins/secret-guard"
+    else
+      echo "warning: agy plugin install failed; Antigravity runs without secret-guard" >&2
+    fi
+    rm -rf "$STAGE"
+  else
+    echo "secret-guard: agy not on PATH; skipped the Antigravity plugin"
+  fi
+fi

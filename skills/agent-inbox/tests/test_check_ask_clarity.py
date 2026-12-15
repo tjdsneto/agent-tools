@@ -235,6 +235,39 @@ def test_jargon_can_be_explained_in_context():
     assert run(data).returncode == 0
 
 
+def test_use_a_new_schema_needs_a_picture():
+    data = {
+        "title": "Should we use a new schema for failed jobs?",
+        "detail": "The proposed schema would store failed jobs in one place.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+    assert run(data, "--attached").returncode == 0
+
+
+def test_before_after_ownership_sentences_need_a_picture():
+    data = {
+        "title": "Can the worker own retries?",
+        "detail": "Today the scheduler owns retries. Under the proposal the worker would own them.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+    # Describing today alone, with no proposal sentence, is not a design change.
+    data["detail"] = "Today the scheduler owns retries. It has done so since March."
+    assert run(data).returncode == 0
+
+
+def test_frequency_parenthetical_does_not_explain_jargon():
+    data = {
+        "title": "Use disposable Postgres for the test run?",
+        "detail": "We tested disposable Postgres (twice already) and would like to repeat the run.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"unexplained_jargon"}
+    data["detail"] = "We tested disposable Postgres, which is a temporary database we delete after the run."
+    assert run(data).returncode == 0
+
+
 def test_autopilot_handover_ask_misses_context():
     # ib-ce34 as the autopilot built it: a count and a path, no reason.
     data = {
@@ -245,7 +278,38 @@ def test_autopilot_handover_ask_misses_context():
         "detail": "Item: `/Users/tjdsneto/projects/am-videos/.ana/issues/0391-kokoro-outside-image.md`",
         "control": {"type": "text"},
     }
-    assert "context_missing" in over(run(data))
+    assert {"context_missing", "file_pointer_only"} <= over(run(data))
+
+
+def test_local_file_pointers():
+    for detail in (
+        "Read `~/projects/inbox/report.md`.",
+        "/var/tmp/report.md",
+        "Item: .ana/issues/0001-example.md",
+    ):
+        assert "file_pointer_only" in over(run({"detail": detail})), detail
+
+
+def test_web_links_are_not_local_file_pointers():
+    for detail in (
+        "[Report](https://example.org/docs/report.md)",
+        "[Report](https://example.org/tmp/report.md)",
+        "Item: https://example.org/tmp/report.md",
+    ):
+        assert "file_pointer_only" not in over(run({"detail": detail})), detail
+
+
+def test_prose_compare_summaries_from_reviewed_entry_fail():
+    data = json.loads(fixture("ask-prose-compare-summaries.json"))
+    assert "prose_compare_missing_arms" in over(run(data))
+    # Labelled short arms are acceptable when the entry contains the full wording.
+    data["detail"] = data["detail"].split("Texto completo das quatro respostas:")[0]
+    assert "prose_compare_missing_arms" not in over(run(data))
+
+
+def test_same_comparison_with_full_replies_passes():
+    result = run(fixture("ask-prose-compare-full.json"))
+    assert result.returncode == 0, result.stdout
 
 
 def test_context_field_counts_as_the_layer():

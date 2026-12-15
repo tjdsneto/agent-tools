@@ -27,14 +27,19 @@ You are the worst judge of what he is missing, because you have the context. So 
 
 The page is in three layers. He decides from the first. He opens the others only when he wants to remember more or check how.
 
-1. **Visible: what he needs to decide.**
-   - `title`: the decision, as a question, one line.
-   - `summary`: two or three plain sentences that say where we are. Name the project and the feature in plain words. Say what was being done and why, what problem came up, and what is needed from him now.
-   - The options in `control`, with the recommended one marked, and one sentence of why in `summary` or `detail`.
+1. **Visible: what he needs to decide.** The title, summary, and answer choices follow the [Title](#title) rules below.
 2. **Context: what he needs to remember.** The goal of the work. What was tried or decided before, earlier answers included, said again in plain words, never "after B" or "as discussed". The terms he needs, each explained. A diagram when the topic has parts that relate. The inbox shows it folded once it has the `context` field. It is the reintroduction, so it is never empty on a question.
 3. **Technical: how, for when he wants to check.** Paths, logs, commands, deploy order, rollback. This layer stays short and goes last. Frontmatter dumps and scratchpad never belong here or anywhere.
 
 Where the context layer goes: in the entry's `context` field once the inbox accepts it (agent-tools issue 0111). Until then, open `detail` with it under a `## Context` heading, in the entry's language (`## Contexto` in Portuguese). Put the rest of `detail` after it, under its own heading.
+
+### Title
+
+- Ask the decision in one line ending in `?`. Aim for 60 characters and use at most 80.
+- Lead with the named work or the outcome Tiago is deciding. Leave off the project prefix and any leading ID. If an ID helps identify the work, put it beside the name. Include pipeline terms only when they are part of the decision.
+- Make the title stand alone. Spell out the earlier decision if it matters. Use one language throughout the entry, matching the project or session. Script asks default to English.
+- Start the summary with what is blocked or what happens if Tiago does nothing. Use the next sentence or two to name the work and say what needs his input.
+- For a choice, mark one option `recommended` and give its reason in a one-sentence `description`.
 
 ### Tone
 
@@ -77,8 +82,8 @@ A "no" is a gap. Fill it before you send.
 
 Channel picks *whether* to use the inbox; craft is *how the page is written* once you do.
 
-1. **Material on the page.** Put the judged text in `summary` / `detail`, and the reintroduction in the context layer. Do not file an ask or a report whose real payload is "see `tmp/….md`" or a chat scrollback pointer.
-2. **Easy to digest.** Use the resource that helps him take the page in on a tablet: a screenshot or clip (`--attach`), a YouTube or Vimeo embed (`--embed`), or an animated or interactive page (`--html-file`, scripts run inside the sandbox). The visual serves the reading. It does not replace the text he must judge. Comparing prose or reply styles: the full arms stay in `detail` under clear headings. A figure beside those arms is right when it organizes the choice; a diagram in their place is not. Comparing a layout, icons, or a UI: the picture is required (see Pictures).
+1. **Material on the page.** Put the text the reader needs in `detail`, or use `--attach` for a text file the entry page can display. Put the reintroduction in the context layer. A local path can accompany the material as a reference. Check that the entry makes sense on a device without access to your files or chat history.
+2. **Easy to digest.** Use the resource that helps him take the page in on a tablet: a screenshot or clip (`--attach`), a YouTube or Vimeo embed (`--embed`), or an animated or interactive page (`--html-file`, scripts run inside the sandbox). The visual serves the reading. It does not replace the text he must judge. Comparing prose or reply styles: put the full text of each reply in `detail` under its own heading. A figure beside those arms is right when it organizes the choice; a diagram in their place is not. Comparing a layout, icons, or a UI: the picture is required (see Pictures).
 3. **Ask only when readable.** Do not expect a radio answer until the compared material is on the entry (include it in the first ask, or `update` / `reply` before treating it as answerable).
 4. **Organization over chrome.** Structure so he can scan and pick. Mid-flight HTML swaps without a stable “here is what you are judging” block make it worse.
 5. **Draft every question through `inbox-craft`.** Attended or unattended, short or long: hand a brief to the `inbox-craft` skill (a subagent). The brief carries the context it cannot know (see the skill's `references/brief.md`): the project, the goal, the problem, what happened before, the terms. The crafter reads it cold, asks you for what a reader with no context would miss, and returns a draft in the three layers. **You** check the facts, run the cold-read checklist and send. It authors any custom HTML; you own the send. An engine with no subagents writes the draft itself and runs the cold-read checklist on it. A report goes through the crafter too when it is long or visual. Do not invent a second theme inside the frame — sit on the inbox ground unless the color or layout is what he is judging. The UI is mobile-friendly and the content column can use the full width beside a collapsible list — craft must design for phone width and for that wide column, and must not push Send/Review below a wall of duplicated text.
@@ -134,10 +139,10 @@ Request JSON on stdin. `title` is the question, one line. `control` says how he 
 cat <<'JSON' | agt inbox ask --engine claude --session-id "$CLAUDE_CODE_SESSION_ID"
 {
   "title": "Merge the registry refactor before the inbox restart?",
-  "summary": "In agent-tools, the agent registry (the list of live sessions the inbox reads) was rewritten, and CI is green. The inbox must restart to pick up the new registry. Merging first means one restart covers both.",
-  "detail": "## Context\n\nThe inbox reads the registry once, when it starts. So after the merge it keeps showing the old list of sessions until it restarts. Restarting before the merge means a second restart later.\n\n## Why merge first\n\nOne restart picks up both changes.",
+  "summary": "The inbox cannot show the updated list of live sessions until it restarts. The agent-tools registry refactor has passed CI and is ready to merge.",
+  "detail": "## Context\n\nThe inbox reads the registry once, when it starts. So after the merge it keeps showing the old list of sessions until it restarts. Restarting before the merge means a second restart later.",
   "control": {"type": "choice", "options": [
-    {"id": "merge", "label": "Merge now, then restart", "recommended": true},
+    {"id": "merge", "label": "Merge now, then restart", "recommended": true, "description": "One restart picks up both changes."},
     {"id": "restart", "label": "Restart first, merge after"}
   ]}
 }
@@ -165,7 +170,7 @@ Optional fields:
 
 Apply "Write for a reader who remembers nothing" and "Craft" above. The summary and detail are the card's long form for a later read on a tablet: bring him back into the topic, include the material and the recommendation — not a second copy of the radio options. The `conversation` skill owns the channel table and the short chat card; this skill owns the entry's clarity bar.
 
-Before you send, draft the JSON and run this skill's `scripts/check-ask-clarity` on it (add `--attached` when you will pass `--attach`). It flags a long summary, a missing or thin context layer, mechanism dumps, options restated under the radios, a visual topic with no picture, a file-pointer-only detail, and a prose A/B whose arms are missing from the page. It is not a density contest. A pass means none of those habits showed up, not that the ask reads well: the cold-read checklist is still yours to run.
+Before you send, draft the JSON and run `scripts/check-ask-clarity`. Add `--attached` for a visual attachment or `--text-attached` for an attached text file. The checker flags common [title](#title) problems, thin context, long summaries, mechanism dumps, repeated options, missing pictures, local paths standing in for content, and reply comparisons that send the reader elsewhere for the full replies. `agt inbox ask` prints these warnings to stderr and still sends the entry. Reports use the body checks. Run the cold-read checklist even when the checker passes.
 
 ## Pictures
 
@@ -227,7 +232,7 @@ An unattended agent runs with no chat and must never be woken by the inbox: for 
   - Use `agt inbox update <id>` when the follow-up asks for missing material or a simpler version (such as More info or Simplify), or `agt inbox reply <id> --text "..."` for other questions, then record the highest handled `seq` (the autopilot records it before launching the run).
 - Draft every question through `inbox-craft`, as an attended session does (see "Craft"). Your run is the one that has the context, so put it in the brief. Tiago reads the question hours later, with none of it.
 
-A good question is the same either way: one decision per question, written for a reader who remembers nothing (see "Write for a reader who remembers nothing"): the three layers, plain words, a picture when it is visual, options only in `control` with your recommendation marked `recommended`, and the reason in the summary or detail.
+A good question is the same either way: one decision per question, written for a reader who remembers nothing (see "Write for a reader who remembers nothing"): the three layers, plain words, a picture when it is visual, options only in `control`, with the recommendation written as described under [Title](#title).
 
 ## Update a question
 

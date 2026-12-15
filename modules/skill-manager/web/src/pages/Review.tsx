@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useMemo, useState } from 'react'
 import { AgentCallout } from '../components/AgentCallout'
 import { DecisionButtons } from '../components/DecisionButtons'
+import { LifecycleBadge } from '../components/LifecycleBadge'
 import { ProvenanceBadge } from '../components/ProvenanceBadge'
 import { SkillCard } from '../components/SkillCard'
 import {
@@ -13,7 +14,8 @@ import {
   loadMeta,
   saveDecisions,
 } from '../decisions'
-import type { AppData, DecisionMeta, Group, Scope, Skill, ValueState } from '../types'
+import { kindOf, lifecycleLabels } from '../lifecycle'
+import type { AppData, DecisionMeta, Group, LifecycleKind, Scope, Skill, ValueState } from '../types'
 
 const PAGE_SIZE = 24
 
@@ -32,6 +34,7 @@ export function Review({ data }: Props) {
   const [surface, setSurface] = useState('')
   const [scopeFilter, setScopeFilter] = useState('')
   const [proposalFilter, setProposalFilter] = useState('')
+  const [lifecycleFilter, setLifecycleFilter] = useState<LifecycleKind | ''>('')
   const [summary, setSummary] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
   const [openGroups, setOpenGroups] = useState<Set<string> | null>(null)
@@ -79,11 +82,12 @@ export function Review({ data }: Props) {
         if (scopeFilter === 'undecided' && sc) return false
         if (scopeFilter && scopeFilter !== 'undecided' && sc !== scopeFilter) return false
         if (proposalFilter && proposedScope(s) !== proposalFilter) return false
+        if (lifecycleFilter && kindOf(s) !== lifecycleFilter) return false
         return true
       })
       .sort((a, b) => order.get(groupOf(a).id)! - order.get(groupOf(b).id)! || a.name.localeCompare(b.name))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.skills, decisions, meta, filter, search, groupFilter, origin, invocation, surface, scopeFilter, proposalFilter, groups])
+  }, [data.skills, decisions, meta, filter, search, groupFilter, origin, invocation, surface, scopeFilter, proposalFilter, lifecycleFilter, groups])
 
   const groupedFound = useMemo(() => {
     const map = new Map<string, { group: Group; skills: Skill[] }>()
@@ -118,6 +122,12 @@ export function Review({ data }: Props) {
   }, [data.skills, decisions])
 
   const scopedCount = data.skills.filter((s) => scopeOf(s)).length
+
+  const lifecycleCounts = useMemo(() => {
+    const c: Record<LifecycleKind, number> = { scaffold: 0, knowledge: 0, taste: 0, unknown: 0 }
+    for (const s of data.skills) c[kindOf(s)]++
+    return c
+  }, [data.skills])
 
   const surfaces = useMemo(
     () => [...new Set(data.skills.flatMap((s) => s.surfaces))].sort(),
@@ -185,7 +195,9 @@ export function Review({ data }: Props) {
   }
 
   let previousGroup = ''
-  const extraFilterCount = [groupFilter, surface, origin, invocation, scopeFilter, proposalFilter].filter(Boolean).length
+  const extraFilterCount = [groupFilter, lifecycleFilter, surface, origin, invocation, scopeFilter, proposalFilter].filter(
+    Boolean,
+  ).length
 
   return (
     <main className="page">
@@ -242,6 +254,23 @@ export function Review({ data }: Props) {
             {groups.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Ciclo de vida
+          <select
+            value={lifecycleFilter}
+            onChange={(e) => {
+              setLifecycleFilter(e.target.value as LifecycleKind | '')
+              setPage(0)
+            }}
+          >
+            <option value="">Todos</option>
+            {lifecycleLabels(data).map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.title} · {lifecycleCounts[k.id] ?? 0}
               </option>
             ))}
           </select>
@@ -478,6 +507,7 @@ export function Review({ data }: Props) {
                                 {s.name}
                               </Link>
                               <ProvenanceBadge skill={s} />
+                              <LifecycleBadge data={data} skill={s} />
                             </span>
                             {desc && <span className="skill-one-liner muted">{desc}</span>}
                           </div>

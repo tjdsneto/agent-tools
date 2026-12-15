@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# bookmarks — sync Chrome bookmarks with a data folder you own.
+#
+# Usage:
+#   bookmarks status [--verbose]   which side changed since the last pull
+#   bookmarks pull                 Chrome -> home (snapshot + current.json + current.md)
+#   bookmarks push [--dry-run]     home -> Chrome (quit Chrome first; backs up)
+#   bookmarks view                 regenerate data/current.md from current.json
+#   bookmarks links [out.md]       probe URLs -> data/reports/<ts>-dead-links.md
+#   bookmarks dupes                report duplicate URLs
+#   bookmarks test                 run the pytest suite
+#
+# Config and data live in $AGT_BOOKMARKS_HOME (default ~/.config/agent-tools/bookmarks).
+# pull is safe anytime and read-only w.r.t. Chrome. push is the only writing verb;
+# it refuses while Chrome is running, because Chrome rewrites the file when it exits.
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+ROOT="$(cd "$(dirname "$SOURCE")/.." && pwd -P)"
+SCRIPTS="$ROOT/scripts"
+PY="$ROOT/.venv/bin/python"
+[ -x "$PY" ] || PY="python3"   # stdlib-only scripts; the venv is just for pytest
+
+cmd="${1:-status}"
+shift || true
+
+case "$cmd" in
+  help|--help|-h)
+    sed -n '2,15{s/^# \{0,1\}//p;}' "$SOURCE"
+    exit 0
+    ;;
+  test)
+    if [ ! -x "$ROOT/.venv/bin/python" ]; then
+      echo "bookmarks: no virtualenv at $ROOT/.venv; run ./install.sh from agent-tools, or:" >&2
+      echo "  python3 -m venv $ROOT/.venv && $ROOT/.venv/bin/pip install -r $ROOT/requirements.txt" >&2
+      exit 127
+    fi
+    exec "$ROOT/.venv/bin/python" -m pytest "$ROOT/tests" "$@"
+    ;;
+  status|pull|push|view|links|dupes) ;;
+  *)
+    echo "bookmarks: unknown command '$cmd' (status|pull|push|view|links|dupes|test|help)" >&2
+    exit 2
+    ;;
+esac
+
+# The home's paths and config, resolved once by _home.py so the shell scripts and the
+# Python scripts agree. A malformed config.toml fails here, with its path.
+paths="$("$PY" "$SCRIPTS/_home.py" shell)"
+{ read -r DATA; read -r CHROME_DIR; read -r PROFILE; } <<< "$paths"
+export BOOKMARKS_DATA="$DATA"
+export BOOKMARKS_CHROME_DIR="$CHROME_DIR"
+export CHROME_PROFILE="$PROFILE"
+
+# pull only writes into the home, so it creates it. Every other verb reads it.
+if [ "$cmd" != pull ]; then
+  "$PY" "$SCRIPTS/_home.py" require
+fi
+
+case "$cmd" in
+  status)
+    exec "$PY" "$SCRIPTS/sync.py" "$@"
+    ;;
+  pull)
+    "$SCRIPTS/export.sh"
+    "$PY" "$SCRIPTS/view.py" "$DATA/current.json" "$DATA/current.md"
+    exec "$PY" "$SCRIPTS/sync.py"
+    ;;
+  push)
+    # --deferred: don't push now, wait for Chrome to quit and push then. A push while
+    # Chrome runs is invisible to it and gets erased on Chrome's next save.
+    if [ "${1:-}" = "--deferred" ]; then
+      shift
+      pkill -f "$SCRIPTS/push_deferred.sh" 2>/dev/null || true
+      nohup "$SCRIPTS/push_deferred.sh" "$@" >/dev/null 2>&1 &
+      echo "bookmarks: deferred push armed (pid $!). It fires when Chrome exits."
+      echo "  log:    $DATA/deferred-push.log"
+      echo "  cancel: pkill -f push_deferred.sh"
+      exit 0
+    fi
+    exec "$SCRIPTS/apply.sh" "$@"
+    ;;
+  view)
+    exec "$PY" "$SCRIPTS/view.py" "$DATA/current.json" "$DATA/current.md"
+    ;;
+  links)
+    if [ $# -eq 0 ]; then
+      set -- "$DATA/reports/$(date +%Y-%m-%d-%H%M%S)-dead-links.md"
+    fi
+    exec "$PY" "$SCRIPTS/check-links.py" "$DATA/current.json" "$@"
+    ;;
+  dupes)
+    exec "$PY" "$SCRIPTS/dupes.py" "$@"
+    ;;
+esac

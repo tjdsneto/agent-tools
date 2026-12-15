@@ -26,13 +26,18 @@ CREATE TABLE IF NOT EXISTS entries (
     delivery      jsonb NOT NULL DEFAULT '{}'::jsonb,
     topic_path    jsonb,
     asker_identity jsonb,
-    superseded_by text REFERENCES entries (id)
+    improve       jsonb NOT NULL DEFAULT '{}'::jsonb,
+    superseded_by text REFERENCES entries (id),
+    blocker       text,
+    post_class    text NOT NULL DEFAULT 'report'
+                  CHECK (post_class = 'report' OR (post_class = 'activity' AND kind = 'post' AND state <> 'unread'))
 );
 
 CREATE INDEX IF NOT EXISTS entries_state ON entries (state);
 CREATE INDEX IF NOT EXISTS entries_project ON entries (project);
 CREATE INDEX IF NOT EXISTS entries_session ON entries (session_id);
 CREATE INDEX IF NOT EXISTS entries_topic ON entries ((topic_path->-1->>'id'));
+CREATE INDEX IF NOT EXISTS entries_blocker ON entries (blocker) WHERE blocker IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS events (
     seq      bigserial PRIMARY KEY,

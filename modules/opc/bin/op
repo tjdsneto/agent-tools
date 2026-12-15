@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# op — shim that routes *agent/script* 1Password reads through `opc` (cached auth, no
+# biometric re-prompt) and lets everything else fall straight through to the real CLI.
+#
+# Why: installed as `op` in a bin dir that sits ahead of the real CLI on PATH (agent-tools'
+# install.sh links ~/.local/bin/op here when opc's config says `op_shim = true`), this
+# file wins for any tool that resolves `op` by name. That means tools which were never
+# taught about `opc` — scripts, agents, MCP servers — stop stalling on an approval
+# prompt no non-interactive shell can answer.
+#
+# The bar for proxying is deliberately high, because a shim that changes op's observable
+# behaviour is worse than no shim at all. We hand off ONLY when all of these hold:
+#
+#   1. Not opted out (OP_SHIM_OFF) and not already inside opc's own tmux session.
+#   2. Stdout is not a terminal — i.e. something is consuming the output, rather than a
+#      person reading it who wants op's pager/colour/interactive UX.
+#   3. The subcommand is a known read (see ALLOWLIST below). Writes stay on the real CLI
+#      so a confirmation prompt can never end up stranded inside a detached tmux pane.
+#   4. opc and tmux are actually usable.
+#
+# Anything unexpected falls through. `op` must keep working even if this file is wrong.
+#
+# Every call is logged either way — see `opc log`. The failure mode of a PATH shim is
+# invisibility, so the log exists to answer "was this thing even involved?" without
+# having to reason about the rules above.
+#
+# Escape hatch:  OP_SHIM_OFF=1 op <args>   → always the real CLI.
+# See the `opc` skill for the full picture.
+
+set -uo pipefail   # deliberately NOT -e: every path must end in a decision, not a death
+
+# Find our own files through any symlink chain (~/.local/bin/op is a link here), so
+# lib/ and opc are the ones next to this file, never ones next to the link. Bounded,
+# so a link loop degrades to "lib missing" instead of spinning.
+SELF="${BASH_SOURCE[0]}"
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  [ -L "$SELF" ] || break
+  link_dir="$(cd "$(dirname "$SELF")" 2>/dev/null && pwd)" || break
+  SELF="$(readlink "$SELF")" || break
+  [[ "$SELF" != /* ]] && SELF="$link_dir/$SELF"
+done
+SELF_DIR="$(cd "$(dirname "$SELF")" 2>/dev/null && pwd -P)" || SELF_DIR=""
+MOD_DIR="$(cd "$SELF_DIR/.." 2>/dev/null && pwd -P)" || MOD_DIR=""
+
+LIB="$MOD_DIR/lib/op-real.sh"
+if [ -r "$LIB" ]; then . "$LIB"; fi
+if ! declare -f op_real_path >/dev/null 2>&1; then
+  # Lib missing/unreadable — degrade to the known locations rather than to nothing.
+  # OP_REAL_FALLBACK as in lib/op-real.sh.
+  op_real_path() {
+    local c oldifs="$IFS"
+    IFS=:
+    set -- ${OP_REAL_FALLBACK-/opt/homebrew/bin/op:/usr/local/bin/op}
+    IFS="$oldifs"
+    for c in "$@"; do
+      [ -n "$c" ] || continue
+      if [ -x "$c" ]; then printf '%s\n' "$c"; return 0; fi
+    done
+    return 1
+  }
+fi
+
+REAL_OP="$(op_real_path "$SELF_DIR" 2>/dev/null)" || REAL_OP=""
+if [ -z "$REAL_OP" ]; then
+  echo "op: cannot locate the real 1Password CLI — this shim ($SELF) is shadowing it." >&2
+  echo "op: install op, or set op_shim = false in opc's config.toml and re-run install.sh." >&2
+  exit 127
+fi
+
+# Fifth brake, for a different loop: two op shims on one PATH (an older copy left in
+# another bin dir, say). op_real_path skips only this shim, so each takes the other for
+# the real CLI and they pass through to each other forever. Every hop is an exec, so
+# the pid never changes: a pid that already passed through here means REAL_OP leads
+# back to us. A nested op call (a script under `op run`, say) is a child process with
+# its own pid, so it is not mistaken for a loop.
+if [ "${OP_SHIM_PASS_PID:-}" = "$$" ]; then
+  echo "op: $REAL_OP leads back to this shim ($SELF); remove the other op shim from PATH." >&2
+  exit 126
+fi
+
+# ─── Parse argv ──────────────────────────────────────────────────────────────
+# Done up front, before any routing decision, so the log can always name what was
+# attempted — including on the paths that bail early.
+#
+# Positional words are collected in order; flags that take a SEPARATE value have to be
+# consumed in pairs or we'd mistake the value for the subcommand. -h/--help and
+# -v/--version are position-free, so they set a flag rather than deciding here:
+# `op item get --help` has to reach the real CLI just as `op --help` does.
+words=()
+skip_next=0
+saw_help=0
+for a in "$@"; do
+  if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
+  case "$a" in
+    -h|--help|-v|--version)
+      saw_help=1 ;;
+    # Flags that take a SEPARATE value. Global ones first, then the common
+    # subcommand ones — those only ever appear after the verb, so they can't
+    # confuse subcommand detection, but consuming them keeps `target` honest.
+    # Boolean flags (--reveal, --favorite, --include-archive) must NOT be here.
+    --account|--config|--session|--format|--encoding)
+      skip_next=1 ;;
+    --vault|--tags|--fields|--categories|--otp)
+      skip_next=1 ;;
+    -*)
+      : ;;
+    *)
+      words+=("$a") ;;
+  esac
+done
+
+sub="${words[0]:-}"
+sub2="${words[1]:-}"
+
+# ALLOWLIST — reads only. Two hard requirements for anything added here:
+#
+#   1. It must not prompt for confirmation, or the prompt strands in a detached pane.
+#   2. It must not read stdin. `opc` drives op through `tmux send-keys`, which is
+#      write-only, so a proxied command cannot be handed our stdin — and the shim does
+#      NOT detect a payload to protect you. It used to try, and the attempt was worse
+#      than the gap: Claude Code's Bash tool wires stdin to a *socket*, which tripped the
+#      check and sent every one of its reads to the uncached path — the exact caller
+#      this shim exists for. None of the verbs below consume stdin, so honouring this
+#      rule is what keeps the omission safe.
+is_read=0
+two_word=0
+case "$sub" in
+  read)     is_read=1 ;;
+  item)     two_word=1; case "$sub2" in get|list) is_read=1 ;; esac ;;
+  document) two_word=1; case "$sub2" in get)      is_read=1 ;; esac ;;
+  vault)    two_word=1; case "$sub2" in get|list) is_read=1 ;; esac ;;
+  account)  two_word=1; case "$sub2" in get|list) is_read=1 ;; esac ;;
+esac
+
+# What the command is acting on: the first positional after the verb. Safe to log —
+# an `op://` reference or an item title is a *pointer* to a secret, never the secret
+# itself, and flag VALUES (which is where a `--session` token or a `--password` would
+# live) are never recorded.
+if [ "$two_word" -eq 1 ]; then target="${words[2]:-}"; else target="${words[1]:-}"; fi
+
+subpath="$sub"
+if [ -n "$sub2" ] && [ "$two_word" -eq 1 ]; then subpath="$sub $sub2"; fi
+if [ -z "$subpath" ]; then subpath="(none)"; fi
+
+# ─── Decision log ────────────────────────────────────────────────────────────
+# OP_SHIM_LOG=0 disables; OP_SHIM_LOG=<path> redirects. Read it with `opc log`.
+LOG="${OP_SHIM_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/op-shim.log}"
+
+shim_log() {
+  [ "$LOG" = "0" ] && return 0
+  local decision="$1" note="$2"
+
+  local dir; dir="$(dirname "$LOG")"
+  [ -d "$dir" ] || mkdir -p "$dir" 2>/dev/null || return 0
+
+  # Bound the file. Cheap stat on every call, rewrite only when it actually grows.
+  local sz
+  sz="$(stat -f%z "$LOG" 2>/dev/null || echo 0)"
+  if [ "$sz" -gt 262144 ]; then
+    tail -n 400 "$LOG" > "$LOG.trim" 2>/dev/null && mv -f "$LOG.trim" "$LOG" 2>/dev/null
+  fi
+
+  # Which tool reached for op — usually the single most useful field here, since the
+  # whole point is finding out who is hitting 1Password and how.
+  local caller
+  caller="$(ps -o comm= -p "$PPID" 2>/dev/null | sed 's#.*/##')"
+  [ -n "$caller" ] || caller="?"
+
+  # One printf, one line: short appends to the same file interleave safely.
+  printf '%s  %-6s %-16s caller=%-16s %s\n' \
+    "$(date '+%Y-%m-%dT%H:%M:%S')" "$decision" "$subpath" "$caller" "$note" \
+    >> "$LOG" 2>/dev/null || true
+  return 0
+}
+
+# $1 = why we're not proxying, rest = argv
+passthrough() {
+  local reason="$1"; shift
+  shim_log direct "reason=$reason"
+  export OP_SHIM_PASS_PID=$$
+  exec "$REAL_OP" "$@"
+}
+
+# ─── 1. Opt-out and loop guards ──────────────────────────────────────────────
+# opc sets OP_SHIM_OFF when it types its command into the tmux pane. That pane
+# inherits a PATH with this shim's bin dir first, so without the guard `op` there
+# would resolve back to us. opc *also* invokes the real binary by absolute path, so
+# this is the second of two independent brakes on the same loop.
+if [ -n "${OP_SHIM_OFF:-}" ]; then passthrough shim-off "$@"; fi
+
+# Third brake: if a hop ever slips past both, depth caps the loop at one iteration
+# instead of letting it spin.
+if [ "${OP_SHIM_DEPTH:-0}" != "0" ]; then passthrough shim-depth "$@"; fi
+
+# Fourth: recognise opc's own session directly, for anything in that pane that
+# reaches op by a route we didn't wrap.
+if [ -n "${TMUX:-}" ]; then
+  cur_session="$(tmux display-message -p '#S' 2>/dev/null || true)"
+  if [ "$cur_session" = "${OPC_TMUX:-opc}" ]; then passthrough opc-session "$@"; fi
+fi
+
+# ─── Cheap, no-auth invocations ──────────────────────────────────────────────
+if [ "$saw_help" -eq 1 ]; then passthrough help-or-version "$@"; fi
+
+# ─── 2. Is anything human-facing about this call? ────────────────────────────
+# STDOUT only, deliberately. `-t` asks the OS "is there a terminal on the other end of
+# this stream", which is a presence detector, not an interactivity detector — and stdin
+# is the wrong stream to ask, because a child inherits its parent's streams: a script
+# you launch from a terminal has that terminal on stdin all the way down, so `op` three
+# levels inside `./deploy.sh` looked exactly like you typing it, and got sent off to
+# prompt for a fresh approval per call.
+#
+# Judging by stdout instead asks the question that actually matters: is anything
+# *consuming* this output programmatically? A bare `op read x` at your prompt writes to
+# a terminal and stays on the real CLI, keeping op's own colour, pager and auth. Any
+# form where the output is captured, piped or redirected gets the cached session,
+# whether the caller was a script, cron, or you.
+if [ -t 1 ]; then passthrough tty-stdout "$@"; fi
+
+# ─── 3. Is this a read we know how to proxy? ─────────────────────────────────
+if [ "$is_read" -ne 1 ]; then passthrough not-a-read "$@"; fi
+
+# ─── 4. Machinery available? ─────────────────────────────────────────────────
+OPC="$SELF_DIR/opc"
+if [ ! -x "$OPC" ]; then passthrough no-opc "$@"; fi
+if ! command -v tmux >/dev/null 2>&1; then passthrough no-tmux "$@"; fi
+
+# ─── Hand off ────────────────────────────────────────────────────────────────
+shim_log proxy "target=${target:-(none)}"
+
+# OPC_ACCOUNT is exported EMPTY on purpose. Left to itself opc injects the account from
+# its config.toml, which is right when you type `opc …` but wrong here: standing in for
+# `op` means op's own configured default account has to win, or a tool asking for an
+# item in another account would be silently answered from the configured one (or not
+# found at all). opc tests `${OPC_ACCOUNT+set}`, so empty-but-set means "force nothing".
+export OPC_ACCOUNT=""
+export OP_SHIM_DEPTH=1
+exec "$OPC" "$@"
