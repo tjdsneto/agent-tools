@@ -268,3 +268,159 @@ def test_board_rows_link_to_inspect():
     assert "function inspectBtn(sess)" in html
     assert "/inspect?session=" in html
     assert "inspectBtn(sess) +" in html
+
+
+LISTING = (
+    "- tn:code: Use when coding.\n"
+    "- karen\n"
+    "- superpowers:brainstorming: You MUST use this before creative work.\n"
+    "- hotline:dial (hotline:hotline-dial): Call another\n"
+    "  workspace.\n"
+)
+HOOK_TEXT = (
+    "**Below is the full content of your 'superpowers:using-superpowers' skill**\n"
+    "---\nname: using-superpowers\ndescription: Use when starting any conversation\n---\n"
+    '"Let\'s build X" → superpowers:brainstorming first.\n'
+    "# Conversation (core)\n\nHow you talk."
+)
+
+
+def detail_events(tmp_path: Path) -> list[dict]:
+    karen_dir = tmp_path / "skills" / "karen"
+    karen_dir.mkdir(parents=True)
+    (karen_dir / "SKILL.md").write_text("---\nname: karen\ndescription: >-\n  Run Karen's day:\n  start, plan.\n---\n# Karen\n", encoding="utf-8")
+    names = ["tn:code", "karen", "superpowers:brainstorming", "hotline:dial", "superpowers:using-superpowers", "conversation"]
+    return [
+        {"type": "attachment", "timestamp": "2026-12-15T10:00:00Z", "cwd": str(tmp_path), "attachment": {"type": "skill_listing", "names": names, "content": LISTING}},
+        {"type": "attachment", "timestamp": "2026-12-15T10:00:00Z", "attachment": {"type": "hook_additional_context", "hookName": "SessionStart", "hookEvent": "SessionStart", "content": [HOOK_TEXT]}},
+        {"type": "user", "timestamp": "2026-12-15T10:00:01Z", "promptId": "p1", "message": {"role": "user", "content": "plan the page"}},
+        _assistant("msg_1", [{"type": "thinking", "thinking": ""}], _usage()),
+        _assistant("msg_1", [{"type": "text", "text": "Loading brainstorming."}], _usage()),
+        _assistant("msg_1", [{"type": "tool_use", "id": "tu_1", "name": "Skill", "input": {"skill": "superpowers:brainstorming", "args": "page design"}}], _usage()),
+        {"type": "user", "timestamp": "2026-12-15T10:00:02Z", "isMeta": True, "sourceToolUseID": "tu_1", "invokedSkill": {"name": "superpowers:brainstorming", "path": "plugin:superpowers:brainstorming"}, "message": {"role": "user", "content": [{"type": "text", "text": "Base directory for this skill: /nonexistent\n\n" + "b" * 4000}]}},
+        {"type": "user", "timestamp": "2026-12-15T10:00:02Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu_1", "content": "Launching skill"}]}},
+        _assistant("msg_2", [{"type": "tool_use", "id": "tu_2", "name": "Bash", "input": {"command": "cat a/one/SKILL.md b/two/SKILL.md"}}], _usage()),
+        _assistant("msg_2", [{"type": "tool_use", "id": "tu_3", "name": "Bash", "input": {"command": "python3 - <<'EOF'\nprint('r0/fake/SKILL.md')\nEOF"}}], _usage()),
+        {"type": "user", "timestamp": "2026-12-15T10:00:03Z", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "tu_2", "content": "y" * 800},
+            {"type": "tool_result", "tool_use_id": "tu_3", "content": "r0/fake/SKILL.md"},
+        ]}},
+        # A background task's notification is queued like a prompt but is not one.
+        {"type": "attachment", "timestamp": "2026-12-15T10:00:04Z", "attachment": {"type": "queued_command", "prompt": "<task-notification>done</task-notification>"}},
+        {"type": "user", "timestamp": "2026-12-15T10:00:06Z", "promptId": "p2", "message": {"role": "user", "content": "<command-name>/karen</command-name>"}},
+        {"type": "user", "timestamp": "2026-12-15T10:00:06Z", "isMeta": True, "invokedSkill": {"name": "karen", "path": "userSettings:karen"}, "message": {"role": "user", "content": [{"type": "text", "text": f"Base directory for this skill: {karen_dir}\n\n# Karen\n" + "k" * 396}]}},
+    ]
+
+
+@pytest.fixture
+def detail_result(tmp_path):
+    root = tmp_path / "claude"
+    _write(root / "-work-repo" / f"{SID}.jsonl", detail_events(tmp_path))
+    return si.inspect_session(SID, "claude", claude_root=root, prices=PRICES)
+
+
+def _load(result, name):
+    return next(l for l in result["skills"]["loaded"] if l["name"] == name)
+
+
+def test_skill_size_reason_and_description(detail_result):
+    brainstorming = _load(detail_result, "superpowers:brainstorming")
+    text_len = len("Base directory for this skill: /nonexistent\n\n") + 4000
+    assert brainstorming["chars"] == text_len
+    assert brainstorming["tokens_est"] == round(text_len / 4)
+    assert brainstorming["reason"] == "Loading brainstorming."
+    assert brainstorming["description"] == "You MUST use this before creative work."
+    assert brainstorming["listed_name_only"] is False
+    assert brainstorming["file_description"] is None
+
+
+def test_skill_named_earlier_by_a_hook(detail_result):
+    brainstorming = _load(detail_result, "superpowers:brainstorming")
+    assert [n["label"] for n in brainstorming["named_in"]] == ["SessionStart hook, turn 0"]
+    assert "superpowers:brainstorming first" in brainstorming["named_in"][0]["snippet"]
+
+
+def test_name_only_listing_falls_back_to_skill_file(detail_result):
+    karen = _load(detail_result, "karen")
+    assert karen["how"] == "slash"
+    assert karen["listed_name_only"] is True
+    assert karen["description"] is None
+    assert karen["file_description"] == "Run Karen's day: start, plan."
+    assert karen["chars"] > 0
+
+
+def test_hook_skills_split_the_pasted_text(detail_result):
+    using = _load(detail_result, "superpowers:using-superpowers")
+    conversation = _load(detail_result, "conversation")
+    assert using["shared"] is True and conversation["shared"] is True
+    assert using["chars"] + conversation["chars"] == len(HOOK_TEXT)
+    assert conversation["chars"] == len("# Conversation (core)\n\nHow you talk.")
+    # The listing gave no line for it; the pasted frontmatter did.
+    assert using["file_description"] == "Use when starting any conversation"
+
+
+def test_one_command_reading_two_skills_counts_once(detail_result):
+    one, two = _load(detail_result, "one"), _load(detail_result, "two")
+    assert one["shared"] is True and two["shared"] is True
+    assert one["chars"] == two["chars"] == 800
+    loads = detail_result["skills"]["loaded"]
+    names = [l["name"] for l in loads]
+    # A script's heredoc that mentions a SKILL.md path does not read it.
+    assert "fake" not in names
+    expected = sum(l["tokens_est"] for l in loads if l["name"] != "two")
+    assert detail_result["skills"]["tokens_est_total"] == expected
+
+
+def test_listing_descriptions_and_name_only_count(detail_result):
+    skills = detail_result["skills"]
+    assert skills["descriptions"]["hotline:dial"] == "Call another workspace."
+    assert skills["descriptions"]["karen"] == ""
+    assert skills["listed_name_only"] == 1
+    assert skills["listed_with_description"] == 3
+
+
+def test_task_notification_is_not_a_turn(detail_result):
+    assert [t["prompt"] for t in detail_result["turns"]] == ["plan the page", "/karen"]
+
+
+def test_codex_listing_cut_short_shows_skill_file(tmp_path):
+    root4 = tmp_path / "root4"
+    (root4 / "code").mkdir(parents=True)
+    (root4 / "code" / "SKILL.md").write_text("---\nname: tn:code\ndescription: Use when writing code in any project, full text.\n---\n", encoding="utf-8")
+    skills = (
+        "<skills_instructions>\n- `r4` = `" + str(root4) + "`\n### Available skills\n"
+        "- tn:code: Use when writing code in any pro (file: r4/code/SKILL.md)\n</skills_instructions>"
+    )
+    events = [
+        {"type": "turn_context", "timestamp": "2026-12-15T11:00:00Z", "payload": {"model": "gpt-6-astra"}},
+        {"type": "response_item", "timestamp": "2026-12-15T11:00:00Z", "payload": {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": skills}]}},
+        {"type": "event_msg", "timestamp": "2026-12-15T11:00:01Z", "payload": {"type": "user_message", "message": "fix it"}},
+        {"type": "response_item", "timestamp": "2026-12-15T11:00:02Z", "payload": {"type": "reasoning", "summary": [{"type": "summary_text", "text": "Reading the code skill"}]}},
+        {"type": "response_item", "timestamp": "2026-12-15T11:00:02Z", "payload": {"type": "function_call", "name": "exec_command", "call_id": "c1", "arguments": json.dumps({"cmd": "cat r4/code/SKILL.md"})}},
+        {"type": "response_item", "timestamp": "2026-12-15T11:00:03Z", "payload": {"type": "function_call_output", "call_id": "c1", "output": "z" * 120}},
+    ]
+    root = tmp_path / "codex"
+    _write(root / "2026" / "12" / "15" / f"rollout-2026-12-15T11-00-00-{CODEX_SID}.jsonl", events)
+    result = si.inspect_session(CODEX_SID, "codex", codex_root=root, prices=PRICES)
+    load = _load(result, "tn:code")
+    assert load["description"] == "Use when writing code in any pro"
+    assert load["file_description"] == "Use when writing code in any project, full text."
+    assert load["reason"] == "Reading the code skill"
+    assert load["chars"] == 120
+
+
+def test_http_inspect_refuses_a_non_loopback_host(tmp_registry):
+    import http.client
+
+    httpd = make_server("127.0.0.1", 0)
+    port = httpd.server_address[1]
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port)
+        conn.request("GET", f"/api/inspect?session={SID}", headers={"Host": f"evil.example:{port}"})
+        resp = conn.getresponse()
+        assert resp.status == 403
+        assert json.loads(resp.read())["error"] == "host must be loopback"
+    finally:
+        httpd.shutdown()

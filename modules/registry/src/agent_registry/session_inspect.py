@@ -12,6 +12,7 @@ not price keeps its tokens and gets no cost; nothing is guessed.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Iterable
@@ -40,7 +41,15 @@ _FRONTMATTER_NAME_RE = re.compile(r"(?m)^---[ \t]*\r?\nname:[ \t]*([^\s]+)")
 _HEADING_RE = re.compile(r"(?m)^#[ \t]+([A-Za-z0-9_.:-]+)")
 _COMMAND_NAME_RE = re.compile(r"<command-name>\s*([^<]+?)\s*</command-name>")
 _COMMAND_ARGS_RE = re.compile(r"<command-args>([\s\S]*?)</command-args>")
-_CODEX_SKILL_LINE_RE = re.compile(r"(?m)^- (.+?): .*\(file: ([^)]*SKILL\.md)\)\s*$")
+_CODEX_SKILL_LINE_RE = re.compile(r"(?m)^- (.+?): (.*?)\s*\(file: ([^)]*SKILL\.md)\)\s*$")
+_BASE_DIR_RE = re.compile(r"(?m)^Base directory for this skill:[ \t]*(\S[^\n]*?)[ \t]*$")
+_SKILLS_BLOCK_RE = re.compile(r"<skills_instructions>[\s\S]*?</skills_instructions>")
+_CODEX_ROOT_RE = re.compile(r"(?m)^- `(r\d+)` = `([^`]+)`")
+_ROOT_ALIAS_RE = re.compile(r"^(r\d+)/(.+)$")
+_REASON_MAX = 300
+_SNIPPET_MAX = 160
+_NAMED_IN_MAX = 3
+_SKILL_FILE_MAX = 256 * 1024
 _EXIT_CODE_RE = re.compile(r"(?i)(?:exit(?:ed)?(?: with)? code[: ]+|[\"']?exit_code[\"']?\s*[:=]\s*)([1-9]\d*)")
 _DATE_SUFFIX_RE = re.compile(r"-\d{8}$")
 
@@ -136,7 +145,15 @@ class _Builder:
         self.loads: list[dict[str, Any]] = []
         self.injections: list[dict[str, Any]] = []
         self.available: list[str] | None = None
+        # What the session's skill list said about each skill; "" when it gave the name only.
+        self.descriptions: dict[str, str] = {}
         self.tools_by_id: dict[str, dict[str, Any]] = {}
+        self.loads_by_tool: dict[str, list[dict[str, Any]]] = {}
+        # Text that entered the context, in order, to find where a skill was named before it loaded.
+        self.context: list[dict[str, Any]] = []
+        self._seq = 0
+        # Codex names skill folders by root alias ("r0/x/SKILL.md"); the alias's real path.
+        self.path_roots: dict[str, str] = {}
         self.first_ts: str | None = None
         self.last_ts: str | None = None
         self.cwd: str | None = None
@@ -157,8 +174,19 @@ class _Builder:
             if self.last_ts is None or ts > self.last_ts:
                 self.last_ts = ts
 
+    def next_seq(self) -> int:
+        self._seq += 1
+        return self._seq
+
+    def add_context(self, label: str, text: str, skills: list[str] | None = None) -> int:
+        seq = self.next_seq()
+        if text:
+            self.context.append({"seq": seq, "turn": self.turn["turn"], "label": label, "text": text, "skills": skills or []})
+        return seq
+
     def new_turn(self, ts: str | None, prompt: str, kind: str = "prompt") -> None:
         self.turns.append(self._turn(len(self.turns), ts, _clip(prompt, _PROMPT_MAX), kind))
+        self.add_context(f"your prompt, turn {self.turn['turn']}", prompt)
 
     def new_step(self, ts: str | None, model: str | None) -> dict[str, Any]:
         step = {"ts": ts, "model": model, "tokens": None, "cost_usd": None, "speed": None, "tools": []}
@@ -183,12 +211,59 @@ class _Builder:
             return
         call["result_chars"] = len(text)
         call["error"] = bool(error)
+        # A Skill call's result is a one-line ack; its text arrives in skill_text().
+        reads = [load for load in self.loads_by_tool.get(tool_id or "", []) if load["how"] == "file_read" and load["chars"] is None]
+        if reads and not error:
+            self.skill_text(reads, text)
 
-    def load(self, name: str, how: str, ts: str | None, detail: str = "") -> None:
+    def skill_text(self, loads: list[dict[str, Any]], text: str) -> None:
+        """The text skills put into the context: its size, and where it says it lives.
+
+        One command can read several SKILL.md files; they share its output, and
+        each is marked shared.
+        """
+        base = _BASE_DIR_RE.search(text)
+        for load in loads:
+            load["chars"] = len(text)
+            load["shared"] = len(loads) > 1
+            if base and not load.get("_path"):
+                load["_path"] = base.group(1)
+        names = [load["name"] for load in loads]
+        self.add_context("skill " + ", ".join(names), text, skills=names)
+
+    def load(
+        self,
+        name: str,
+        how: str,
+        ts: str | None,
+        detail: str = "",
+        *,
+        tool_id: str | None = None,
+        reason: str | None = None,
+        path: str | None = None,
+    ) -> dict[str, Any] | None:
         name = name.strip()
         if not name:
-            return
-        self.loads.append({"name": name, "how": how, "turn": self.turn["turn"], "ts": ts, "detail": _clip(detail, 160)})
+            return None
+        entry = {
+            "name": name,
+            "how": how,
+            "turn": self.turn["turn"],
+            "ts": ts,
+            "detail": _clip(detail, 160),
+            "chars": None,
+            "reason": _clip(reason, _REASON_MAX) if reason else None,
+            "_seq": self.next_seq(),
+            "_path": path,
+            "_tool": tool_id,
+        }
+        self.loads.append(entry)
+        if tool_id:
+            self.loads_by_tool.setdefault(tool_id, []).append(entry)
+        return entry
+
+    def loads_for_tool(self, tool_id: str | None) -> list[dict[str, Any]]:
+        return self.loads_by_tool.get(tool_id or "", [])
 
     def inject(self, ts: str | None, hook: str, event: str, text: str) -> None:
         # Skills are matched in result(), once the whole skill listing is known.
@@ -201,31 +276,110 @@ class _Builder:
             "skills": [],
             "preview": _clip(text, 160),
             "_text": text,
+            "_seq": self.add_context(f"{hook} hook, turn {self.turn['turn']}", text),
         })
 
-    def add_available(self, names: Iterable[str]) -> None:
+    def add_available(self, names: Iterable[str], descriptions: dict[str, str] | None = None) -> None:
         current = list(self.available or [])
         for name in names:
             if isinstance(name, str) and name and name not in current:
                 current.append(name)
         self.available = current
+        for name, text in (descriptions or {}).items():
+            if text or name not in self.descriptions:
+                self.descriptions[name] = text
 
     def _match_injected_skills(self) -> None:
         for injection in self.injections:
             text = injection.pop("_text", "")
-            injection["skills"] = detect_injected_skills(text, self.available)
-            for skill in injection["skills"]:
+            seq = injection.pop("_seq", 0)
+            spans = injected_skill_spans(text, self.available)
+            injection["skills"] = [name for name, _ in spans]
+            for index, (skill, start) in enumerate(spans):
+                # One hook can paste several skills: each runs until the next one starts.
+                begin = 0 if index == 0 else start
+                end = spans[index + 1][1] if index + 1 < len(spans) else len(text)
                 self.loads.append({
                     "name": skill,
                     "how": "hook",
                     "turn": injection["turn"],
                     "ts": injection["ts"],
                     "detail": _clip(injection["hook"], 160),
+                    "chars": end - begin,
+                    "shared": len(spans) > 1,
+                    "reason": None,
+                    "_seq": seq,
+                    "_path": None,
+                    "_inline": _inline_description(text[begin:end]),
                 })
         self.loads.sort(key=lambda load: (load["turn"], load["ts"] or ""))
 
+    def _describe(self, load: dict[str, Any]) -> None:
+        listed = _lookup_name(load["name"], self.descriptions)
+        # What the model saw in its skill list; None when the list did not name it.
+        load["description"] = _clip(listed, 1200) if listed else None
+        # True when the model saw the name in its skill list but no description.
+        load["listed_name_only"] = listed == ""
+        path = load.get("_path") or ""
+        alias = _ROOT_ALIAS_RE.match(path)
+        if alias and alias.group(1) in self.path_roots:
+            path = str(Path(self.path_roots[alias.group(1)]) / alias.group(2))
+        on_disk = _disk_description(path, self.cwd) or load.get("_inline") or ""
+        # The SKILL.md's own description, when the list showed less (none, or cut short).
+        same = " ".join((listed or "").split()) == " ".join(on_disk.split())
+        load["file_description"] = _clip(on_disk, 1200) if on_disk and not same else None
+
+    def _named_in(self, load: dict[str, Any]) -> list[dict[str, Any]]:
+        """Text that named this skill before it loaded: a prompt, a hook, another skill."""
+        if load["how"] not in ("model", "file_read"):
+            return []
+        patterns = _mention_patterns(load["name"])
+        found = []
+        seen: set[tuple[str, str]] = set()
+        for entry in self.context:
+            if entry["seq"] >= load["_seq"] or _name_loaded(load["name"], set(entry["skills"])):
+                continue
+            match = next((m for m in (p.search(entry["text"]) for p in patterns) if m), None)
+            if match is None:
+                continue
+            snippet = _snippet(entry["text"], match)
+            if (entry["label"], snippet) in seen:
+                continue
+            seen.add((entry["label"], snippet))
+            found.append({"label": entry["label"], "turn": entry["turn"], "snippet": snippet})
+        # The latest mentions are the likeliest cause.
+        return found[-_NAMED_IN_MAX:]
+
+    def _finish_loads(self) -> None:
+        for load in self.loads:
+            chars = load.get("chars")
+            load.setdefault("shared", False)
+            load["tokens_est"] = round(chars / 4) if isinstance(chars, int) else None
+            self._describe(load)
+            load["named_in"] = self._named_in(load)
+        for load in self.loads:
+            for key in ("_seq", "_path", "_inline"):
+                load.pop(key, None)
+
+    def skill_tokens_total(self) -> int:
+        """Estimated tokens of skill text in the context; a command that read several skills counts once."""
+        total = 0
+        counted: set[str] = set()
+        for load in self.loads:
+            tool = load.pop("_tool", None)
+            if not isinstance(load.get("tokens_est"), int):
+                continue
+            if tool and load.get("shared") and load["how"] == "file_read":
+                if tool in counted:
+                    continue
+                counted.add(tool)
+            total += load["tokens_est"]
+        return total
+
     def result(self, agent_type: str, session_id: str, files: list[Path]) -> dict[str, Any]:
         self._match_injected_skills()
+        self._finish_loads()
+        skill_tokens = self.skill_tokens_total()
         turns = [t for t in self.turns if t["turn"] > 0 or t["steps"]]
         totals = _empty_tokens()
         cost = 0.0
@@ -302,6 +456,11 @@ class _Builder:
                 "loaded": self.loads,
                 "available": available,
                 "available_not_loaded": not_loaded,
+                # As the session's skill list gave it: "" means the model saw the name only.
+                "descriptions": {name: _clip(text, 1200) for name, text in self.descriptions.items()},
+                "listed_name_only": sum(1 for name in (available or []) if self.descriptions.get(name) == ""),
+                "listed_with_description": sum(1 for name in (available or []) if self.descriptions.get(name)),
+                "tokens_est_total": skill_tokens,
             },
             "injections": self.injections,
             "tools": {"counts": dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))), "errors": errors, "largest_results": largest},
@@ -323,17 +482,27 @@ def detect_injected_skills(text: str, available: list[str] | None) -> list[str]:
     its frontmatter, or opens a section with a heading that is an available
     skill's name.
     """
-    found: list[str] = []
+    return [name for name, _ in injected_skill_spans(text, available)]
 
-    def add(name: str) -> None:
-        # "superpowers:x" and its frontmatter "x" are one skill.
-        if name and not _name_loaded(name, set(found)):
-            found.append(name)
+
+def injected_skill_spans(text: str, available: list[str] | None) -> list[tuple[str, int]]:
+    """(skill, where its text starts) for each skill a hook pasted, in text order."""
+    found: dict[str, int] = {}
+
+    def add(name: str, start: int) -> None:
+        # "superpowers:x" and its frontmatter "x" are one skill; keep the earliest start.
+        if not name:
+            return
+        for have in found:
+            if _name_loaded(name, {have}):
+                found[have] = min(found[have], start)
+                return
+        found[name] = start
 
     for match in _HOOK_SKILL_RE.finditer(text):
-        add(match.group(1))
+        add(match.group(1), match.start())
     for match in _FRONTMATTER_NAME_RE.finditer(text):
-        add(match.group(1))
+        add(match.group(1), match.start())
     if available:
         by_short: dict[str, str] = {}
         for name in available:
@@ -343,12 +512,123 @@ def detect_injected_skills(text: str, available: list[str] | None) -> list[str]:
             token = match.group(1).lower().rstrip(":")
             hit = by_short.get(token)
             if hit:
-                add(hit)
+                add(hit, match.start())
+    return sorted(found.items(), key=lambda item: item[1])
+
+
+def parse_skill_listing(text: str) -> dict[str, str]:
+    """Description by skill name from a Claude skill listing; "" for a name listed alone."""
+    found: dict[str, str] = {}
+    current: str | None = None
+    for line in text.splitlines():
+        if line.startswith("- "):
+            label, sep, description = line[2:].partition(": ")
+            # "hotline:dial (hotline:hotline-dial)" lists a display alias after the name.
+            current = label.split(" (", 1)[0].strip()
+            found[current] = description.strip() if sep else ""
+        elif current and line.strip():
+            found[current] = (found[current] + " " + line.strip()).strip()
     return found
 
 
-def _skill_from_path(text: str, files: dict[str, str] | None = None) -> list[str]:
-    names = []
+def _lookup_name(name: str, table: dict[str, str]) -> str | None:
+    if name in table:
+        return table[name]
+    short = name.split(":")[-1]
+    for key, value in table.items():
+        if key.split(":")[-1] == short:
+            return value
+    return None
+
+
+def _frontmatter_description(text: str) -> str:
+    if not text.startswith("---"):
+        return ""
+    end = text.find("\n---", 3)
+    if end == -1:
+        return ""
+    lines = text[3:end].splitlines()
+    for index, line in enumerate(lines):
+        if not line.startswith("description:"):
+            continue
+        value = line[len("description:"):].strip()
+        if value in (">", ">-", ">+", "|", "|-", "|+"):
+            parts = []
+            for following in lines[index + 1:]:
+                if following and not following[0].isspace():
+                    break
+                parts.append(following.strip())
+            return " ".join(part for part in parts if part)
+        return value.strip("'\"")
+    return ""
+
+
+def _inline_description(text: str) -> str:
+    """The description in SKILL.md frontmatter that a hook pasted along with the skill."""
+    start = re.search(r"(?m)^---[ \t]*\r?\nname:", text)
+    return _frontmatter_description(text[start.start():]) if start else ""
+
+
+def _disk_description(path_text: str, cwd: str | None) -> str:
+    """The description in a skill's SKILL.md on disk, for a skill the listing did not describe."""
+    raw = path_text.strip()
+    if not raw:
+        return ""
+    path = Path(os.path.expanduser(raw))
+    if not path.is_absolute():
+        if not cwd:
+            return ""
+        path = Path(cwd) / path
+    if path.name != "SKILL.md":
+        path = path / "SKILL.md"
+    try:
+        if not path.is_file() or path.stat().st_size > _SKILL_FILE_MAX:
+            return ""
+        return _frontmatter_description(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return ""
+
+
+def _mention_patterns(name: str) -> list[re.Pattern[str]]:
+    """How a skill's name shows up in text that points at it.
+
+    A name with a colon or a hyphen is distinctive and matches anywhere. A plain
+    word ("dataviz", "karen") matches only where it reads as a skill: in quotes or
+    backticks, as a slash command, or next to the word "skill".
+    """
+    candidates = [name]
+    short = name.split(":")[-1]
+    if short != name:
+        candidates.append(short)
+    patterns = []
+    for candidate in candidates:
+        escaped = re.escape(candidate)
+        if ":" in candidate or "-" in candidate:
+            patterns.append(re.compile(r"(?<![\w-])" + escaped + r"(?![\w-])", re.I))
+        else:
+            patterns.append(re.compile(
+                rf"`/?{escaped}`|['\"]/?{escaped}['\"]|(?<![\w/])/{escaped}\b|\b{escaped} skill\b|\bskill[: ]+{escaped}\b",
+                re.I,
+            ))
+    return patterns
+
+
+def _snippet(text: str, match: re.Match[str]) -> str:
+    start = max(match.start() - 70, 0)
+    end = min(match.end() + 70, len(text))
+    body = text[start:end]
+    clipped = _clip(body, _SNIPPET_MAX)
+    tail = "…" if end < len(text) and not clipped.endswith("…") else ""
+    return ("…" if start else "") + clipped + tail
+
+
+def _skill_from_path(text: str, files: dict[str, str] | None = None) -> list[tuple[str, str]]:
+    """(skill name, SKILL.md path) for each skill file the text reads.
+
+    A heredoc body is a script's own text, not a file it reads, so it is left out.
+    """
+    found: list[tuple[str, str]] = []
+    text = text.split("<<", 1)[0]
     for match in _SKILL_PATH_RE.finditer(text):
         path = match.group(0)
         name = None
@@ -360,9 +640,9 @@ def _skill_from_path(text: str, files: dict[str, str] | None = None) -> list[str
                 name = skill
                 break
         name = name or match.group(2)
-        if name not in names:
-            names.append(name)
-    return names
+        if name not in (have for have, _ in found):
+            found.append((name, path))
+    return found
 
 
 # --- JSONL --------------------------------------------------------------------
@@ -462,6 +742,8 @@ def inspect_claude(session_id: str, files: list[Path], prices: dict[str, Any]) -
     seen_prompts: set[str] = set()
     steps_by_id: dict[str, dict[str, Any]] = {}
     tool_ids: set[str] = set()
+    # The model's last words in each message, kept as the reason for a skill call that follows.
+    said: dict[str, str] = {}
     for path in files:
         for event in _iter_jsonl(path):
             kind = event.get("type")
@@ -488,7 +770,12 @@ def inspect_claude(session_id: str, files: list[Path], prices: dict[str, Any]) -
                     # Each content block of one message repeats the same usage; keep one.
                     b.set_usage(step, claude_tokens(raw), raw.get("speed"))
                 for block in message.get("content") or []:
-                    if not isinstance(block, dict) or block.get("type") != "tool_use":
+                    if not isinstance(block, dict):
+                        continue
+                    words = block.get("text") if block.get("type") == "text" else block.get("thinking") if block.get("type") == "thinking" else None
+                    if isinstance(words, str) and words.strip():
+                        said[mid] = words
+                    if block.get("type") != "tool_use":
                         continue
                     tid = str(block.get("id") or "")
                     if tid and tid in tool_ids:
@@ -497,7 +784,7 @@ def inspect_claude(session_id: str, files: list[Path], prices: dict[str, Any]) -
                     name = block.get("name") or "?"
                     data = block.get("input") or {}
                     b.add_tool(step, tid, name, _claude_tool_detail(name, data))
-                    _claude_skill_from_tool(b, name, data, ts)
+                    _claude_skill_from_tool(b, name, data, ts, tid, said.get(mid))
     return b.result("claude", session_id, files)
 
 
@@ -505,15 +792,18 @@ def _claude_attachment(b: _Builder, att: dict[str, Any], ts: str | None) -> None
     kind = att.get("type")
     if kind == "skill_listing":
         names = att.get("names")
+        content = att.get("content")
+        described = parse_skill_listing(content) if isinstance(content, str) else {}
         if isinstance(names, list):
-            b.add_available(names)
+            b.add_available(names, {name: described[name] for name in names if isinstance(name, str) and name in described})
     elif kind == "hook_additional_context":
         text = _block_text(att.get("content"))
         if text:
             b.inject(ts, att.get("hookName") or "hook", att.get("hookEvent") or "", text)
     elif kind == "queued_command" and att.get("humanTurn") is not False:
         prompt = att.get("prompt")
-        if isinstance(prompt, str) and prompt.strip():
+        # A background task's notification arrives queued too; it is not something Tiago typed.
+        if isinstance(prompt, str) and prompt.strip() and not prompt.lstrip().startswith("<"):
             b.new_turn(att.get("timestamp") or ts, prompt, "queued")
     elif kind == "hook_success":
         text = att.get("content")
@@ -523,9 +813,19 @@ def _claude_attachment(b: _Builder, att: dict[str, Any], ts: str | None) -> None
 
 def _claude_user(b: _Builder, event: dict[str, Any], ts: str | None, seen_prompts: set[str]) -> None:
     invoked = event.get("invokedSkill")
-    if isinstance(invoked, dict) and invoked.get("name") and not event.get("sourceToolUseID"):
-        b.load(invoked["name"], "slash", ts, invoked.get("path") or "")
     content = (event.get("message") or {}).get("content")
+    if isinstance(invoked, dict) and invoked.get("name"):
+        text = _block_text(content)
+        source = event.get("sourceToolUseID")
+        if source:
+            # The Skill tool's expanded text; the load was recorded at the call.
+            loads = b.loads_for_tool(str(source))
+            if loads:
+                b.skill_text(loads, text)
+        else:
+            load = b.load(invoked["name"], "slash", ts, invoked.get("path") or "")
+            if load is not None:
+                b.skill_text([load], text)
     if isinstance(content, list):
         for block in content:
             if isinstance(block, dict) and block.get("type") == "tool_result":
@@ -541,11 +841,13 @@ def _claude_user(b: _Builder, event: dict[str, Any], ts: str | None, seen_prompt
     b.new_turn(ts, prompt[0], prompt[1])
 
 
-def _claude_skill_from_tool(b: _Builder, name: str, data: Any, ts: str | None) -> None:
+def _claude_skill_from_tool(
+    b: _Builder, name: str, data: Any, ts: str | None, tool_id: str = "", reason: str | None = None
+) -> None:
     if not isinstance(data, dict):
         return
     if name == "Skill" and isinstance(data.get("skill"), str):
-        b.load(data["skill"], "model", ts, data.get("args") or "")
+        b.load(data["skill"], "model", ts, data.get("args") or "", tool_id=tool_id, reason=reason)
         return
     target = ""
     if name == "Read":
@@ -553,8 +855,8 @@ def _claude_skill_from_tool(b: _Builder, name: str, data: Any, ts: str | None) -
     elif name == "Bash":
         target = str(data.get("command") or "")
     if "SKILL.md" in target:
-        for skill in _skill_from_path(target):
-            b.load(skill, "file_read", ts, target)
+        for skill, path in _skill_from_path(target):
+            b.load(skill, "file_read", ts, target, tool_id=tool_id, reason=reason, path=path)
 
 
 # --- Codex --------------------------------------------------------------------
@@ -599,6 +901,8 @@ def inspect_codex(session_id: str, files: list[Path], prices: dict[str, Any]) ->
     pending: list[tuple[str | None, str, str]] = []
     has_records = False
     counts: list[tuple[int, str | None, dict[str, int]]] = []
+    # The model's last words before a tool call, kept as the reason for a skill read.
+    said: str | None = None
     for path in files:
         for event in _iter_jsonl(path):
             kind = event.get("type")
@@ -626,20 +930,31 @@ def inspect_codex(session_id: str, files: list[Path], prices: dict[str, Any]) ->
                 if prompt:
                     _flush_codex_tools(b, ts, model, pending)
                     _codex_turn(b, ts, prompt)
+                else:
+                    text = _block_text(payload.get("content"))
+                    b.add_context("AGENTS.md" if text.lstrip().startswith("# AGENTS.md") else "context sent as a user message", text)
+            elif ptype == "message" and payload.get("role") == "assistant":
+                said = _block_text(payload.get("content")) or said
+            elif ptype == "reasoning":
+                said = _block_text(payload.get("summary")) or said
             elif ptype == "message" and payload.get("role") == "developer":
                 text = _block_text(payload.get("content"))
                 if "<skills_instructions>" in text:
+                    b.path_roots.update(_CODEX_ROOT_RE.findall(text))
                     found = _CODEX_SKILL_LINE_RE.findall(text)
-                    b.add_available(name.strip() for name, _ in found)
-                    for name, file_path in found:
+                    b.add_available((name.strip() for name, _, _ in found), {name.strip(): desc.strip() for name, desc, _ in found})
+                    for name, _, file_path in found:
                         skill_files.setdefault(file_path.strip(), name.strip())
+                b.add_context("developer instructions", _SKILLS_BLOCK_RE.sub("", text).strip())
             elif ptype in ("function_call", "custom_tool_call"):
                 text, detail = _codex_arguments(payload)
                 name = payload.get("name") or "?"
-                pending.append((payload.get("call_id") or payload.get("id"), name, detail))
+                call_id = payload.get("call_id") or payload.get("id")
+                pending.append((call_id, name, detail))
                 if "SKILL.md" in text:
-                    for skill in _skill_from_path(text, skill_files):
-                        b.load(skill, "file_read", ts, detail)
+                    for skill, skill_path in _skill_from_path(text, skill_files):
+                        b.load(skill, "file_read", ts, detail, tool_id=call_id, reason=said, path=skill_path)
+                said = None
             elif ptype in ("function_call_output", "custom_tool_call_output"):
                 _flush_codex_tools(b, ts, model, pending)
                 output = payload.get("output")

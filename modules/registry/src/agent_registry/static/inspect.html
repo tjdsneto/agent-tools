@@ -75,11 +75,30 @@
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .table-wrap { overflow-x: auto; }
     .how { display: inline-block; padding: 1px 6px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: 11px; white-space: nowrap; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-    .chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line-strong); font-size: 12px; }
-    .chip.ok { border-color: var(--ok); color: var(--ok); }
-    .chip.miss { border-color: var(--danger); color: var(--danger); }
-    input[type="text"] {
+    .tag { display: inline-block; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--warn); color: var(--warn); font-size: 11px; white-space: nowrap; }
+    .skill-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin: 14px 0 4px; font-weight: 600; }
+    .skill-head .muted { font-weight: 400; }
+    details.skill { border-top: 1px solid var(--line); }
+    details.skill > summary { cursor: pointer; list-style: none; padding: 7px 0 7px 14px; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; position: relative; }
+    details.skill > summary::-webkit-details-marker { display: none; }
+    details.skill > summary::before { content: "▸"; color: var(--text-3); position: absolute; left: 0; }
+    details.skill[open] > summary::before { content: "▾"; }
+    .skill-name { font-family: var(--mono); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+    .skill-when { color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .skill-size { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .skill-body { padding: 0 0 10px 14px; }
+    .skill-body dl { margin: 0; display: grid; grid-template-columns: minmax(120px, 190px) 1fr; gap: 6px 12px; }
+    .skill-body dt { color: var(--text-2); font-size: 12px; }
+    .skill-body dd { margin: 0; overflow-wrap: anywhere; }
+    .skill-body ul { margin: 0; padding-left: 16px; }
+    .skill-body li { margin: 0 0 4px; }
+    .quote { color: var(--text-2); }
+    td.desc { color: var(--text-2); overflow-wrap: anywhere; }
+    @media (max-width: 600px) {
+      .skill-body dl { grid-template-columns: 1fr; gap: 2px; }
+      .skill-body dd { margin-bottom: 6px; }
+    }
+    input[type="text"], input[type="search"] {
       width: 100%;
       padding: 6px 8px;
       border-radius: 6px;
@@ -119,8 +138,6 @@
     .empty { color: var(--text-3); padding: 6px 0; }
     .banner { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: var(--surface); margin-top: 14px; }
     .banner.warn { border-color: var(--warn); }
-    .list { columns: 3 180px; column-gap: 16px; margin: 8px 0 0; padding: 0; list-style: none; }
-    .list li { padding: 1px 0; break-inside: avoid; overflow-wrap: anywhere; }
     summary.plain { cursor: pointer; color: var(--text-2); }
   </style>
 </head>
@@ -136,8 +153,6 @@
   const params = new URLSearchParams(location.search);
   const sid = params.get("session") || "";
   const agent = params.get("agent") || "";
-  const EXPECTED_KEY = "agent-registry.inspect.expected-skills";
-
   const HOW = {
     model: "Model called the Skill tool",
     slash: "You ran it as a slash command",
@@ -178,17 +193,6 @@
   function tokenSum(t) {
     return t ? (t.input + t.output + t.cache_read + t.cache_write) : 0;
   }
-  function shortName(name) {
-    return String(name).split(":").pop().toLowerCase();
-  }
-  function loadedMatch(name, loaded) {
-    const want = String(name).trim().toLowerCase();
-    if (!want) return false;
-    return loaded.some(function (l) {
-      const have = String(l.name).toLowerCase();
-      return have === want || shortName(have) === shortName(want);
-    });
-  }
 
   function tiles(r) {
     const t = r.totals;
@@ -211,7 +215,8 @@
         tile("Tool calls", String(Object.values(r.tools.counts).reduce(function (a, b) { return a + b; }, 0)),
           r.tools.errors ? r.tools.errors + " returned an error" : "none returned an error") +
         tile("Skills loaded", String(loadedNames.length),
-          avail ? "of " + avail.length + " available" : "skill listing not in the transcript") +
+          (skills.tokens_est_total ? "≈" + num(skills.tokens_est_total) + " tokens of skill text · " : "") +
+          (avail ? "of " + avail.length + " available" : "skill listing not in the transcript")) +
       "</div>"
     );
   }
@@ -220,31 +225,89 @@
       '</div><div class="sub">' + sub + "</div></div>";
   }
 
+  const DETAIL_LABEL = {
+    model: "What the model passed",
+    slash: "Skill source",
+    hook: "Hook",
+    file_read: "Command",
+  };
+
+  function sizeText(l) {
+    if (l.tokens_est == null) return "size unknown";
+    return "≈" + num(l.tokens_est) + " tokens";
+  }
+
+  function loadedItem(l, prompts) {
+    const rows = [];
+    function row(label, html) { rows.push("<dt>" + esc(label) + "</dt><dd>" + html + "</dd>"); }
+    if (l.description) {
+      row("What the model saw", esc(l.description));
+    } else if (l.listed_name_only) {
+      row("What the model saw", '<span class="tag">name only</span> The skill list gave its name and no description.');
+    } else {
+      row("What the model saw", '<span class="muted">This skill was not in the session’s skill list.</span>');
+    }
+    if (l.file_description) row("Its SKILL.md says", esc(l.file_description));
+    if (l.reason) row("The model’s words before it", '<span class="quote">“' + esc(l.reason) + "”</span>");
+    if (l.detail) row(DETAIL_LABEL[l.how] || "Detail", '<span class="mono">' + esc(l.detail) + "</span>");
+    if (l.named_in && l.named_in.length) {
+      row("Named earlier in", "<ul>" + l.named_in.map(function (n) {
+        return "<li><b>" + esc(n.label) + '</b> <span class="mono muted">' + esc(n.snippet) + "</span></li>";
+      }).join("") + "</ul>");
+    }
+    const prompt = l.turn === 0 ? "Session start, before the first prompt." : (prompts[l.turn] || "");
+    if (prompt) row("Turn " + l.turn, esc(prompt));
+    let size = l.chars == null ? "Not known: the transcript does not hold the text it added." : num(l.chars) + " characters, ≈" + num(l.tokens_est) + " tokens.";
+    if (l.shared && l.how === "file_read") size += " One command read this skill with others; the size is that command’s whole output.";
+    if (l.shared && l.how === "hook") size += " One hook pasted this skill with others; the size is its part of that text.";
+    row("Size", size);
+    const search = [l.name, l.description, l.file_description].join(" ").toLowerCase();
+    return '<details class="skill" data-search="' + esc(search) + '"><summary>' +
+      '<span class="skill-name">' + esc(l.name) + "</span>" +
+      '<span class="how">' + esc(HOW[l.how] || l.how) + "</span>" +
+      (l.listed_name_only ? '<span class="tag" title="The model saw only the name of this skill">name only</span>' : "") +
+      '<span class="skill-when">turn ' + esc(l.turn) + (l.ts ? " · " + esc(when(l.ts)) : "") + "</span>" +
+      '<span class="skill-size">' + esc(sizeText(l)) + "</span>" +
+      '</summary><div class="skill-body"><dl>' + rows.join("") + "</dl></div></details>";
+  }
+
   function skillsSection(r) {
     const s = r.skills;
-    let rows = s.loaded.map(function (l) {
-      return "<tr><td class=\"mono\">" + esc(l.name) + "</td><td><span class=\"how\">" + esc(HOW[l.how] || l.how) +
-        "</span></td><td class=\"num\">" + esc(l.turn) + "</td><td class=\"num\">" + esc(when(l.ts)) +
-        "</td><td class=\"mono muted\">" + esc(l.detail) + "</td></tr>";
-    }).join("");
-    if (!rows) rows = '<tr><td colspan="5" class="empty">No skill was loaded in this session.</td></tr>';
+    const prompts = {};
+    r.turns.forEach(function (t) { prompts[t.turn] = t.prompt; });
+    const loaded = s.loaded.map(function (l) { return loadedItem(l, prompts); }).join("") ||
+      '<p class="empty">No skill was loaded in this session.</p>';
     let notLoaded = "";
     if (s.available_not_loaded) {
+      const descriptions = s.descriptions || {};
+      const rows = s.available_not_loaded.map(function (n) {
+        const d = descriptions[n];
+        const shown = d ? esc(d) : (d === "" ? '<span class="tag">name only</span>' : "");
+        return '<tr data-search="' + esc((n + " " + (d || "")).toLowerCase()) + '"><td class="mono">' + esc(n) +
+          '</td><td class="desc">' + shown + "</td></tr>";
+      }).join("");
+      let listNote = "";
+      if (s.listed_name_only) {
+        listNote = '<p class="note">' + s.listed_name_only + " of " + (s.available || []).length +
+          " skills were listed by name only: the model never saw their description, so it could pick them only by name.</p>";
+      }
       notLoaded =
-        '<details style="margin-top:12px"><summary class="plain">Available but not loaded (' + s.available_not_loaded.length + ")</summary>" +
-        '<div style="margin-top:8px"><input type="text" id="avail-filter" placeholder="Filter skills" aria-label="Filter available skills" /></div>' +
-        '<ul class="list" id="avail-list">' +
-        s.available_not_loaded.map(function (n) { return '<li class="mono" data-name="' + esc(n.toLowerCase()) + '">' + esc(n) + "</li>"; }).join("") +
-        "</ul></details>";
+        '<details id="not-loaded" style="margin-top:14px"><summary class="plain">Available but not loaded (' + s.available_not_loaded.length + ")</summary>" +
+        listNote +
+        '<div class="table-wrap" style="margin-top:6px"><table><thead><tr><th>Skill</th><th>What the model saw</th></tr></thead><tbody id="not-loaded-rows">' +
+        rows + "</tbody></table></div></details>";
     }
+    const loads = s.loaded.length;
+    const head = '<div class="skill-head">Loaded <span class="muted">' + loads + (loads === 1 ? " load" : " loads") +
+      (s.tokens_est_total ? " · ≈" + num(s.tokens_est_total) + " tokens of skill text" : "") + "</span></div>";
     return (
       '<section class="section"><h2>Skills</h2>' +
-      '<label class="label" for="expected">Skills you expected, separated by commas</label>' +
-      '<div style="margin:6px 0 8px"><input type="text" id="expected" placeholder="e.g. conversation, tn:code" /></div>' +
-      '<div class="chips" id="expected-result"></div>' +
-      '<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Skill</th><th>How it arrived</th><th class="num">Turn</th><th class="num">Time</th><th>Detail</th></tr></thead><tbody>' +
-      rows + "</tbody></table></div>" + notLoaded +
-      '<p class="note">Turn 0 is session start, before the first prompt. Hook loads are matched from the injected text and can miss a skill that carries no name or heading.</p>' +
+      '<input type="search" id="skill-search" placeholder="Search skills by name or description" aria-label="Search skills" />' +
+      '<p class="note" id="skill-search-count" hidden></p>' +
+      head + '<div id="loaded-skills">' + loaded + "</div>" + notLoaded +
+      '<p class="note">Open a skill to see what the model saw of it, what was said just before it loaded, and where its name appeared earlier. ' +
+      "Turn 0 is session start. Hook loads are matched from the pasted text and can miss a skill that carries no name or heading. " +
+      "Tokens are estimated at four characters each.</p>" +
       "</section>"
     );
   }
@@ -327,7 +390,7 @@
       return '<details class="turn"' + (index < 1 ? " open" : "") + "><summary>" +
         '<span class="muted">Turn ' + esc(t.turn) + "</span>" +
         '<span class="turn-prompt" title="' + esc(prompt) + '">' + esc(prompt) + (kind ? ' <span class="how">' + kind + "</span>" : "") + "</span>" +
-        '<span class="turn-figures">' + usd(t.cost_usd) + " · " + num(tokenSum(t.tokens)) + " tokens · " + t.steps.length + " steps · " + t.tool_calls + " tools</span>" +
+        '<span class="turn-figures">' + usd(t.cost_usd) + (t.cost_usd != null && !t.cost_complete ? " (partial)" : "") + " · " + num(tokenSum(t.tokens)) + " tokens · " + t.steps.length + " steps · " + t.tool_calls + " tools</span>" +
         "</summary><div class=\"turn-body table-wrap\"><table><thead><tr><th class=\"num\">Time</th><th class=\"narrow-hide\">Model</th><th class=\"num narrow-hide\">In</th><th class=\"num\">Out</th><th class=\"num\">Cache read</th><th class=\"num narrow-hide\">Cache write</th><th class=\"num\">Cost</th></tr></thead><tbody>" +
         (steps || '<tr><td colspan="7" class="empty">No model steps.</td></tr>') + "</tbody></table></div></details>";
     }).join("");
@@ -359,36 +422,34 @@
     root.innerHTML = header(r) + tiles(r) + skillsSection(r) + costSection(r) + toolsSection(r) +
       injectionsSection(r) + timelineSection(r) +
       '<p class="note">' + esc(r.totals.prices_source || "") + "</p>";
-    wireExpected(r);
-    wireFilter();
+    wireSkillSearch();
   }
 
-  function wireExpected(r) {
-    const input = document.getElementById("expected");
-    const out = document.getElementById("expected-result");
-    if (!input || !out) return;
-    function update() {
-      const names = input.value.split(",").map(function (n) { return n.trim(); }).filter(Boolean);
-      try { localStorage.setItem(EXPECTED_KEY, input.value); } catch (e) { /* storage may be off */ }
-      out.innerHTML = names.map(function (n) {
-        const hit = loadedMatch(n, r.skills.loaded);
-        return '<span class="chip ' + (hit ? "ok" : "miss") + '">' + (hit ? "✓ loaded" : "✗ not loaded") + " · " + esc(n) + "</span>";
-      }).join("");
-    }
-    try { input.value = localStorage.getItem(EXPECTED_KEY) || ""; } catch (e) { input.value = ""; }
-    input.addEventListener("input", update);
-    update();
-  }
-
-  function wireFilter() {
-    const input = document.getElementById("avail-filter");
-    const list = document.getElementById("avail-list");
-    if (!input || !list) return;
+  function wireSkillSearch() {
+    const input = document.getElementById("skill-search");
+    const count = document.getElementById("skill-search-count");
+    const notLoaded = document.getElementById("not-loaded");
+    if (!input) return;
     input.addEventListener("input", function () {
       const q = input.value.trim().toLowerCase();
-      list.querySelectorAll("li").forEach(function (li) {
-        li.style.display = !q || li.dataset.name.indexOf(q) !== -1 ? "" : "none";
+      let loadedHits = 0;
+      let otherHits = 0;
+      document.querySelectorAll("#loaded-skills details.skill").forEach(function (el) {
+        const hit = !q || el.dataset.search.indexOf(q) !== -1;
+        el.hidden = !hit;
+        if (hit) loadedHits++;
       });
+      document.querySelectorAll("#not-loaded-rows tr").forEach(function (el) {
+        const hit = !q || el.dataset.search.indexOf(q) !== -1;
+        el.hidden = !hit;
+        if (hit) otherHits++;
+      });
+      // A search looks at both lists, so show the second one while searching.
+      if (notLoaded && q) notLoaded.open = true;
+      if (count) {
+        count.hidden = !q;
+        count.textContent = loadedHits + " loaded and " + otherHits + " not loaded match “" + input.value.trim() + "”.";
+      }
     });
   }
 
