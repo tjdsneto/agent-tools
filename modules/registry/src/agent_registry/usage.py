@@ -956,16 +956,27 @@ def _claude_files(root: Path, session_id: str) -> list[Path]:
 def _sum_claude(session_id: str, root: Path) -> dict[str, int] | None:
     totals = {key: 0 for key in _CLAUDE_TOKEN_KEYS}
     found_usage = False
+    # Claude Code writes one line per content block of a message and repeats the
+    # message's usage on each. Keep the last usage per message id, across files,
+    # so one API call counts once. Lines without an id are counted as they come.
+    by_message: dict[str, dict[str, Any]] = {}
     for path in _claude_files(root, session_id):
         for obj in _iter_json_objects(path):
             usage = _message_usage(obj)
             if usage is None:
                 continue
             found_usage = True
+            message_id = obj["message"].get("id")
+            if isinstance(message_id, str) and message_id:
+                by_message[message_id] = usage
+                continue
             for key in _CLAUDE_TOKEN_KEYS:
                 totals[key] += _as_int(usage.get(key))
     if not found_usage:
         return None
+    for usage in by_message.values():
+        for key in _CLAUDE_TOKEN_KEYS:
+            totals[key] += _as_int(usage.get(key))
     return totals
 
 
