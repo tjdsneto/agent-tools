@@ -83,7 +83,7 @@ const MEASURE = `(() => {
 		tabsShown: shown(document.querySelector(".bar .tabs")),
 		dismiss: dismiss ? { inMenu: !!dismiss.closest(".bar .more-menu"), shown: shown(dismiss) } : null,
 		menu: box(menu),
-		chipLineDismiss: !!document.querySelector(".meta.sub form"),
+		chipLineDismiss: !!document.querySelector(".meta.sub form.drop, .meta.sub [data-dismiss]"),
 	};
 })()`;
 

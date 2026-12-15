@@ -17,6 +17,18 @@ Then from the repo root: `./install.sh` (creates `modules/inbox/.venv`, links `a
 
 Store location: `AGENT_INBOX_DSN` (default `host=localhost port=5433 dbname=agent_inbox`).
 
+Improve asks the session that wrote an entry for missing facts only when that
+session is in the registry and not marked unreachable. An ana agent's question
+gets no follow-up yet: the rewrite states the facts it is missing.
+
+Improve uses Claude Code from the inbox process's PATH. If Claude is absent
+from that PATH, the inbox checks the installed Node versions under
+`~/.nvm` (or `NVM_DIR`) and picks the newest version with an executable
+Claude. The launched process gets Claude's bin directory on its PATH so
+npm launchers can find their accompanying Node runtime. For a custom install,
+set `AGENT_INBOX_CLAUDE` to the absolute executable path in the inbox service's
+environment.
+
 ## Usage
 
 Request JSON on stdin (or `--file`). stdout is one JSON object; diagnostics go to stderr.
@@ -33,6 +45,9 @@ Ask and block (wait mode, default 30 min; on timeout the entry switches to resum
 A follow-up returns `{"event":"followup","seq":N,…}`. Reply, then keep waiting:
 
     agt inbox reply ib-7k3q --text "C breaks the tray"
+
+If the follow-up includes a reply command with `--reply-token`, use that command
+so the answer goes back to the Improve round that requested it.
     agt inbox wait ib-7k3q --after N
 
 For an ana question opened with `--script autopilot --agent <name> --item <id>`,

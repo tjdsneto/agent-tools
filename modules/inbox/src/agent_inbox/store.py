@@ -19,7 +19,7 @@ from agent_inbox.ids import new_id
 from agent_inbox.validate import validate_answer, validate_control, validate_update
 
 ID_ATTEMPTS = 10
-LIST_HIDDEN = ("html", "summary", "detail")
+LIST_HIDDEN = ("html", "summary", "detail", "improve")
 NEEDS_BUCKET = (
     "CASE WHEN kind = 'ask' AND state = 'open' THEN 0 "
     "WHEN kind = 'post' AND state = 'unread' THEN 1 ELSE 2 END"
@@ -159,6 +159,7 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "superseded_by": row["superseded_by"],
         "waiter_pid": row["waiter_pid"],
         "delivery": row.get("delivery") or {},
+        "improve": row.get("improve") or {},
         "topic_path": row.get("topic_path"),
         "blocker": row.get("blocker"),
     }
@@ -167,6 +168,7 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
     if events is not None:
         entry["thread"] = [_shape_event(e) for e in events if e["type"] in ("followup", "reply")]
         entry["revisions"] = [_shape_event(e) for e in events if e["type"] == "revise"]
+        entry["updates"] = [_shape_event(e) for e in events if e["type"] == "update"]
         entry["html_version"] = max((e["seq"] for e in events if _sets_html(e)), default=0)
         entry["page_version"] = max((e["seq"] for e in events if _carries_page(e)), default=0)
     if files is not None:
@@ -806,7 +808,9 @@ def note_closed(row: dict, state: str, *, later: bool = False) -> None:
     )
 
 
-def add_followup(conn: psycopg.Connection, entry_id: str, text: str, *, via: str = "cli") -> dict:
+def add_followup(
+    conn: psycopg.Connection, entry_id: str, text: str, *, via: str = "cli", reply_token: str | None = None,
+) -> dict:
     _check_via(via)
     if not text.strip():
         raise ValidationError("follow-up text is empty")
@@ -819,14 +823,18 @@ def add_followup(conn: psycopg.Connection, entry_id: str, text: str, *, via: str
                 raise ValidationError(f"{entry_id} has no session to ask")
             if row["state"] == "archived":
                 raise ConflictError(f"{entry_id} is archived")
-        seq = _event(conn, entry_id, "followup", via, {"text": text})
+        body = {"text": text}
+        if reply_token is not None:
+            body["reply_token"] = reply_token
+        seq = _event(conn, entry_id, "followup", via, body)
         if row["kind"] == "post" and row["state"] == "unread":
             _set_state(conn, row, "read")
     return {"entry": entry_id, "event": "followup", "seq": seq}
 
 
 def add_reply(
-    conn: psycopg.Connection, entry_id: str, text: str, *, html: str | None = None, files: list[dict] | None = None,
+    conn: psycopg.Connection, entry_id: str, text: str, *, html: str | None = None,
+    files: list[dict] | None = None, reply_token: str | None = None,
 ) -> dict:
     if not text.strip():
         raise ValidationError("reply text is empty")
@@ -837,6 +845,13 @@ def add_reply(
         if row["state"] in CLOSED_STATES:
             raise ConflictError(f"{entry_id} is {row['state']}")
         body: dict[str, Any] = {"text": text}
+        if reply_token is not None:
+            if conn.execute(
+                "SELECT 1 FROM events WHERE entry_id = %s AND type = 'followup' AND body->>'reply_token' = %s",
+                (entry_id, reply_token),
+            ).fetchone() is None:
+                raise ValidationError("reply token does not match a follow-up on this entry")
+            body["reply_token"] = reply_token
         if html is not None:
             body["html"] = html
         if files:
@@ -846,14 +861,18 @@ def add_reply(
 
 
 def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: list[dict] | None = None) -> dict:
-    """Replace the text of an open question, or add artifacts to it. Omitted fields stay as they are."""
+    """Replace the text of an open question or non-archived post, or add artifacts to it. Omitted fields stay as they are."""
     fields = validate_update(raw, allow_empty=bool(files))
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
-        if row["kind"] != "ask":
-            raise ValidationError(f"{entry_id} is not a question")
-        if row["state"] != "open":
-            raise ConflictError(_closed_message(row))
+        if row["kind"] == "ask":
+            if row["state"] != "open":
+                raise ConflictError(_closed_message(row))
+        elif row["kind"] == "post":
+            if row["state"] == "archived":
+                raise ConflictError(_closed_message(row))
+        else:
+            raise ValidationError(f"{entry_id} cannot be updated")
         if fields:
             assignments = ", ".join(f"{key} = %s" for key in fields)
             conn.execute(
@@ -861,10 +880,24 @@ def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: li
                 (*fields.values(), entry_id),
             )
         body: dict[str, Any] = {"fields": sorted(fields)}
+        if fields:
+            body["old"] = {key: row[key] for key in fields}
         if files:
             body["artifacts"] = artifacts.save(conn, entry_id, files)
         seq = _event(conn, entry_id, "update", "agent", body)
     return {"entry": entry_id, "event": "update", "seq": seq, **body}
+
+
+def max_event_seq(conn: psycopg.Connection, entry_id: str) -> int:
+    row = conn.execute("SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE entry_id = %s", (entry_id,)).fetchone()
+    return int(row["m"]) if row else 0
+
+
+def save_improve(conn: psycopg.Connection, entry_id: str, improve_data: dict) -> None:
+    conn.execute(
+        "UPDATE entries SET improve = %s, updated_at = now() WHERE id = %s",
+        (Jsonb(improve_data), entry_id),
+    )
 
 
 def revise(conn: psycopg.Connection, entry_id: str, control: Any) -> dict:

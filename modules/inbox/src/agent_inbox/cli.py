@@ -131,11 +131,13 @@ def build_parser() -> argparse.ArgumentParser:
     rep.add_argument("id")
     rep.add_argument("--text", required=True)
     rep.add_argument("--html-file")
+    rep.add_argument("--reply-token", help="identify the follow-up this reply answers")
     _add_artifact_args(rep)
 
     upd = sub.add_parser("update")
     upd.add_argument("id")
     _add_request_args(upd)
+    upd.add_argument("--json", dest="json_body", help="update JSON string (alternative to --file or stdin)")
 
     rev = sub.add_parser("revise")
     rev.add_argument("id")
@@ -153,7 +155,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _read_request(args: argparse.Namespace, stdin: bool = True) -> Any:
-    if args.file:
+    json_body = getattr(args, "json_body", None)
+    if json_body is not None:
+        if args.file:
+            raise ValidationError("pass --json or --file, not both")
+        raw = json_body
+    elif args.file:
         raw = Path(args.file).read_text()
     else:
         raw = sys.stdin.read() if stdin else ""
@@ -291,10 +298,11 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             return store.add_followup(conn, args.id, args.text, via=args.via), EXIT_OK
         elif cmd == "reply":
             html = Path(args.html_file).read_text() if args.html_file else None
-            return store.add_reply(conn, args.id, args.text, html=html, files=_files(args)), EXIT_OK
+            return store.add_reply(conn, args.id, args.text, html=html, files=_files(args), reply_token=args.reply_token), EXIT_OK
         elif cmd == "update":
             files = _files(args)
-            fields = validate_update(_read_request(args, stdin=not files), allow_empty=bool(files))
+            has_json = getattr(args, "json_body", None) is not None
+            fields = validate_update(_read_request(args, stdin=not files and not has_json), allow_empty=bool(files))
             return store.update_entry(conn, args.id, fields, files=files), EXIT_OK
         elif cmd == "revise":
             raw = args.control if args.control is not None else Path(args.control_file).read_text()

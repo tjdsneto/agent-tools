@@ -33,6 +33,11 @@ MIGRATIONS = (
         "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
         "AND table_name = 'entries' AND column_name = 'delivery'",
     ),
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS improve jsonb NOT NULL DEFAULT '{}'::jsonb",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'improve'",
+    ),
     # The asking session's topic path, root intent first, as it was when the entry was created.
     (
         "ALTER TABLE entries ADD COLUMN IF NOT EXISTS topic_path jsonb",

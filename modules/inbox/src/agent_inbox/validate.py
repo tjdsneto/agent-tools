@@ -118,7 +118,7 @@ UPDATE_FIELDS = ("title", "summary", "detail", "html")
 
 
 def validate_update(raw: Any, *, allow_empty: bool = False) -> dict:
-    """Fields to replace on an open question. Omitted fields stay as they are.
+    """Fields to replace on an open question or non-archived post. Omitted fields stay as they are.
     allow_empty: the update carries artifacts, so no text field is needed."""
     if not isinstance(raw, dict):
         raise ValidationError("request must be a JSON object")
