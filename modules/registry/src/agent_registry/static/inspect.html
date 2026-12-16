@@ -162,7 +162,7 @@
     file_read: "Read its SKILL.md file",
   };
   const HOW_HELP = {
-    model: "The model chose this skill itself, mid-turn, by calling the Skill tool with its name. Nothing forced it: it matched the skill's name or description to the task, or saw the name mentioned earlier.",
+    model: "The model chose this skill itself, mid-turn, by calling the Skill tool with its name. No hook or command loaded it for the model, though a prompt, hook or skill may have told it to: check “Named earlier in”. Otherwise it matched the skill's name or description to the task.",
     slash: "You typed /name in a prompt, so the skill's text was added to the context. The model did not choose it.",
     hook: "A hook script (usually at session start) pasted the skill's text into the context. The model did not choose it, and it loads in every session that hook runs in.",
     file_read: "The model opened the skill's SKILL.md with a file-reading tool (cat, Read, sed) instead of the Skill tool. It chose to, but the skill was not invoked the usual way.",
