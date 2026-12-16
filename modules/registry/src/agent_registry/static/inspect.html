@@ -89,6 +89,8 @@
     .skill-body { padding: 0 0 10px 14px; }
     .skill-body dl { margin: 0; display: grid; grid-template-columns: minmax(120px, 190px) 1fr; gap: 6px 12px; }
     .skill-body dt { color: var(--text-2); font-size: 12px; }
+    [title].tip { cursor: help; }
+    dt.tip { text-decoration: underline dotted; text-underline-offset: 3px; }
     .skill-body dd { margin: 0; overflow-wrap: anywhere; }
     .skill-body ul { margin: 0; padding-left: 16px; }
     .skill-body li { margin: 0 0 4px; }
@@ -159,6 +161,15 @@
     hook: "A hook pasted it into the context",
     file_read: "Read its SKILL.md file",
   };
+  const HOW_HELP = {
+    model: "The model chose this skill itself, mid-turn, by calling the Skill tool with its name. No hook or command loaded it for the model, though a prompt, hook or skill may have told it to: check “Named earlier in”. Otherwise it matched the skill's name or description to the task.",
+    slash: "You typed /name in a prompt, so the skill's text was added to the context. The model did not choose it.",
+    hook: "A hook script (usually at session start) pasted the skill's text into the context. The model did not choose it, and it loads in every session that hook runs in.",
+    file_read: "The model opened the skill's SKILL.md with a file-reading tool (cat, Read, sed) instead of the Skill tool. It chose to, but the skill was not invoked the usual way.",
+  };
+  const NAME_ONLY_HELP = "The session's skill list gave this skill's name and no description. The list appears to drop descriptions once it grows long. The model could pick this skill only by its name or a mention.";
+  function tipAttr(text) { return text ? ' title="' + esc(text) + '"' : ""; }
+  function nameOnlyTag() { return '<span class="tag tip"' + tipAttr(NAME_ONLY_HELP) + ">name only</span>"; }
 
   function esc(value) {
     return String(value == null ? "" : value)
@@ -231,6 +242,19 @@
     hook: "Hook",
     file_read: "Command",
   };
+  const DETAIL_HELP = {
+    model: "The arguments the model sent with its Skill tool call.",
+    slash: "Where the slash command's skill text came from.",
+    hook: "The hook that pasted the skill's text.",
+    file_read: "The command the model ran to read the skill file.",
+  };
+  const ROW_HELP = {
+    "What the model saw": "The description the session's skill list showed the model for this skill. The model decides whether to load a skill from this text.",
+    "Its SKILL.md says": "The description in the skill's own SKILL.md, shown when it differs from what the skill list showed (cut short or missing). The model did not see this before loading.",
+    "The model’s words before it": "The last text or thinking the model wrote before the call that loaded this skill. Its own reason, when it gave one.",
+    "Named earlier in": "Earlier text in the session (a prompt, a hook, another skill) that mentions this skill's name. A likely trigger, found by name match: not proof of cause.",
+    "Size": "How much text the skill added to the context. Tokens are estimated as characters divided by 4.",
+  };
 
   function sizeText(l) {
     if (l.tokens_est == null) return "size unknown";
@@ -239,24 +263,27 @@
 
   function loadedItem(l, prompts) {
     const rows = [];
-    function row(label, html) { rows.push("<dt>" + esc(label) + "</dt><dd>" + html + "</dd>"); }
+    function row(label, html, help) {
+      const tip = help || ROW_HELP[label] || "";
+      rows.push("<dt" + (tip ? ' class="tip"' + tipAttr(tip) : "") + ">" + esc(label) + "</dt><dd>" + html + "</dd>");
+    }
     if (l.description) {
       row("What the model saw", esc(l.description));
     } else if (l.listed_name_only) {
-      row("What the model saw", '<span class="tag">name only</span> The skill list gave its name and no description.');
+      row("What the model saw", nameOnlyTag() + " The skill list gave its name and no description.");
     } else {
       row("What the model saw", '<span class="muted">This skill was not in the session’s skill list.</span>');
     }
     if (l.file_description) row("Its SKILL.md says", esc(l.file_description));
     if (l.reason) row("The model’s words before it", '<span class="quote">“' + esc(l.reason) + "”</span>");
-    if (l.detail) row(DETAIL_LABEL[l.how] || "Detail", '<span class="mono">' + esc(l.detail) + "</span>");
+    if (l.detail) row(DETAIL_LABEL[l.how] || "Detail", '<span class="mono">' + esc(l.detail) + "</span>", DETAIL_HELP[l.how]);
     if (l.named_in && l.named_in.length) {
       row("Named earlier in", "<ul>" + l.named_in.map(function (n) {
         return "<li><b>" + esc(n.label) + '</b> <span class="mono muted">' + esc(n.snippet) + "</span></li>";
       }).join("") + "</ul>");
     }
     const prompt = l.turn === 0 ? "Session start, before the first prompt." : (prompts[l.turn] || "");
-    if (prompt) row("Turn " + l.turn, esc(prompt));
+    if (prompt) row("Turn " + l.turn, esc(prompt), "The prompt of the turn this skill loaded in.");
     let size = l.chars == null ? "Not known: the transcript does not hold the text it added." : num(l.chars) + " characters, ≈" + num(l.tokens_est) + " tokens.";
     if (l.shared && l.how === "file_read") size += " One command read this skill with others; the size is that command’s whole output.";
     if (l.shared && l.how === "hook") size += " One hook pasted this skill with others; the size is its part of that text.";
@@ -264,8 +291,8 @@
     const search = [l.name, l.description, l.file_description].join(" ").toLowerCase();
     return '<details class="skill" data-search="' + esc(search) + '"><summary>' +
       '<span class="skill-name">' + esc(l.name) + "</span>" +
-      '<span class="how">' + esc(HOW[l.how] || l.how) + "</span>" +
-      (l.listed_name_only ? '<span class="tag" title="The model saw only the name of this skill">name only</span>' : "") +
+      '<span class="how tip"' + tipAttr(HOW_HELP[l.how]) + ">" + esc(HOW[l.how] || l.how) + "</span>" +
+      (l.listed_name_only ? nameOnlyTag() : "") +
       '<span class="skill-when">turn ' + esc(l.turn) + (l.ts ? " · " + esc(when(l.ts)) : "") + "</span>" +
       '<span class="skill-size">' + esc(sizeText(l)) + "</span>" +
       '</summary><div class="skill-body"><dl>' + rows.join("") + "</dl></div></details>";
@@ -282,7 +309,7 @@
       const descriptions = s.descriptions || {};
       const rows = s.available_not_loaded.map(function (n) {
         const d = descriptions[n];
-        const shown = d ? esc(d) : (d === "" ? '<span class="tag">name only</span>' : "");
+        const shown = d ? esc(d) : (d === "" ? nameOnlyTag() : "");
         return '<tr data-search="' + esc((n + " " + (d || "")).toLowerCase()) + '"><td class="mono">' + esc(n) +
           '</td><td class="desc">' + shown + "</td></tr>";
       }).join("");
