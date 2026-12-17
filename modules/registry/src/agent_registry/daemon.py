@@ -82,6 +82,57 @@ def _session_by_id(session_id: str):
     return None
 
 
+def _apply_harness_models(models: dict[str, str]) -> bool:
+    changed = False
+    for session_id, model in models.items():
+        session = _session_by_id(session_id)
+        if session is None:
+            continue
+        current = (session.model or "").strip() or None
+        if current == model:
+            continue
+        try:
+            ops.update(session.registry_id, model=model, touch_ping=False)
+            changed = True
+        except Exception:
+            continue
+    return changed
+
+
+def _sync_claude_models_for_rows(rows: list[dict]) -> bool:
+    """Fill or refresh Claude models from the newest jsonl assistant turn.
+
+    Claude hooks often omit model in the payload. Both /api/live and the ``list``
+    op (used by ``poll``) call this helper so models stay fresh without a live
+    board. Cap scans per poll; prefer sessions with a pid.
+    """
+    seen: set[str] = set()
+    candidates: list[dict] = []
+    for view in rows:
+        if view.get("agent_type") != "claude":
+            continue
+        session_id = view.get("session_id")
+        if not session_id or session_id in seen:
+            continue
+        seen.add(session_id)
+        candidates.append(view)
+    if not candidates:
+        return False
+    candidates.sort(key=lambda v: (0 if v.get("pid") else 1))
+    models: dict[str, str] = {}
+    for view in candidates[:40]:
+        session_id = view["session_id"]
+        try:
+            model = usage.claude_session_model(session_id)
+        except Exception:
+            continue
+        if model:
+            models[session_id] = model
+    if not models:
+        return False
+    return _apply_harness_models(models)
+
+
 def _intent_title(view: dict) -> str:
     intent = view.get("intent")
     if not isinstance(intent, dict):
@@ -162,6 +213,8 @@ def _prepare_command(op: str, params: Any):
 
         def run() -> tuple[int, Any, str | None]:
             active, stale = ops.list_split()
+            if _sync_claude_models_for_rows(active + stale):
+                active, stale = ops.list_split()
             return EXIT_OK, {"active": active, "stale": stale}, None
 
         return run
@@ -890,27 +943,13 @@ class DaemonHandler(DashboardHandler):
         Claude hooks often omit model in the payload. Cap scans per live poll;
         prefer sessions with a pid.
         """
-        candidates = [
-            view
-            for name in ("active", "stale", "attention")
-            for view in views[name]
-            if view.get("agent_type") == "claude" and view.get("session_id")
-        ]
-        if not candidates:
+        rows = [view for name in ("active", "stale", "attention") for view in views[name]]
+        if not _sync_claude_models_for_rows(rows):
             return views
-        candidates.sort(key=lambda v: (0 if v.get("pid") else 1))
-        models: dict[str, str] = {}
-        for view in candidates[:40]:
-            session_id = view["session_id"]
-            try:
-                model = usage.claude_session_model(session_id)
-            except Exception:
-                continue
-            if model:
-                models[session_id] = model
-        if not models:
+        try:
+            return ops.live_views()
+        except CorruptRegistryError:
             return views
-        return self._apply_harness_models(views, models)
 
     def _apply_harness_titles(
         self, views: dict[str, list], names: dict[str, str]
@@ -938,20 +977,7 @@ class DaemonHandler(DashboardHandler):
     def _apply_harness_models(
         self, views: dict[str, list], models: dict[str, str]
     ) -> dict[str, list]:
-        changed = False
-        for session_id, model in models.items():
-            session = _session_by_id(session_id)
-            if session is None:
-                continue
-            current = (session.model or "").strip() or None
-            if current == model:
-                continue
-            try:
-                ops.update(session.registry_id, model=model, touch_ping=False)
-                changed = True
-            except Exception:
-                continue
-        if not changed:
+        if not _apply_harness_models(models):
             return views
         try:
             return ops.live_views()

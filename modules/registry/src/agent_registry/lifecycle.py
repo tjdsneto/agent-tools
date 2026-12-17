@@ -86,6 +86,24 @@ def _claude_harness_title(session_id: str) -> str | None:
         return None
 
 
+def _claude_harness_model(session_id: str) -> str | None:
+    """Newest assistant message.model from the Claude session jsonl, or None."""
+    try:
+        return usage.claude_session_model(session_id)
+    except Exception:
+        return None
+
+
+def _resolve_model(agent_type: str, session_id: str, model: str | None) -> str | None:
+    """Prefer an explicit model; else newest jsonl assistant model for Claude."""
+    model = normalize_text(model)
+    if model is not None:
+        return model
+    if agent_type == "claude":
+        return _claude_harness_model(session_id)
+    return None
+
+
 def _resolve_title(agent_type: str, session_id: str, title: str | None) -> str | None:
     """Prefer an explicit title; else harness display name for Cursor/Claude.
 
@@ -137,7 +155,7 @@ def ensure(
             launch.record(session_id, ops.require_pid(source), agent_type=agent_type)
         except Exception:
             pass
-    model = normalize_text(model)
+    model = _resolve_model(agent_type, session_id, model)
     title = _resolve_title(agent_type, session_id, title)
     peer_name = normalize_text(peer_name)
     socket = normalize_text(socket)
@@ -220,7 +238,7 @@ def heartbeat(
     conversation_id: str | None = None,
 ) -> dict:
     """Throttled ping. Changed model, title, status, provider, conversation_id, or harness address bypasses the throttle."""
-    model = normalize_text(model)
+    model = _resolve_model(agent_type, session_id, model)
     title = _resolve_title(agent_type, session_id, title)
     peer_name = normalize_text(peer_name)
     socket = normalize_text(socket)
