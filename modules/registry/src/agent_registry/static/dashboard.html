@@ -395,6 +395,11 @@
     .empty + .row::after { border-top: 0; }
     .row:hover { background: var(--surface-2); }
     .row[data-status="working"] { --state: var(--ok); }
+    .row[data-status="waiting"] { --state: var(--ok); }
+    .row[data-status="waiting"] .dot {
+      background: transparent;
+      box-shadow: inset 0 0 0 2px var(--state);
+    }
     .row[data-status="idle"] { --state: var(--warn); }
     .row[data-status="out-of-tokens"] { --state: var(--warn); }
     .row[data-status="reviewing"] { --state: var(--info); }
@@ -768,7 +773,7 @@
   const LS_REASON = "agent-registry.archiveReason";
   const LS_GROUP_ALL = "agent-registry.groupBy.allOpen";
   const LS_GROUP_PROJECT = "agent-registry.groupBy.project";
-  const STATUS_ORDER = ["out-of-tokens", "working", "idle", "reviewing", "blocked"];
+  const STATUS_ORDER = ["out-of-tokens", "working", "waiting", "idle", "reviewing", "blocked"];
 
   let tab = localStorage.getItem(LS_TAB) || "open";
   if (tab === "live") tab = "open";
@@ -836,6 +841,7 @@
     if (where === "linked") return sess.state === "live" ? "working" : "idle";
     if (sess && sess.interrupt_reason === "rate_limit") return "out-of-tokens";
     if (sess.status === "working") return "working";
+    if (sess.status === "waiting") return "waiting";
     if (sess.status === "reviewing") return "reviewing";
     if (sess.status === "blocked") return "blocked";
     return "idle";
@@ -1430,7 +1436,7 @@
   function turnStatusOf(sess) {
     if (sess && sess.interrupt_reason === "rate_limit") return "out-of-tokens";
     const st = sess && sess.status;
-    if (st === "working" || st === "idle" || st === "reviewing" || st === "blocked") return st;
+    if (st === "working" || st === "waiting" || st === "idle" || st === "reviewing" || st === "blocked") return st;
     return "idle";
   }
 

@@ -47,7 +47,7 @@ Loopback daemon, CLI client, live usage, and board session actions. Each line be
 - Claude rows get `model` filled or refreshed from the newest assistant `message.model` in the session jsonl (hooks often omit it). Cap how many scans run per live poll; prefer rows with a `pid`. — `usage.claude_session_model`, `DaemonHandler._sync_claude_models`
 - The board meta line labels the model as `model <slug>`. The usage line (tokens / cpu / memory) uses the same separator spacing as meta/ids. — `static/dashboard.html` `metaBits`, `usageLine`
 - Those sessions are on the Stopped tab. — `renderStopped`
-- The circle is amber for a live idle session, green for working, blue for reviewing, and red for blocked. Stopped is a gray circle. Archive is an empty ring. The word on a live idle session is idle. — `dotStatus`
+- The circle is amber for a live idle session, green for working, an empty green ring for waiting, blue for reviewing, and red for blocked. Stopped is a gray circle. Archive is an empty ring. The word on a live idle session is idle. — `dotStatus`
 - Dragging the sidebar edge sets its width, kept in `localStorage` under `agent-registry.sidebarWidth`, between 160 and 520. A double-click returns it to 220. — `setupSidebarResize`
 - The selected project's heading shows its directory. When every session directory sits inside the shortest one, that path is shown. Otherwise each directory is shown. — `dirsFor`
 - The loading screen and the bottom of the sidebar show `APP_VERSION`, the same string as `agent_registry.__version__`.
