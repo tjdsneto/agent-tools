@@ -194,3 +194,16 @@ def test_update_accumulates_active_within_gap(tmp_registry):
     _backdate_last_ping(s.registry_id, 90)  # 90s < limit -> counted
     out = ops.update(s.registry_id, status="working")
     assert 85 <= out.active_seconds <= 95
+
+
+def test_conversation_id_register_ping_and_update(tmp_registry):
+    s = ops.register(
+        agent_type="agy", session_id="ana-1", directory="/proj", conversation_id="conv-1"
+    )
+    assert s.conversation_id == "conv-1"
+    pinged = ops.ping(s.registry_id)
+    assert pinged.conversation_id == "conv-1"
+    pinged2 = ops.ping(s.registry_id, conversation_id="conv-2")
+    assert pinged2.conversation_id == "conv-2"
+    cleared = ops.update(s.registry_id, clear_conversation_id=True)
+    assert cleared.conversation_id is None

@@ -64,6 +64,22 @@ roots=d.get("workspace_roots") or []
 print(roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) else "")')
   fi
 fi
+# Antigravity (`agy`) has no flag to start a new conversation under a caller's
+# session id, so Ana autopilot passes its run id in ANA_SESSION_ID. Keep
+# Antigravity's own conversation id in CONVERSATION_ID so resume/inspect can
+# still find it, and key the row on ANA_SESSION_ID. Hosts whose launcher sets
+# the session id directly (claude, codex, cursor) are not re-keyed even when
+# they inherit ANA_SESSION_ID from a parent process.
+CONVERSATION_ID=""
+if [[ "$HOST" == "agy" ]]; then
+  CONVERSATION_ID="$SESSION_ID"
+  ANA_ID="${ANA_SESSION_ID:-}"
+  ANA_ID="${ANA_ID#"${ANA_ID%%[![:space:]]*}"}"
+  ANA_ID="${ANA_ID%"${ANA_ID##*[![:space:]]}"}"
+  if [[ -n "$ANA_ID" ]]; then
+    SESSION_ID="$ANA_ID"
+  fi
+fi
 PARENT=$(read_field 'import sys,json
 d=json.load(sys.stdin)
 print(
@@ -227,6 +243,7 @@ beat() {
   [[ -n "$MODEL" ]] && HB_ARGS+=(--model "$MODEL")
   [[ -n "$TITLE" ]] && HB_ARGS+=(--title "$TITLE")
   [[ -n "$PROVIDER" ]] && HB_ARGS+=(--provider "$PROVIDER")
+  [[ -n "$CONVERSATION_ID" ]] && HB_ARGS+=(--conversation-id "$CONVERSATION_ID")
   HB_ARGS+=(${ADDRESS_ARGS[@]+"${ADDRESS_ARGS[@]}"})
   local out
   out=$("$BIN" "${HB_ARGS[@]}" 2>/dev/null || true)
@@ -242,6 +259,7 @@ raise SystemExit(0 if data.get("skipped") and data.get("reason") in ("no_sidecar
     [[ -n "$MODEL" ]] && ENSURE_ARGS+=(--model "$MODEL")
     [[ -n "$TITLE" ]] && ENSURE_ARGS+=(--title "$TITLE")
     [[ -n "$PROVIDER" ]] && ENSURE_ARGS+=(--provider "$PROVIDER")
+    [[ -n "$CONVERSATION_ID" ]] && ENSURE_ARGS+=(--conversation-id "$CONVERSATION_ID")
     ENSURE_ARGS+=(${ADDRESS_ARGS[@]+"${ADDRESS_ARGS[@]}"})
     "$BIN" "${ENSURE_ARGS[@]}" >/dev/null 2>&1 || true
   fi
@@ -309,6 +327,7 @@ case "$EVENT" in
     [[ -n "$MODEL" ]] && ENSURE_ARGS+=(--model "$MODEL")
     [[ -n "$TITLE" ]] && ENSURE_ARGS+=(--title "$TITLE")
     [[ -n "$PROVIDER" ]] && ENSURE_ARGS+=(--provider "$PROVIDER")
+    [[ -n "$CONVERSATION_ID" ]] && ENSURE_ARGS+=(--conversation-id "$CONVERSATION_ID")
     ENSURE_ARGS+=(${ADDRESS_ARGS[@]+"${ADDRESS_ARGS[@]}"})
     REGISTERED=yes
     if ! "$BIN" "${ENSURE_ARGS[@]}" >/dev/null 2>&1; then

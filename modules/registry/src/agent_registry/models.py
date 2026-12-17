@@ -66,6 +66,8 @@ class Session:
     peer_status: str | None = None
     # Billing provider (anthropic, deepseek, openai, …). None → resolve_provider.
     provider: str | None = None
+    # Harness-native conversation id when the row is keyed on a launcher id (e.g. agy under ANA_SESSION_ID).
+    conversation_id: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Session:
@@ -92,6 +94,7 @@ class Session:
             pid=parse_pid(d.get("pid")),
             peer_status=normalize_text(d.get("peer_status")),
             provider=normalize_text(d.get("provider")),
+            conversation_id=normalize_text(d.get("conversation_id")),
         )
 
     def to_dict(self) -> dict[str, Any]:

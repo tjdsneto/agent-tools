@@ -185,3 +185,23 @@ def test_self_view_none_when_registry_entry_gone(tmp_registry):
     out = lifecycle.ensure("claude", "s1", "/p")
     ops.unregister(out["session"]["registry_id"])
     assert lifecycle.self_view("claude", "s1") is None
+
+
+def test_heartbeat_conversation_id_bypasses_throttle_and_preserves_when_omitted(tmp_registry):
+    out = lifecycle.ensure("agy", "ana-1", "/p", conversation_id="conv-1")
+    assert out["session"]["conversation_id"] == "conv-1"
+
+    # Immediate heartbeat with same conversation_id is throttled
+    hb1 = lifecycle.heartbeat("agy", "ana-1", conversation_id="conv-1")
+    assert hb1["skipped"] is True and hb1["reason"] == "throttled"
+
+    # Changed conversation_id bypasses throttle
+    hb2 = lifecycle.heartbeat("agy", "ana-1", conversation_id="conv-2")
+    assert hb2["skipped"] is False
+    assert hb2["meta_changed"] is True
+    assert hb2["session"]["conversation_id"] == "conv-2"
+
+    # Heartbeat omitting conversation_id does not wipe it
+    hb3 = lifecycle.heartbeat("agy", "ana-1", status="working")
+    assert hb3["skipped"] is False
+    assert hb3["session"]["conversation_id"] == "conv-2"

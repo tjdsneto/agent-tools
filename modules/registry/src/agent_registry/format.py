@@ -43,6 +43,8 @@ def _line(s: dict, *, indent: str = "") -> str:
         bits.append(f"active:{active}")
     if s.get("peer_name"):
         bits.append(f'peer:{s["peer_name"]}')
+    if s.get("conversation_id") and s["conversation_id"] != s.get("session_id"):
+        bits.append(f'conv:{s["conversation_id"]}')
     if s.get("directory"):
         bits.append(s["directory"])
     return indent + " · ".join(str(b) for b in bits)
