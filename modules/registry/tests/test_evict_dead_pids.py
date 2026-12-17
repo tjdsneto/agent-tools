@@ -24,6 +24,43 @@ def test_evict_dead_pids_archives_and_removes(tmp_registry, monkeypatch):
     assert any(e["session"]["session_id"] == "dead-one" for e in events)
 
 
+def test_evict_dead_pids_keeps_live_agy_and_evicts_after_exit(tmp_registry, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from agent_registry import lifecycle, session_state
+
+    alive = {1001: True, 1002: True}
+    monkeypatch.setattr("agent_registry.transport.pid_alive", lambda pid: alive.get(pid, False))
+
+    lifecycle.ensure("agy", "ana-autopilot-1", "/tmp/auto", conversation_id="conv-1", pid=1001)
+    lifecycle.ensure("agy", "agy-interactive-1", "/tmp/inter", pid=1002)
+
+    # Simulate rare pinging (45 minutes old, still within the 1h stale threshold).
+    old_ping = (datetime.now(timezone.utc) - timedelta(minutes=45)).isoformat()
+
+    def _age(reg):
+        for s in reg.sessions:
+            s.last_ping = old_ping
+
+    store.transact(_age)
+
+    assert ops.evict_dead_pids() == []
+    live_ids = {s.session_id for s in store.load().sessions}
+    assert live_ids == {"ana-autopilot-1", "agy-interactive-1"}
+
+    # Once both processes exit, evict_dead_pids archives them and clears their sidecars.
+    alive[1001] = False
+    alive[1002] = False
+    removed = ops.evict_dead_pids()
+    assert {r["session_id"] for r in removed} == {"ana-autopilot-1", "agy-interactive-1"}
+    assert store.load().sessions == []
+    assert session_state.read_state("agy", "ana-autopilot-1") is None
+    assert session_state.read_state("agy", "agy-interactive-1") is None
+    archived_ids = {
+        e["session"]["session_id"] for e in archive.list_events(reason="dead_pid", limit=10)
+    }
+    assert {"ana-autopilot-1", "agy-interactive-1"} <= archived_ids
+
+
 def test_title_update_without_touch_ping_keeps_last_ping(tmp_registry):
     sess = ops.register(agent_type="claude", session_id="t1", directory="/tmp")
     before = store.load().sessions[0].last_ping

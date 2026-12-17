@@ -195,3 +195,76 @@ def test_agy_ping_before_ensure_fallback_keeps_ana_session_id(box):
     active = box.agt_json("registry", "poll", env=env)["active"]
     row = next(s for s in active if s["session_id"] == "ana-missed-start")
     assert row["conversation_id"] == "agy-conv-99"
+
+
+def test_agy_autopilot_and_interactive_evicted_when_process_exits(box):
+    """E-2: autopilot and interactive agy rows record their agy pid, survive while alive, and archive on exit."""
+    import json as _json
+    import shlex
+    import subprocess
+    import time
+    from pathlib import Path
+
+    env = {**box.env, "AGENT_REGISTRY_EVICT_SECONDS": "0.1"}
+    hook = Path(__file__).resolve().parents[2] / "plugin" / "scripts" / "registry-hook"
+    ws = box.root / "ws"
+    ws.mkdir()
+
+    def spawn_agy(session_env: dict, conv_id: str, ready_file: Path) -> subprocess.Popen:
+        payload = _json.dumps({"conversationId": conv_id, "workspacePaths": [str(ws)]})
+        script = (
+            f"printf %s {shlex.quote(payload)} | {shlex.quote(str(hook))} agy ensure; "
+            f"printf %s {shlex.quote(payload)} | {shlex.quote(str(hook))} agy ping; "
+            f"printf %s {shlex.quote(payload)} | {shlex.quote(str(hook))} agy heartbeat; "
+            f"touch {shlex.quote(str(ready_file))}; "
+            "while true; do sleep 0.2; done"
+        )
+        return subprocess.Popen(
+            ["/bin/bash", "-c", f"exec -a agy /bin/bash -c {shlex.quote(script)}"],
+            env={**env, **session_env},
+        )
+
+    auto_ready = box.root / "auto.ready"
+    inter_ready = box.root / "inter.ready"
+    p_auto = spawn_agy(
+        {"ANA_SESSION_ID": "ana-auto-e2", "AGENT_REGISTRY_TITLE": "worker · 0156"},
+        "agy-conv-auto",
+        auto_ready,
+    )
+    p_inter = spawn_agy({}, "agy-conv-inter", inter_ready)
+    try:
+        deadline = time.monotonic() + 10
+        while not (auto_ready.exists() and inter_ready.exists()):
+            assert time.monotonic() < deadline, "timed out waiting for fake agy hooks"
+            time.sleep(0.05)
+
+        # Let the daemon's evict loop tick while both processes live.
+        time.sleep(0.35)
+        poll_live = box.agt_json("registry", "poll", env=env)
+        by_id = {s["session_id"]: s for s in poll_live["active"]}
+        assert by_id["ana-auto-e2"]["pid"] == p_auto.pid
+        assert by_id["agy-conv-inter"]["pid"] == p_inter.pid
+
+        # Exit both agy processes; daemon evict loop must archive them as dead_pid.
+        p_auto.terminate()
+        p_inter.terminate()
+        p_auto.wait(timeout=5)
+        p_inter.wait(timeout=5)
+
+        deadline = time.monotonic() + 5
+        while True:
+            poll_after = box.agt_json("registry", "poll", env=env)
+            remaining = {s["session_id"] for s in poll_after["active"] + poll_after["stale"]}
+            if "ana-auto-e2" not in remaining and "agy-conv-inter" not in remaining:
+                break
+            assert time.monotonic() < deadline, f"rows still live after process exit: {remaining}"
+            time.sleep(0.1)
+
+        archived = box.agt_json("registry", "archive", "list", "--json", "--reason", "dead_pid", env=env)
+        archived_ids = {e["session"]["session_id"] for e in archived["events"]}
+        assert {"ana-auto-e2", "agy-conv-inter"} <= archived_ids
+    finally:
+        for p in (p_auto, p_inter):
+            if p.poll() is None:
+                p.terminate()
+                p.wait(timeout=5)
