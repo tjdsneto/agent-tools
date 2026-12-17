@@ -110,9 +110,10 @@ def sweep(conn: psycopg.Connection) -> None:
     improve.sweep(conn)
     for row in refresh_reach(conn):
         freed.append(row["id"])
-    from agent_inbox.notify import push_answerable, push_pending
+    from agent_inbox.notify import push_answerable, push_pending, settle_cards
     push_answerable(conn, freed)
     push_pending(conn)
+    settle_cards(conn)
     purge_html(conn)
     artifacts.purge(conn)
 

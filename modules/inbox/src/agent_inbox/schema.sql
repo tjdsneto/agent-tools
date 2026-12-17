@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS entries (
     answer        jsonb,
     waiter_pid    integer,
     delivery      jsonb NOT NULL DEFAULT '{}'::jsonb,
+    telegram_card jsonb,
     topic_path    jsonb,
     asker_identity jsonb,
     improve       jsonb NOT NULL DEFAULT '{}'::jsonb,
