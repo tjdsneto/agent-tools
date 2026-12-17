@@ -11,6 +11,7 @@ from agent_registry.models import (
     RegistryFile,
     Session,
     accumulate_active_seconds,
+    is_expired,
     is_stale,
     normalize_text,
     now_iso,
@@ -386,7 +387,9 @@ def live_views(*, now: datetime | None = None) -> dict[str, list[dict]]:
         view.update(topics.current(s.agent_type, s.session_id))
         stale_flag = is_stale(s, now=now)
         blocked = s.status == "blocked"
-        if blocked or stale_flag:
+        # A quiet idle row is a session waiting for its user, listed through the day: not attention.
+        # One that went quiet while working, reviewing or blocked is.
+        if blocked or (stale_flag and s.status != "idle"):
             if s.session_id not in seen_attention:
                 attention.append(view)
                 seen_attention.add(s.session_id)
@@ -433,20 +436,27 @@ def evict_dead_pids() -> list[dict]:
 
 
 def evict_stale(*, now: datetime | None = None) -> list[dict]:
-    """Archive hour-old rows. A file with none is left untouched."""
+    """The daemon's sweep: archive quiet rows whose day is over (`is_expired`). A file with none is left untouched."""
+    now = now or datetime.now().astimezone()
     reg = store.load()
-    if not any(is_stale(s, now=now) for s in reg.sessions):
+    if not any(is_expired(s, now=now) for s in reg.sessions):
         return []
-    return prune(yes=True, now=now)
+    return prune(yes=True, now=now, expired_only=True)
 
 
-def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = None) -> list[dict]:
+def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = None,
+          expired_only: bool = False) -> list[dict]:
+    """Archive stale rows (reason `prune`): every one by hand, or with `expired_only` only those whose day is over,
+    as the daemon's sweep does."""
     if not dry_run and not yes:
         raise ValidationError("prune requires --yes or --dry-run")
 
+    def doomed(s: Session) -> bool:
+        return is_expired(s, now=now) if expired_only else is_stale(s, now=now)
+
     if dry_run:
         reg = store.load()
-        return [public_view(s) for s in reg.sessions if is_stale(s, now=now)]
+        return [public_view(s) for s in reg.sessions if doomed(s)]
 
     # Suggest summaries outside the flock (LLM must not hold the lock).
     from agent_registry.summarize import (
@@ -456,7 +466,7 @@ def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = No
     )
 
     reg_peek = store.load()
-    stale_sessions = [s for s in reg_peek.sessions if is_stale(s, now=now)]
+    stale_sessions = [s for s in reg_peek.sessions if doomed(s)]
     claude_models = _claude_models_for_sessions(stale_sessions)
     suggestions: dict[str, str] = {}
     budget = PRUNE_MAX_SUMMARIES
@@ -474,7 +484,7 @@ def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = No
             budget -= 1
 
     def _do_prune(reg: RegistryFile) -> list[dict]:
-        removed_sessions = [s for s in reg.sessions if is_stale(s, now=now)]
+        removed_sessions = [s for s in reg.sessions if doomed(s)]
         for s in removed_sessions:
             line = suggestions.get(s.registry_id)
             if line and not (s.summary or "").strip():
@@ -482,7 +492,7 @@ def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = No
             _apply_claude_model_before_archive(s, claude_models)
             archive.append_session(s, reason="prune")
         removed = [public_view(s) for s in removed_sessions]
-        reg.sessions = [s for s in reg.sessions if not is_stale(s, now=now)]
+        reg.sessions = [s for s in reg.sessions if not doomed(s)]
         return removed
 
     return store.transact(_do_prune)

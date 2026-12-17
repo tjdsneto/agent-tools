@@ -130,6 +130,21 @@ def is_stale(session: Session, *, now: datetime | None = None) -> bool:
     return (now - ping).total_seconds() > STALE_SECONDS
 
 
+def is_expired(session: Session, *, now: datetime | None = None) -> bool:
+    """Stale, and last pinged before the start of `now`'s day, in `now`'s own zone (local time by default).
+
+    A quiet row is a session waiting for its user, so it stays listed through the day it was used. It leaves
+    earlier only on a real end: the `end` hook unregisters it, or its process dies (`dead_pid`).
+    """
+    now = now or datetime.now().astimezone()
+    if not is_stale(session, now=now):
+        return False
+    ping = _parse_iso(session.last_ping)
+    if ping.tzinfo is None:
+        ping = ping.replace(tzinfo=timezone.utc)
+    return ping < now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
 def accumulate_active_seconds(
     prev_last_ping: str, now_ts: str, active_seconds: float, *, gap_limit: int
 ) -> float:

@@ -1145,7 +1145,7 @@ def _evict_loop() -> None:
 
 
 def start_background() -> None:
-    """Watch the registry file and archive hour-old rows. One pair per process."""
+    """Watch the registry file, and archive dead-pid rows and quiet rows whose day is over. One pair per process."""
     global _background_started, _feed_signature
     with _feed_condition:
         if _background_started:
