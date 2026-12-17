@@ -5,13 +5,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FIXTURE="$(mktemp -d)"
 trap 'rm -rf "$FIXTURE"' EXIT
 export HOME="$FIXTURE/home"
+export XDG_CONFIG_HOME="$HOME/.config"
+unset AGT_OPC_HOME
 export AGENT_TOOLS_BIN_DIR="$HOME/custom bin"
 export PATH="$FIXTURE/stubs:/usr/bin:/bin"
 REPO="$FIXTURE/repo"
 BIN="$AGENT_TOOLS_BIN_DIR"
 
-mkdir -p "$REPO/scripts" "$BIN" "$FIXTURE/stubs"
+mkdir -p "$REPO/scripts" "$REPO/modules" "$BIN" "$FIXTURE/stubs"
 cp -R "$ROOT/install.sh" "$ROOT/agt" "$ROOT/shims" "$REPO/"
+cp -R "$ROOT/modules/opc" "$REPO/modules/"
 printf '#!/usr/bin/env bash\nprintf "unused\\n"\n' > "$REPO/scripts/manifest"
 for command in launchctl tailscale session-waker; do
   printf '#!/usr/bin/env bash\nexit 99\n' > "$FIXTURE/stubs/$command"
@@ -36,7 +39,7 @@ fail() {
 # The Tailscale stub succeeds so the current installer's unrelated setup can finish.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$FIXTURE/stubs/tailscale"
 for run in first second; do
-  bash "$REPO/install.sh" > "$FIXTURE/stdout" 2> "$FIXTURE/stderr"
+  bash "$REPO/install.sh" > "$FIXTURE/stdout" 2> "$FIXTURE/stderr" || fail "install.sh failed on $run run"
   [ "$(readlink "$BIN/agent-registry")" = "$REPO/shims/agent-registry" ] || fail "missing command on $run run"
   [ "$(readlink "$BIN/agt")" = '../../repo/agt/agt' ] || fail "matching link changed"
   [ ! -L "$BIN/session-waker" ] && [ -x "$BIN/session-waker" ] &&
