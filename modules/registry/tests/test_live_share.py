@@ -127,8 +127,10 @@ def test_stale_rows_are_sampled_once_for_concurrent_pollers(tmp_registry, monkey
     _isolate(monkeypatch)
     # Hold the rows in the registry: this test is about the live walk, not the evictor.
     monkeypatch.setattr("agent_registry.daemon.ops.evict_stale", lambda **kwargs: [])
+    # Working rows that went quiet are both stale and attention, so each list walks them.
     for i in range(60):
-        ops.register(agent_type="cursor", session_id=f"old-{i}", directory="/p", title="t")
+        row = ops.register(agent_type="cursor", session_id=f"old-{i}", directory="/p", title="t")
+        ops.update(row.registry_id, status="working")
     _age_rows("old-")
     sampled = []
     real_attach = usage.attach_usage

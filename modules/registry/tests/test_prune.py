@@ -30,3 +30,35 @@ def test_prune_yes_deletes_stale(tmp_registry):
 def test_prune_without_yes_raises(tmp_registry):
     with pytest.raises(ops.ValidationError):
         ops.prune(dry_run=False, yes=False)
+
+
+def test_evict_stale_keeps_quiet_rows_used_today(tmp_registry):
+    """The daemon's sweep archives a quiet row only once its day is over (in `now`'s zone), not an hour after its
+    last ping: a session used today stays listed until it really ends or the day does."""
+    from datetime import timedelta
+    from agent_registry import archive
+    brt = timezone(timedelta(hours=-3))
+    for sid in ("today", "yesterday", "late"):
+        ops.register(agent_type="cursor", session_id=sid, directory=f"/{sid}")
+    _age("today", "2026-09-24T09:00:00-03:00")
+    _age("yesterday", "2026-09-23T22:00:00-03:00")
+    _age("late", "2026-09-24T00:10:00-03:00")
+    removed = ops.evict_stale(now=datetime(2026, 9, 24, 20, 0, tzinfo=brt))
+    assert [x["session_id"] for x in removed] == ["yesterday"]
+    assert sorted(s.session_id for s in store.load().sessions) == ["late", "today"]
+    assert [(e["reason"], e["session"]["session_id"]) for e in archive.read_events()] == [("prune", "yesterday")]
+    # The first sweep of the next day archives what was quiet; a row pinged within the hour stays.
+    _age("late", "2026-09-24T23:50:00-03:00")
+    removed = ops.evict_stale(now=datetime(2026, 9, 25, 0, 20, tzinfo=brt))
+    assert [x["session_id"] for x in removed] == ["today"]
+    assert [s.session_id for s in store.load().sessions] == ["late"]
+
+
+def test_prune_by_hand_still_takes_every_stale_row(tmp_registry):
+    """`agt registry prune --yes` is an explicit clear-out: every row quiet for an hour goes, today's included."""
+    from datetime import timedelta
+    brt = timezone(timedelta(hours=-3))
+    ops.register(agent_type="cursor", session_id="today", directory="/a")
+    _age("today", "2026-09-24T09:00:00-03:00")
+    removed = ops.prune(dry_run=False, yes=True, now=datetime(2026, 9, 24, 20, 0, tzinfo=brt))
+    assert [x["session_id"] for x in removed] == ["today"]
