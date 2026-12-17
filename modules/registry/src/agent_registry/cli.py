@@ -292,6 +292,16 @@ def _launch_pid(agent_type: str) -> int | None:
     return None
 
 
+def _agy_pid(agent_type: str) -> int | None:
+    """The agy process this hook runs under, so dead-pid eviction tracks its lifetime."""
+    if agent_type != "agy":
+        return None
+    try:
+        return launch.find_agy_pid(os.getpid())
+    except Exception:
+        return None
+
+
 def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
     cmd = args.cmd
     if cmd == "register":
@@ -349,8 +359,11 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
     if cmd == "prune":
         return "prune", {"dry_run": args.dry_run or not args.yes, "yes": args.yes}
     if cmd == "ensure":
+        addr = _address(args)
+        if addr["pid"] is None:
+            addr["pid"] = _agy_pid(args.agent_type)
         parent = args.parent_session or _parent_from_process(
-            args.agent_type, args.session_id, getattr(args, "pid", None)
+            args.agent_type, args.session_id, addr["pid"]
         )
         # The hook runs inside the agent's process tree, so a session wake started carries WAKE_ENV.
         record_launch = os.environ.get(WAKE_ENV) != "1"
@@ -366,9 +379,12 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "no_replace": args.no_replace,
             "record_launch": record_launch,
             "launch_pid": _launch_pid(args.agent_type) if record_launch else None,
-            **_address(args),
+            **addr,
         }
     if cmd == "heartbeat":
+        addr = _address(args)
+        if addr["pid"] is None:
+            addr["pid"] = _agy_pid(args.agent_type)
         return "heartbeat", {
             "agent_type": args.agent_type,
             "session_id": args.session_id,
@@ -377,7 +393,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "provider": args.provider,
             "conversation_id": args.conversation_id,
             "status": args.status,
-            **_address(args),
+            **addr,
         }
     if cmd == "end":
         return "end", {"agent_type": args.agent_type, "session_id": args.session_id}
