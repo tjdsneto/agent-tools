@@ -1,0 +1,32 @@
+{
+  "title": "Qual jeito de responder chega mais perto da resposta boa?",
+  "summary": "Reescrevi o teste em português claro. Situação: duas horas pra preparar uma demo do inbox no celular amanhã. Abaixo estão a resposta boa e quatro versões. O quadro também está em linguagem simples.",
+  "detail": "## A situação\nVocê tem duas horas hoje. Amanhã de manhã mostra o inbox no celular.\n\nNa cabeça: domínios locais pela metade; aviso chato do Caveman; página do Visual Explainer ainda dizendo “só Cursor”; vontade de instalar Archify; vontade de testar o modo ADHD.\n\nPergunta: o que você faz agora, o que não faz, e o que deixa pra depois da demo?\n\n## Resposta boa (gabarito)\nAgora: cria uma pergunta de mentira no inbox (tudo na página) e responde no celular. Só corrige o Visual Explainer se amanhã for mostrar essa página.\n\nNão agora: Archify; caçar aviso do Caveman; sessão longa de estilo; fechar domínios locais (salvo se a demo precisar).\n\nDepois: teste curto de Caveman/ADHD; resto com calma.\n\nPor quê: amanhã o que quebra é inbox ilegível no telefone.\n\n## As quatro respostas\n**A — só conversation:** Explica o risco, manda ensaiar no telefone, mesmos cortes. Boa, mas demora a chegar na ação.\n\n**B — + ADHD:** Primeira linha já manda abrir o inbox e criar a pergunta de ensaio. Mesmos cortes. Mais fácil de executar.\n\n**C — + Caveman:** Curta. Mesma ideia, quase sem “por quê”.\n\n**D — + as duas:** Parece o B espremido. Juntar as duas não ajuda.\n\n## Minha opinião\nB chega mais perto da resposta boa. Se o gabarito estiver errado pra você (ex.: a demo é a página do Visual Explainer, não o inbox), escolhe “O gabarito está errado”.\n\nTexto completo das quatro respostas: tmp/0062-gold-ab-plain.md\n",
+  "control": {
+    "type": "choice",
+    "bridge": true,
+    "options": [
+      {
+        "id": "B",
+        "label": "B — mais perto da boa (ADHD)",
+        "recommended": true
+      },
+      {
+        "id": "A",
+        "label": "A — só conversation"
+      },
+      {
+        "id": "C",
+        "label": "C — Caveman"
+      },
+      {
+        "id": "D",
+        "label": "D — as duas"
+      },
+      {
+        "id": "gold-needs-edit",
+        "label": "O gabarito está errado"
+      }
+    ]
+  }
+}

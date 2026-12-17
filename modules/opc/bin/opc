@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+# opc — run the 1Password CLI through a persistent tmux session so auth is cached.
+#
+# Why: with 1Password desktop-app integration, `op` delegates auth to the app and
+# won't issue a reusable session token — so each fresh (non-interactive) shell would
+# re-prompt. But the app caches biometric approval *per shell process* for your
+# configured window. So we keep ONE long-lived shell (a tmux session) authorized:
+# the first call prompts (approve once), every later call is promptless — even from
+# an agent's separate short-lived shells, because the tmux server is a daemon that
+# outlives them.
+#
+# Usage:  opc <any op args>     e.g.  opc item get "<item>"
+#         opc read "op://<vault>/<item>/<field>"
+# Account: `account` in config.toml (see lib/config.sh), else op's own default. Override
+# with OPC_ACCOUNT, or by passing your own --account, which wins. Your own `op` is
+# untouched.
+set -euo pipefail
+
+# Find our own files through any symlink chain (shims/opc, a link in ~/.local/bin), so
+# lib/ is the one next to this file, never one next to a link.
+SOURCE="${BASH_SOURCE[0]}"
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  [ -L "$SOURCE" ] || break
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SELF_DIR="$(cd "$(dirname "$SOURCE")" 2>/dev/null && pwd -P)" || SELF_DIR=""
+MOD_DIR="$(cd "$SELF_DIR/.." 2>/dev/null && pwd -P)" || MOD_DIR=""
+
+CONF=""
+if [ -r "$MOD_DIR/lib/config.sh" ]; then
+  . "$MOD_DIR/lib/config.sh"
+  CONF="$(opc_config_file)"
+fi
+
+# `+set`, deliberately: an explicitly EMPTY OPC_ACCOUNT means "force no account at
+# all" and let op's own configured default win. Only an *unset* variable takes the
+# config's account. bin/op (the shim) depends on this — standing in for `op` means it
+# must not silently retarget which account a caller's request lands on.
+if [ "${OPC_ACCOUNT+set}" = set ]; then
+  ACCT="$OPC_ACCOUNT"
+else
+  ACCT=""
+  if [ -n "$CONF" ]; then ACCT="$(opc_config_get account "$CONF" 2>/dev/null)" || ACCT=""; fi
+fi
+SESSION="${OPC_TMUX:-opc}"
+command -v tmux >/dev/null 2>&1 || { echo "opc: tmux not installed (brew install tmux)" >&2; exit 127; }
+
+# The genuine op binary, by absolute path. bin/op shadows `op` on PATH — including
+# inside our own tmux session, which inherits it — and bin/op's job is to call *us*,
+# so a bare `op` here would be an unbounded loop. Absolute path makes that structurally
+# impossible; the OP_SHIM_OFF prefix added to the command below is the second brake.
+if [ -r "$MOD_DIR/lib/op-real.sh" ]; then . "$MOD_DIR/lib/op-real.sh"; fi
+if declare -f op_real_path >/dev/null 2>&1; then
+  REAL_OP="$(op_real_path "$SELF_DIR" 2>/dev/null)" || REAL_OP=""
+else
+  REAL_OP=""
+fi
+# Bare `op` as the last resort: still correct, because OP_SHIM_OFF makes the shim
+# stand down. Only weaker in that it relies on the env rather than on the path.
+[ -n "$REAL_OP" ] || REAL_OP="op"
+
+# management verbs (not real op subcommands, so safe to intercept)
+case "${1:-}" in
+  status)
+    if tmux has-session -t "$SESSION" 2>/dev/null; then
+      echo "opc: session '$SESSION' up (account ${ACCT:-<op default>}). Watch: tmux attach -t $SESSION"
+    else
+      echo "opc: no session yet — first 'opc <op args>' creates it and prompts once."
+    fi
+    if [ -n "$CONF" ] && [ -f "$CONF" ]; then
+      echo "opc: config $CONF"
+    else
+      echo "opc: no config at ${CONF:-<opc lib missing>} (AGT_OPC_HOME moves it); defaults apply"
+    fi
+    exit 0 ;;
+  reset|stop)
+    tmux kill-session -t "$SESSION" 2>/dev/null \
+      && echo "opc: session '$SESSION' killed — next call re-auths." \
+      || echo "opc: no session to reset."
+    exit 0 ;;
+  log)
+    # Read the bin/op shim's decision log: which `op` calls were proxied here and
+    # which went straight to the real CLI, and why.
+    #   opc log        last 40 lines      opc log 200   last 200
+    #   opc log -f     follow live        opc log path  print the path only
+    shift
+    LOGFILE="${OP_SHIM_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/op-shim.log}"
+    if [ "${1:-}" = "path" ]; then echo "$LOGFILE"; exit 0; fi
+    if [ "$LOGFILE" = "0" ]; then echo "opc: shim logging is disabled (OP_SHIM_LOG=0)."; exit 0; fi
+    if [ ! -f "$LOGFILE" ]; then
+      echo "opc: no shim log yet at $LOGFILE (nothing has called \`op\` since it was installed)."
+      exit 0
+    fi
+    case "${1:-}" in
+      -f|--follow) exec tail -f "$LOGFILE" ;;
+      '')          exec tail -n 40 "$LOGFILE" ;;
+      *)           exec tail -n "$1" "$LOGFILE" ;;
+    esac ;;
+esac
+
+# ─── Serialize: one tmux shell means one call at a time ──────────────────────
+# Every call shares ONE shell, because that is precisely what keeps the 1Password
+# approval alive — a second window would be a second process and a second prompt.
+# So concurrency can't be solved by parallelising; it has to be a queue. Without
+# one, two overlapping calls type into the same pane and each ends up reading the
+# other's fifo. `mkdir` is atomic on every filesystem we care about, so it's the lock.
+LOCK="${TMPDIR:-/tmp}/opc-${SESSION}.lock"
+LOCK_HELD=""; RUNDIR=""; wd=""; er=""
+cleanup() {
+  if [ -n "$wd" ]; then kill "$wd" 2>/dev/null || true; fi
+  if [ -n "$er" ]; then kill "$er" 2>/dev/null || true; fi
+  if [ -n "$RUNDIR" ]; then rm -rf "$RUNDIR"; fi
+  if [ -n "$LOCK_HELD" ]; then rm -rf "$LOCK"; fi
+  return 0
+}
+trap cleanup EXIT INT TERM
+
+for _ in $(seq 1 600); do          # up to 60s waiting our turn
+  if mkdir "$LOCK" 2>/dev/null; then LOCK_HELD=1; echo $$ > "$LOCK/pid"; break; fi
+  # Reap a lock whose owner is gone (killed before its trap could run), so one
+  # crashed call can't wedge every later one.
+  owner="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then rm -rf "$LOCK"; fi
+  sleep 0.1
+done
+if [ -z "$LOCK_HELD" ]; then
+  echo "opc: timed out waiting for another opc call to release the tmux shell" >&2
+  echo "opc: if nothing else is running, clear it with: rm -rf $LOCK" >&2
+  exit 125
+fi
+
+# ensure the persistent, authorized session exists
+tmux has-session -t "$SESSION" 2>/dev/null || tmux new-session -d -s "$SESSION"
+
+# ─── Recover a pane an earlier caller left busy ──────────────────────────────
+# A caller killed mid-call (a credential hook's timeout, Ctrl-C, SIGKILL) leaves its
+# command running in the pane: usually a forked shell blocked forever opening a fifo
+# whose reader is gone. Every later call is then typed into that busy pane, never
+# runs, and never shows a 1Password prompt — the shell is stuck before op even starts.
+# Holding the lock means no live opc call owns the pane, so anything in the
+# foreground now is a leftover. "Busy" = the terminal's foreground process group is
+# not the shell's own (opc always runs an external op, so its work is a child job).
+pane_busy() {
+  local ppid fg pg
+  ppid="$(tmux display-message -p -t "$SESSION" '#{pane_pid}' 2>/dev/null)" || return 1
+  [ -n "$ppid" ] || return 1
+  read -r pg fg < <(ps -o pgid=,tpgid= -p "$ppid" 2>/dev/null) || return 1
+  [ -n "$fg" ] && [ "$fg" != "$pg" ]
+}
+if pane_busy; then
+  # Ctrl-C ends the leftover job and makes the tty discard keystrokes typed into it
+  # meanwhile, so stale commands pointing at dead fifos don't run and wedge it again.
+  echo "opc: pane busy with a leftover call — interrupting it" >&2
+  tmux send-keys -t "$SESSION" C-c
+  for _ in $(seq 1 30); do pane_busy || break; sleep 0.1; done
+  if pane_busy; then
+    # Still stuck: start over. Costs one fresh 1Password approval on the next call.
+    echo "opc: pane still busy — recreating session '$SESSION' (expect one approval)" >&2
+    tmux kill-session -t "$SESSION" 2>/dev/null || true
+    tmux new-session -d -s "$SESSION"
+  fi
+fi
+
+# Run dirs of killed callers are never cleaned by their trap. They hold only empty
+# fifos (no secret ever lands on disk), so sweep ones older than an hour.
+find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'opc.??????' -mmin +60 -exec rm -rf {} + 2>/dev/null || true
+
+RUNDIR="$(mktemp -d "${TMPDIR:-/tmp}/opc.XXXXXX")"
+out="$RUNDIR/out"; err="$RUNDIR/err"; done="$RUNDIR/done"
+
+# The payload channel is a FIFO, not a regular file, so a fetched secret NEVER
+# lands on disk. mkfifo creates a filesystem *name* with no storage behind it:
+# bytes move kernel-buffer to kernel-buffer between the two processes and no block
+# is ever allocated, so there is nothing to persist, recover, or sweep up after.
+#
+# Why a named pipe rather than an ordinary pipe: op has to run inside the detached
+# tmux session, because that separation is exactly what keeps the 1Password app's
+# per-process approval alive across our short-lived shells. Two unrelated processes
+# have no parent/child pipe to share, and `tmux send-keys` is write-only — so they
+# need a name to meet at. This is that name, minus the disk.
+#
+# Encrypting a regular file instead would be strictly worse: the key would have to
+# travel to the tmux side too (via send-keys, i.e. into argv and pane history), and
+# anyone who can read a 0700 temp file can read our argv, env, and tmux history
+# just as easily. It would add key management and a garbled-output failure mode to
+# buy a property the FIFO gives for free.
+#
+# stdout and stderr get SEPARATE fifos. Folding them together (`2>&1`) was fine while
+# opc was only ever typed by hand, but it makes opc unusable as a stand-in for `op`:
+# a caller doing `op item get x 2>/dev/null | jq` would be handed 1Password's error
+# text as though it were the JSON it asked for.
+mkfifo -m 600 "$out" "$err" || {
+  echo "opc: could not create the fifos under $RUNDIR" >&2
+  exit 1
+}
+
+# build a safely-quoted command; default the account; capture output + exit code.
+# A caller-supplied --account OVERRIDES the default rather than being duplicated —
+# `opc --account <other>.1password.com read op://…` has to hit that other account,
+# and op errors on the flag twice. OPC_ACCOUNT still applies when the caller says
+# nothing.
+inject_account=1
+# An empty ACCT means the caller (typically bin/op) wants op's own default account.
+if [ -z "$ACCT" ]; then inject_account=0; fi
+for a in "$@"; do
+  case "$a" in
+    --account|--account=*) inject_account=0; break ;;
+  esac
+done
+
+# OP_SHIM_OFF tells bin/op to stand down, so nothing in this pane that reaches op by
+# name can bounce back into the shim and call us again. REAL_OP is already absolute,
+# which makes that loop impossible anyway — belt and braces on an unbounded loop.
+cmd="OP_SHIM_OFF=1 $(printf '%q' "$REAL_OP")"
+if [ "$inject_account" -eq 1 ]; then cmd+=" --account $(printf '%q' "$ACCT")"; fi
+for a in "$@"; do cmd+=" $(printf '%q' "$a")"; done
+cmd+=" >$(printf '%q' "$out") 2>$(printf '%q' "$err"); echo EXIT\$? >$(printf '%q' "$done")"
+
+tmux send-keys -t "$SESSION" "$cmd" Enter
+
+# Opening a FIFO blocks until the other end opens, which is the one way this can
+# hang: if the tmux session is wedged and never runs the command, nothing ever
+# opens the write end. Watchdog — after 120s, open and close the write end
+# ourselves so the reader below sees EOF instead of waiting forever.
+#
+# Note this only rescues the never-started case. Once op HAS opened the fifo, its
+# close is what ends the read, so a pending 1Password approval keeps us waiting —
+# deliberately. That is the same block plain `op` would give you, and better than
+# a fixed 120s cap, which would abandon prompts the user was about to approve.
+#
+# Unblocks stderr BEFORE stdout: the reader below finishes when stdout EOFs, and we
+# only stop the watchdog after that, so err has to already be released or we could
+# kill the watchdog between its two writes and hang waiting on the stderr drain.
+( for _ in $(seq 1 240); do [ -f "$done" ] && exit 0; sleep 0.5; done
+  : > "$err" 2>/dev/null; : > "$out" 2>/dev/null ) &
+wd=$!
+
+# Both fifos are drained CONCURRENTLY. Reading them one after the other would
+# deadlock: if we finished stdout first and op had written more than a pipe buffer
+# (~64KB) to stderr, op would be blocked on a reader that doesn't exist yet, so it
+# would never exit and stdout would never EOF.
+cat "$err" >&2 &
+er=$!
+
+# Stream the fifo straight to stdout — no shell variable in between, so output is
+# byte-exact (command substitution would eat trailing newlines) and the secret is
+# never even held in opc's own memory.
+cat "$out" || true
+wait "$er" 2>/dev/null || true
+er=""
+kill "$wd" 2>/dev/null || true
+wait "$wd" 2>/dev/null || true
+
+# The exit code is not secret, so it rides a plain file. It is written just after
+# op's redirect closes, so it can lag the read by a hair — give it a moment.
+for _ in $(seq 1 20); do [ -f "$done" ] && break; sleep 0.1; done
+if [ ! -f "$done" ]; then
+  echo "opc: no result — the tmux session may be wedged (watch it: tmux attach -t $SESSION)" >&2
+  exit 124
+fi
+
+code="$(sed 's/^EXIT//' "$done" 2>/dev/null)"
+exit "${code:-0}"

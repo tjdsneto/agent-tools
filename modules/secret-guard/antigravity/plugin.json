@@ -1,0 +1,5 @@
+{
+  "name": "secret-guard",
+  "description": "Blocks a shell command that would print a secret file's contents into the transcript.",
+  "version": "0.1.0"
+}

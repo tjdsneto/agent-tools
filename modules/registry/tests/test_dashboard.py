@@ -330,3 +330,121 @@ def test_board_renders_intent_and_topic(tmp_registry):
     # agent-written titles go through esc()
     assert "esc(intent)" in script and "esc(topic)" in script
     assert "intent-line" in home[: home.index("<script")]
+
+
+def test_linked_session_lookup_includes_live_idle_and_archived_sessions(tmp_registry, capsys):
+    from agent_registry import cli, topics
+
+    live = ops.register(agent_type="cursor", session_id="live", directory="/projects/one")
+    ops.update(live.registry_id, status="working")
+    topics.set_intent("cursor", "live", "Prepare release")
+    ops.register(agent_type="cursor", session_id="idle", directory="/projects/two", title="Waiting")
+    ended = ops.register(agent_type="cursor", session_id="ended", directory="/projects/three", title="Finished")
+    ops.unregister(ended.registry_id)
+
+    with make_server("127.0.0.1", 0) as httpd:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{httpd.server_address[1]}"
+        try:
+            with urllib.request.urlopen(f"{url}/api/sessions?id=live&id=idle&id=ended&id=missing") as response:
+                sessions = json.load(response)["sessions"]
+            assert {sid: row["state"] for sid, row in sessions.items()} == {
+                "live": "live", "idle": "idle", "ended": "ended",
+            }
+            assert sessions["live"] == {
+                "session_id": "live", "agent_type": "cursor", "project": "one",
+                "title": "Prepare release", "last_ping": sessions["live"]["last_ping"], "state": "live",
+            }
+            assert sessions["live"]["last_ping"] and sessions["ended"]["last_ping"]
+            assert sessions["idle"]["title"] == "Waiting"
+            with urllib.request.urlopen(f"{url}/?session=ended") as response:
+                board = response.read().decode()
+            assert 'id="linked-session"' in board
+            assert 'new URLSearchParams(location.search).get("session")' in board
+            assert cli.main(["session-origins", "--", "live", "idle", "ended", "missing"]) == 0
+            assert json.loads(capsys.readouterr().out) == {"sessions": sessions}
+        finally:
+            httpd.shutdown()
+
+
+def test_board_linked_session_uses_matching_status_dot_on_old_daemon():
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    from agent_registry.dashboard import _STATIC_DIR
+
+    script = (_STATIC_DIR / "dashboard.html").read_text()
+    functions = "\n".join(
+        ("async " if name in {"lookupLinkedSession", "renderLinkedSession", "poll"} else "")
+        + _js_function(script, name)
+        for name in (
+            "dotStatus", "linkedSessionFromBoard", "lookupLinkedSession",
+            "showLinkedSession", "renderLinkedSession", "poll",
+        )
+    )
+    program = f"""
+        {functions}
+        const assert = require("node:assert/strict");
+        const stale = {{session_id: "stale", status: "blocked"}};
+        const live = {{
+            attention: [{{session_id: "blocked", status: "blocked"}}, stale],
+            stale: [stale],
+        }};
+        const recentArchive = {{ events: [] }};
+        let liveData = live, archiveData = recentArchive;
+        let linkedSession = "blocked", linkedLookupPending = false, linkedArchiveResult;
+        let lastOkAt, pollOk, pollAgain = false, polling = false, revealed = false;
+        let finishHistory, historyRequests = 0, targetedRequests = 0, liveRequests = 0;
+        const watchdog = setTimeout(() => assert.fail("poll waited for the full archive"), 1000);
+        const history = new Promise(resolve => {{ finishHistory = resolve; }});
+        const panel = {{classList: {{remove() {{}}}}}};
+        const document = {{getElementById: () => panel}};
+        const rowHtml = (session, opts) => opts.statusLabel + ":" + dotStatus(session, opts.where);
+        const fetch = async () => {{ targetedRequests++; return {{ok: false, status: 404}}; }};
+        const fetchJson = async (url) => {{
+            if (url === "/api/live") {{ liveRequests++; return live; }}
+            if (url === "/api/archive?limit=100") return recentArchive;
+            assert.equal(url, "/api/archive?limit=" + Number.MAX_SAFE_INTEGER);
+            historyRequests++;
+            return history;
+        }};
+        const reveal = () => {{ revealed = true; }};
+        const noop = () => {{}};
+        const clearError = noop, renderProjects = noop, renderOpen = noop,
+            renderClosed = noop, renderArchive = noop, updateFresh = noop;
+        const showError = (...args) => assert.fail(args.join(" "));
+        (async () => {{
+            await renderLinkedSession();
+            assert.match(panel.innerHTML, /live:working/);
+            assert.equal(linkedSessionFromBoard("stale").state, "idle");
+            assert.equal(targetedRequests, 0);
+
+            linkedSession = "ended";
+            await poll();
+            assert.equal(revealed, true);
+            assert.match(panel.innerHTML, /Loading session details/);
+            await poll();
+            assert.equal(liveRequests, 2);
+            assert.equal(historyRequests, 1);
+
+            finishHistory({{events: [{{session: {{session_id: "ended"}}}}]}});
+            await new Promise(setImmediate);
+            assert.match(panel.innerHTML, /ended:archive/);
+            await poll();
+            await poll();
+            assert.equal(targetedRequests, 1);
+            assert.equal(historyRequests, 1);
+            assert.match(panel.innerHTML, /ended:archive/);
+            clearTimeout(watchdog);
+        }})().catch(error => {{
+            console.error(error);
+            process.exitCode = 1;
+        }});
+    """
+    result = subprocess.run([node, "-e", program], text=True, capture_output=True, timeout=5)
+    assert result.returncode == 0, result.stderr

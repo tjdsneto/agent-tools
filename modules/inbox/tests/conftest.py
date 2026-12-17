@@ -47,6 +47,7 @@ def fake_registry(monkeypatch):
     """Tests never shell out to the agent registry."""
     fake = FakeRegistry()
     monkeypatch.setattr("agent_inbox.topics.registry", fake)
+    monkeypatch.setattr("agent_inbox.reach.REGISTRY_BOARD", "http://127.0.0.1:0")
     yield fake
     topics.drain()  # before monkeypatch restores the real registry for a queued note
 

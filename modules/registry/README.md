@@ -60,13 +60,13 @@ Hooks (`ensure` / `heartbeat` / `end`) are unchanged. Archiving happens inside o
 4. **self** — owner lookup: return full session JSON (including `registry_id`) from sidecar, for `update`.
 5. **update** — change status, summary, issue, PR, branch, directory, goflow timer, or parent session.
 6. **list** — show active vs stale sessions (human-readable or JSON; never includes `registry_id`).
-7. **prune** — move stale sessions (no ping for >1 hour) out of the live registry into `archive.jsonl` (does not hard-delete).
+7. **prune** — move stale sessions (no ping for >1 hour) out of the live registry into `archive.jsonl` (does not hard-delete). The daemon's own sweep is gentler: see below.
 
 Low-level verbs still available: **register**, **ping**, **unregister** (prefer ensure/heartbeat/end so the sidecar stays consistent). Unregister and replace also append to the archive.
 
 **Statuses:** `idle`, `working`, `reviewing`, `blocked`
 
-**Stale threshold:** 3600 seconds (1 hour) since last ping.
+**Stale threshold:** 3600 seconds (1 hour) since last ping. A stale row is quiet, not gone: it is a session waiting for its user, so `list` and `poll` keep it under `stale` through the day it was last used, and `attention` counts it only when it went quiet while not `idle`. A session leaves the live registry earlier only on a real end: the `end` hook unregisters it, or the daemon finds its process dead (`dead_pid`). The daemon archives the rest (reason `prune`) once their day is over, in local time, after the hour without a ping.
 
 **Archive reasons:** `unregister`, `prune`, `replace`, `dead_pid`.
 
@@ -333,7 +333,7 @@ Output:
 
 ### prune
 
-Move stale sessions (last ping older than 1 hour) out of the live registry into `archive.jsonl` (reason `prune`). Does **not** hard-delete history — use `archive purge` for retention.
+Move stale sessions (last ping older than 1 hour) out of the live registry into `archive.jsonl` (reason `prune`), today's quiet ones included. The daemon's sweep archives only quiet rows whose day is over. Does **not** hard-delete history — use `archive purge` for retention.
 
 Preview what would be archived (default when `--yes` is omitted):
 
@@ -444,7 +444,7 @@ For integration patterns (when to register, ping cadence, field conventions), se
 ~/projects/agent-tools/modules/registry/plugin/skills/agent-registry/SKILL.md
 ```
 
-Install hooks + skill symlink: `~/projects/agent-tools/modules/registry/plugin/install`.
+Install hooks + skill symlink: `modules/registry/plugin/install` (the repo's `install.sh` runs it).
 
 ## Development
 

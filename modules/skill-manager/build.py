@@ -10,8 +10,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import lifecycle
+
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
+LIFECYCLE = lifecycle.DATA
 
 
 def merge_payload() -> dict:
@@ -23,6 +26,11 @@ def merge_payload() -> dict:
     inventory = json.loads(inventory_path.read_text())
     taxonomy = json.loads(taxonomy_path.read_text())
     inventory["functional_groups"] = taxonomy
+    # Lifecycle kind (scaffold / knowledge / taste); `unknown` when data/lifecycle.json has no entry.
+    inventory["lifecycle_not_present"] = lifecycle.annotate(
+        inventory["skills"], lifecycle.load(LIFECYCLE)
+    )
+    inventory["lifecycle_kinds"] = lifecycle.LABELS
 
     overrides = {
         "conversation": {
@@ -92,7 +100,7 @@ def merge_payload() -> dict:
 def main() -> int:
     try:
         inventory = merge_payload()
-    except FileNotFoundError as e:
+    except (FileNotFoundError, lifecycle.LifecycleError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 
@@ -131,8 +139,10 @@ def main() -> int:
         for name in sorted(g["skills"], key=str.casefold):
             s = by_name[name]
             sc = overrides.get(name, {}).get("scope", g["scope_proposal"])
+            kind = s["lifecycle"]["kind"]
+            kind_note = f" Ciclo de vida: **{kind}**." if kind != lifecycle.UNKNOWN else ""
             lines += [
-                f"- **`{name}`** — proposta: **{taxonomy['scope_labels'][sc]}**. "
+                f"- **`{name}`** — proposta: **{taxonomy['scope_labels'][sc]}**.{kind_note} "
                 f"{s['description'] or 'Sem descrição legível; conferir o arquivo original.'}"
             ]
         lines += [""]
@@ -158,6 +168,8 @@ def main() -> int:
                 "groups": len(taxonomy["groups"]),
                 "app_data": str(payload_path),
                 "scope_proposals": dict(scope_proposals),
+                "lifecycle": dict(Counter(s["lifecycle"]["kind"] for s in inventory["skills"])),
+                "lifecycle_not_present": inventory["lifecycle_not_present"],
             },
             ensure_ascii=False,
             indent=2,

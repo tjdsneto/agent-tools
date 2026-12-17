@@ -1,0 +1,19 @@
+{
+  "title": "Approve a separate lease for production picks?",
+  "summary": "Workers need to retain a production pick between steps and recover it after a crash. I recommend an additive Postgres table for those picks.",
+  "detail": "The current step lease is cleared when a step finishes, and the root can itself be a step. Reusing that lease would tie recovery of a whole production to the lifetime of one step. The new table would record the production, owning worker slot, pick time and lease expiry. Worker claims would check that ownership.\n\nThe worker would prepare the change and test it on disposable Postgres. Deployment stays with you: take the shared checkout claim, wait for productions to stop, apply the additive migration, then switch the worker and API to the reviewed versions. To roll back, stop the new worker and restore the prior worker and API. Leave the unused table in place, and clear stale pick rows before re-enabling the feature. The approved queue behavior stays as decided.",
+  "control": {
+    "type": "choice",
+    "options": [
+      {
+        "id": "approve",
+        "label": "Approve the additive pick table",
+        "recommended": true
+      },
+      {
+        "id": "hold",
+        "label": "Hold the redesign"
+      }
+    ]
+  }
+}

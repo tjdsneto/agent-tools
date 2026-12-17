@@ -431,3 +431,56 @@ def test_wake_cursor_resume_existing_session_without_record_bypasses(tmp_registr
 
     wake("t1", "m", runner=runner)
     assert "--force" in calls[0]
+
+
+def test_find_agy_pid_takes_nearest_agy_ancestor():
+    argvs = {
+        10: ["/bin/sh", "-c", "registry-hook agy ensure"],
+        11: ["/Users/tjdsneto/.local/bin/agy", "--print", "nested"],
+        12: ["/Applications/Antigravity.app/Contents/MacOS/Antigravity"],
+        13: ["/Users/tjdsneto/.local/bin/agy", "--print", "outer"],
+    }
+    assert launch.find_agy_pid(
+        9, ancestors_of=lambda pid: [10, 11, 12, 13], argv_of=argvs.get,
+    ) == 11
+    # Desktop IDE process is not `agy` CLI and is skipped.
+    assert launch.find_agy_pid(
+        9, ancestors_of=lambda pid: [10, 12], argv_of=argvs.get,
+    ) is None
+
+
+def test_find_agy_pid_stops_at_first_agy_in_ppid_walk(monkeypatch):
+    parents = {10: 11, 11: 12, 12: 13, 13: 1}
+    visited = []
+    argvs = {
+        11: ["/bin/sh", "-c", "registry-hook agy ensure"],
+        12: ["/Users/tjdsneto/.local/bin/agy", "-i"],
+        13: ["/Users/tjdsneto/.local/bin/agy", "--print"],
+    }
+
+    def fake_ppid(pid):
+        visited.append(pid)
+        return parents.get(pid)
+
+    monkeypatch.setattr(launch, "ppid_of", fake_ppid)
+    assert launch.find_agy_pid(10, argv_of=argvs.get) == 12
+    assert visited == [10, 11]
+
+
+def test_cli_agy_ensure_and_heartbeat_send_agy_pid(monkeypatch):
+    from agent_registry import cli, client
+
+    sent = []
+    monkeypatch.setattr(client, "call", lambda op, params: sent.append((op, params)) or {"data": {}, "exit_code": 0})
+    monkeypatch.setattr(cli, "_parent_from_process", lambda *a: None)
+    monkeypatch.setattr(launch, "find_agy_pid", lambda start: 4242)
+
+    cli.main(["ensure", "--type", "agy", "--session-id", "a1", "--directory", "/proj"])
+    cli.main(["heartbeat", "--type", "agy", "--session-id", "a1", "--status", "idle"])
+    cli.main(["ensure", "--type", "agy", "--session-id", "a2", "--directory", "/proj", "--pid", "99"])
+    cli.main(["ensure", "--type", "claude", "--session-id", "c1", "--directory", "/proj"])
+
+    assert sent[0] == ("ensure", {**sent[0][1], "pid": 4242})
+    assert sent[1] == ("heartbeat", {**sent[1][1], "pid": 4242})
+    assert sent[2] == ("ensure", {**sent[2][1], "pid": 99})
+    assert sent[3][1]["pid"] is None

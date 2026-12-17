@@ -1,0 +1,26 @@
+# Fake gmail home for the tests. No real account, vault or address.
+[imap]
+host = "imap.gmail.com"
+port = 993
+
+[secrets]
+account = "personal.1password.example"
+vault = "Private"
+
+[defaults]
+days = 30
+bodies = false
+account = "personal"
+
+[accounts.personal]
+email = "me@example.com"
+app_password = "op://Private/Gmail App Password/password"
+
+[accounts.work]
+email = "me@work.example"
+op_account = "work.1password.example"
+vault = "Work"
+app_password = "op://Work/Gmail Work App Password/password"
+
+[subscriptions]
+not_a_subscription_domains = ["myproduct.example"]

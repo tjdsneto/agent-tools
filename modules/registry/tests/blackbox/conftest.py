@@ -14,7 +14,7 @@ REGISTRY = Path(__file__).resolve().parents[2]
 REPO = REGISTRY.parents[1]
 AGT = REPO / "agt" / "agt"
 HOOK = REGISTRY / "plugin" / "scripts" / "registry-hook"
-SESSION_VARS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "HERDR_ENV")
+SESSION_VARS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "ANA_SESSION_ID", "HERDR_ENV")
 
 
 @dataclass

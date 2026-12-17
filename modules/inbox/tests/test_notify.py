@@ -192,7 +192,7 @@ def test_settled_urgent_card(conn, monkeypatch, transition, outcome):
     title = "x" * 3800 if transition == "long title and text" else "Which split?"
     control = {"type": "text"} if long_answer or transition == "literal text" else _choice_entry()["control"]
     raw = validate_request({
-        "title": title, "priority": "urgent", "control": control,
+        "title": title, "priority": "urgent", "control": control, "topic": "tp-fixture",
     }, "ask")
     entry = store.create_entry(conn, "ask", raw, script="test")
     eid = entry["id"]
@@ -294,7 +294,9 @@ def test_failed_card_edit_stops_or_backs_off(conn, monkeypatch, failure):
         raise notify.subprocess.TimeoutExpired(args[0], kwargs["timeout"])
 
     monkeypatch.setattr(notify.subprocess, "run", run)
-    raw = validate_request({"title": "Which split?", "priority": "urgent", "control": {"type": "text"}}, "ask")
+    raw = validate_request({
+        "title": "Which split?", "priority": "urgent", "control": {"type": "text"}, "topic": "tp-fixture",
+    }, "ask")
     eid = store.create_entry(conn, "ask", raw, script="test")["id"]
     notify.push_pending(conn, ui="https://x")
     store.withdraw(conn, eid)

@@ -33,6 +33,8 @@ SKIP_DIRS = {
     "tests",
     "docs",
     "examples",
+    # Claude Code moves a removed skill to <skills>/.trash/<id>/<name>/ and stops loading it.
+    ".trash",
 }
 
 GLOBAL_SKILL_ROOTS = {
@@ -51,6 +53,38 @@ def add_root(roots: list, path, surface: str, origin: str, status: str = "dispon
     p = Path(path).expanduser()
     if p.is_dir():
         roots.append((p, surface, origin, status))
+
+
+def directory_plugin_source(plugin: str, home: Path = HOME) -> Path | None:
+    """Folder Claude Code loads a plugin from when its marketplace is a local directory.
+
+    installed_plugins.json records a cache copy (`installPath`) taken at install time,
+    but for a `directory` marketplace Claude Code reads the plugin from the marketplace
+    folder itself, so that cache goes stale as the source repo changes. Returns
+    <marketplace path>/<entry source> when it exists, else None.
+    """
+    name, _, market = plugin.partition("@")
+    try:
+        known = json.loads((home / ".claude" / "plugins" / "known_marketplaces.json").read_text())
+    except (OSError, ValueError):
+        return None
+    source = ((known.get(market) or {}).get("source")) or {}
+    if source.get("source") != "directory" or not source.get("path"):
+        return None
+    root = Path(source["path"]).expanduser()
+    try:
+        manifest = json.loads((root / ".claude-plugin" / "marketplace.json").read_text())
+    except (OSError, ValueError):
+        return None
+    for entry in manifest.get("plugins") or []:
+        if entry.get("name") != name:
+            continue
+        rel = entry.get("source")
+        if not isinstance(rel, str):  # an object source (github, url) is not inside the folder
+            return None
+        folder = (root / rel).resolve()
+        return folder if folder.is_dir() else None
+    return None
 
 
 def collect_roots() -> tuple[list, list]:
@@ -95,7 +129,11 @@ def collect_roots() -> tuple[list, list]:
                         if enabled
                         else "não habilitado na configuração global"
                     )
-                    p = Path(install.get("readFromFolder") or install["installPath"])
+                    p = Path(
+                        install.get("readFromFolder")
+                        or directory_plugin_source(plugin)
+                        or install["installPath"]
+                    )
                     add_root(roots, p, "Claude Code", plugin, status)
                     plugin_summary.append(
                         {

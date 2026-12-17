@@ -17,6 +17,18 @@ Then from the repo root: `./install.sh` (creates `modules/inbox/.venv`, links `a
 
 Store location: `AGENT_INBOX_DSN` (default `host=localhost port=5433 dbname=agent_inbox`).
 
+Improve asks the session that wrote an entry for missing facts only when that
+session is in the registry and not marked unreachable. An ana agent's question
+gets no follow-up yet: the rewrite states the facts it is missing.
+
+Improve uses Claude Code from the inbox process's PATH. If Claude is absent
+from that PATH, the inbox checks the installed Node versions under
+`~/.nvm` (or `NVM_DIR`) and picks the newest version with an executable
+Claude. The launched process gets Claude's bin directory on its PATH so
+npm launchers can find their accompanying Node runtime. For a custom install,
+set `AGENT_INBOX_CLAUDE` to the absolute executable path in the inbox service's
+environment.
+
 ## Usage
 
 Request JSON on stdin (or `--file`). stdout is one JSON object; diagnostics go to stderr.
@@ -33,11 +45,36 @@ Ask and block (wait mode, default 30 min; on timeout the entry switches to resum
 A follow-up returns `{"event":"followup","seq":N,…}`. Reply, then keep waiting:
 
     agt inbox reply ib-7k3q --text "C breaks the tray"
+
+If the follow-up includes a reply command with `--reply-token`, use that command
+so the answer goes back to the Improve round that requested it.
     agt inbox wait ib-7k3q --after N
+
+For an ana question opened with `--script autopilot --agent <name> --item <id>`,
+More info, Simplify, and Follow up save messages for the next run. Read the
+entry with `agt inbox get <id>`, process `thread` events of type `followup`
+with a `seq` greater than the last handled sequence, and record the latest
+handled sequence. Use `agt inbox update` for a clarification of the original
+question or `agt inbox reply` for a separate reply.
 
 Leave information (no question):
 
     printf '%s' '{"title":"Nightly run done","summary":"3 projects, 0 failures"}' | agt inbox post --script nightly
+
+A post defaults to `"class": "report"`. Use `"class": "activity"` for routine run notices
+that belong on Activity without adding to the unread count.
+
+To migrate previous autopilot run notices once the inbox change is deployed, run
+`agt inbox backfill-activity` to print the match count. Re-run with `--apply` to move
+those notices to Activity. The dry run leaves entry data as it was. The command
+matches autopilot's historical `project/agent finished (...)` and `failed (...)`
+titles and its newer titles with a colon before the outcome.
+
+Inbox entries created from linked Git worktrees use the main repository's project
+name. To preview historical corrections with paths and affected row counts, run
+`agt inbox backfill-worktree-projects`. Git identifies worktrees still on disk.
+For removed worktrees, repeat `--map /absolute/old-worktree /absolute/main-repo`
+for each known pair. After checking the preview, repeat the command with `--apply`.
 
 Answer and manage:
 
@@ -93,13 +130,17 @@ Choice and approve cards carry tap-to-answer buttons through the `inbox-buttons`
 
 ## Topics
 
+A script question needs a `source` or a named `topic`. Use `{"kind":"ana-issue","project":"agent-tools","id":"0099","title":"Every inbox question names its issue"}` for an ana issue. Other source kinds are `github-issue`, `github-pr` and `file`. A source may also carry an HTTP(S) `url`. Autopilot callers already passing `--item` (or with one claimed item) get their source from that issue's frontmatter under `ANA_ROOT`. An explicitly supplied source can point to a different project. Asks and posts still accept the earlier `kind`, `ref`, `url` shape: an issue reference (`0051`, `ana#0068`, `am-videos/0200`, kind `issue` or `ana`) is read as that issue, and any other reference displays as its text. A script question whose source names nothing (`{}`, a kind with no reference) is rejected like one with no source.
+
+A question can name the shared blocker it waits on, `"blocker": "ana:main-checkout-dirty"` (one token of letters, digits and `. _ : / @ -`, up to 120 characters; a post takes none). Name the project and the resource in the key, so two projects' blockers never share one. Before asking about a blocker, look for an open question on it, `agent-inbox list --blocker <key> --state open --json`, and `update` that one with the newly blocked item instead of asking again. The feed folds open questions that share a key into one row with a count and the items they block, and the entry page says the answer goes to all of them. Answering any of them on the web, or with `agent-inbox answer <id> --all-blocked`, answers every open one with the same value and comment; each asker gets its own answer and delivery. One whose options cannot take that answer, or whose session is held or unreachable, stays open. Telegram and a plain `answer` answer only the one entry.
+
 Each entry carries `topic_path`: the asking session's intent and topic from the agent registry, root intent first, as a list of `{id, title, kind}` (`kind` is `intent` or `topic`). It's a snapshot taken when the entry is created, so the feed and entry pages never call the registry, and a topic renamed later keeps its old name here. An ask or post with `--engine` and `--session-id` gets the session's path. Any asker, not only a `--script` one, may instead name a topic in its request, `"topic": "tp-xxxx"`, which wins over the session's path; that's how an asker files a question under a discussion. An unknown named topic is exit 1. A missing, failing or slow registry (2 s timeout) is not an error: the entry is created with `topic_path: null` and one warning line on stderr. The registry client never raises, whatever `agt` prints.
 
 The link runs the other way too. After the entry commits, the inbox appends a note to the topic's log with `agt registry topic-note`, inline and with the same 2 s timeout: `asked` or `posted` when it's created, `answered` when it's answered (web, Telegram, CLI or chat), and `closed` when an ask is withdrawn, superseded or expires unanswered. The `closed` notes of a batch withdraw on the web feed and of an expiry pass in `serve` are the exception: they go on a queue that one background thread writes in order, so a slow registry never holds the request or the serve loop for 2 s per entry. A note still queued when the process stops is lost. Notes are best effort and never fail the inbox operation. `agt registry topic --done` then lists the questions still waiting as `open_questions`. Each ask or post makes two registry calls (path, then note), each bounded by the 2 s timeout; on this machine that cost about 0.18 s (median 0.38 s against 0.20 s with no registry).
 
-The feed shows the last two names of each row's path above its title, with `…` in front when the path is longer; on a narrow row the middle name is cut first, never the topic. The filter menu adds an intent filter (the intents in the current view) and Group by: none (the plain feed), intent (one section per asking intent, with its project) or topic tree (one section per root, forked intents nested one level). Sections holding an open question come first, and rows without a path go last under "No topic". The `ib_group` cookie remembers the choice, and it applies to History too, where the sections replace the day headings. An entry's page shows its full path above the title and, at the bottom, up to 10 other entries on the same topic, newest first. Entries from before this shipped show no path.
+The feed shows the last two names of each row's path above its title, with `…` in front when the path is longer; on a narrow row the middle name is cut first, never the topic. A toolbar under the bar on each list view holds Sort by (`needs`, `newest`, `oldest`, `urgent`, `updated`), Group by (`none`, `project`, `topic`, `intent`, `tree`), and the Filters popover (`kind`, `engine`, `state`, `intent`); the sort and group choices travel in the URL and are remembered in cookies (`ib_sort`, `ib_group`). Group by `topic` groups entries under their topic heading (`No topic` last); Group by `project` groups by project (`No project` last); `intent` groups by asking intent; `tree` nests forked intents one level under their root. Sections holding an open question come first. Grouping applies to Done too, where the sections replace the day headings. An entry's page shows its full path above the title and, at the bottom, up to 10 other entries on the same topic, newest first. Entries from before this shipped show no path.
 
-The **Topics** tab (`/topics`) is the one page that reads the registry live. Each load runs `agt registry topics --tree --events` with the same 2 s timeout and renders every intent as an outline: its topics in the order they were opened, forks nested as their own intents under the topic they forked from, each topic's timeline (opened, asked, answered, closed, forked, parked, done, with links to the entries), and each session's state (Live, Idle, Ended or Unknown), with a resume command for a session that isn't live and whose engine has one. Intents with a question waiting or a fork no session picked up come first, then intents with open topics, then the rest, most recent activity first. Finished intents (nothing waiting, no open or parked topic, no live session) wait behind "Show finished", which the `ib_finished` cookie remembers. Whether a question still waits comes from the inbox's own entry state, in one query per load, because the log's notes are best effort. A registry that fails or times out shows a notice in place of the outline. The page is read-only apart from its links. On a copy of the 7 real logs of 2026-11-25, a load took 0.13 s (median of warm loads); the registry command alone took 0.10 s warm, and 0.22 to 0.24 s warm (0.44 s cold) against 1000 synthetic sessions.
+Topics is no longer a tab in the navigation bar; grouping entries by topic in the list toolbar replaces it for day-to-day triage. The `/topics` outline page remains reachable directly by URL. Each load runs `agt registry topics --tree --events` with the same 2 s timeout and renders every intent as an outline: its topics in the order they were opened, forks nested as their own intents under the topic they forked from, each topic's timeline (opened, asked, answered, closed, forked, parked, done, with links to the entries), and each session's state (Live, Idle, Ended or Unknown), with a resume command for a session that isn't live and whose engine has one. Intents with a question waiting or a fork no session picked up come first, then intents with open topics, then the rest, most recent activity first. Finished intents (nothing waiting, no open or parked topic, no live session) wait behind "Show finished", which the `ib_finished` cookie remembers. Whether a question still waits comes from the inbox's own entry state, in one query per load, because the log's notes are best effort. A registry that fails or times out shows a notice in place of the outline. The page is read-only apart from its links. On a copy of the 7 real logs of 2026-11-25, a load took 0.13 s (median of warm loads); the registry command alone took 0.10 s warm, and 0.22 to 0.24 s warm (0.44 s cold) against 1000 synthetic sessions.
 
 `AGENT_INBOX_AGT` overrides the `agt` the inbox runs; the black-box tests point it at the checkout under test. Black-box checks: `.venv/bin/python -m pytest tests/blackbox -q`. The visual check (screenshots of the feed, the entry page and the Topics tab, phone and desktop, light and dark) lives in `tests/visual/`; its README says how to run it.
 

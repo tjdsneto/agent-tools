@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 from agent_registry.models import now_iso
-from agent_registry.process_parent import ancestor_pids
+from agent_registry.process_parent import ancestor_pids, ppid_of
 from agent_registry.session_state import data_dir
 
 # Flags that take no value.
@@ -168,6 +168,29 @@ def codex_args(argv: list[str]) -> list[str] | None:
     if bypass:
         out.append(CODEX_BYPASS)
     return out
+
+
+def find_agy_pid(start: int, *, ancestors_of=None, argv_of=None) -> int | None:
+    """The nearest `agy` process above start. The hook runs under it."""
+    argv_of = argv_of or process_argv
+    if ancestors_of is not None:
+        for pid in ancestors_of(start):
+            argv = argv_of(pid)
+            if argv and Path(argv[0]).name == "agy":
+                return pid
+        return None
+    pid = start
+    seen: set[int] = set()
+    for _ in range(16):
+        parent = ppid_of(pid)
+        if parent is None or parent <= 1 or parent in seen:
+            break
+        seen.add(parent)
+        argv = argv_of(parent)
+        if argv and Path(argv[0]).name == "agy":
+            return parent
+        pid = parent
+    return None
 
 
 def find_codex_pid(start: int, *, ancestors_of=None, argv_of=None) -> int | None:

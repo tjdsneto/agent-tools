@@ -59,13 +59,15 @@ class Session:
     title: str | None = None
     active_seconds: float = 0.0
     # Harness address, harvested by the hook. Distinct from `title` (topic)
-    # and from `status` (work state: idle/working/reviewing/blocked).
+    # and from `status` (work state: idle/working/reviewing/blocked/waiting).
     peer_name: str | None = None
     socket: str | None = None
     pid: int | None = None
     peer_status: str | None = None
     # Billing provider (anthropic, deepseek, openai, …). None → resolve_provider.
     provider: str | None = None
+    # Harness-native conversation id when the row is keyed on a launcher id (e.g. agy under ANA_SESSION_ID).
+    conversation_id: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Session:
@@ -92,6 +94,7 @@ class Session:
             pid=parse_pid(d.get("pid")),
             peer_status=normalize_text(d.get("peer_status")),
             provider=normalize_text(d.get("provider")),
+            conversation_id=normalize_text(d.get("conversation_id")),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -125,6 +128,21 @@ def is_stale(session: Session, *, now: datetime | None = None) -> bool:
     if ping.tzinfo is None:
         ping = ping.replace(tzinfo=timezone.utc)
     return (now - ping).total_seconds() > STALE_SECONDS
+
+
+def is_expired(session: Session, *, now: datetime | None = None) -> bool:
+    """Stale, and last pinged before the start of `now`'s day, in `now`'s own zone (local time by default).
+
+    A quiet row is a session waiting for its user, so it stays listed through the day it was used. It leaves
+    earlier only on a real end: the `end` hook unregisters it, or its process dies (`dead_pid`).
+    """
+    now = now or datetime.now().astimezone()
+    if not is_stale(session, now=now):
+        return False
+    ping = _parse_iso(session.last_ping)
+    if ping.tzinfo is None:
+        ping = ping.replace(tzinfo=timezone.utc)
+    return ping < now.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def accumulate_active_seconds(

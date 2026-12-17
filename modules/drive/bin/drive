@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# drive — read-only inventory of locally-mounted Google Drive accounts.
+#
+# Thin wrapper over modules/drive/scripts/inventory.py. Standard library only, so
+# it runs on system python3 (3.11+, for tomllib); only the test run needs pytest.
+#
+# Config and data live in $AGT_DRIVE_HOME (default
+# ${XDG_CONFIG_HOME:-~/.config}/agent-tools/drive): an optional config.toml
+# mapping account names to mounts, and data/<account>/ for the reports.
+#
+# Usage:
+#   drive inventory --account NAME [MOUNT] [--hash] [--data-dir D]
+#                                 walk a mount (default: the account's configured
+#                                 mount) and write data/<account>/inventory-<ts>.{json,md}
+#   drive test                    run the pytest suite (fixture mount, never a live Drive)
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+MOD="$(cd "$(dirname "$SOURCE")/.." && pwd -P)"
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  inventory)
+    exec python3 "$MOD/scripts/inventory.py" "$@"
+    ;;
+  test)
+    if [[ -x "$MOD/.venv/bin/python" ]]; then
+      exec "$MOD/.venv/bin/python" -m pytest "$MOD/tests" "$@"
+    fi
+    exec python3 -m pytest "$MOD/tests" "$@"
+    ;;
+  help|--help|-h)
+    sed -n '2,15{s/^# \{0,1\}//p;}' "$SOURCE"
+    ;;
+  *)
+    echo "drive: unknown command '$cmd' (inventory|test|help)" >&2
+    exit 2
+    ;;
+esac

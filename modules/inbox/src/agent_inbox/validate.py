@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from agent_inbox.constants import (
     CONTROL_TYPES,
@@ -14,8 +15,15 @@ from agent_inbox.constants import (
 )
 from agent_inbox.errors import ValidationError
 
-SOURCE_KEYS = {"kind", "ref", "url"}
+SOURCE_KEYS = {"kind", "project", "id", "title", "url"}
+SOURCE_KINDS = {"ana-issue", "github-issue", "github-pr", "file"}
+# The shape every request accepted before questions gained canonical sources.
+LEGACY_SOURCE_KEYS = {"kind", "ref", "url"}
+LEGACY_ISSUE = re.compile(r"(?:(?P<project>[^#/\s]+)[#/\s]+)?(?P<id>[0-9]+)")
 TOPIC_ID = re.compile(r"tp-[a-z0-9]+")
+# A shared blocker's key, e.g. "ana:main-checkout-dirty". One token, so two askers cannot
+# spell the same blocker two ways with different spacing.
+BLOCKER_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}")
 
 
 def _options(ctype: str, options: Any) -> list[dict]:
@@ -115,7 +123,7 @@ UPDATE_FIELDS = ("title", "summary", "detail", "html")
 
 
 def validate_update(raw: Any, *, allow_empty: bool = False) -> dict:
-    """Fields to replace on an open question. Omitted fields stay as they are.
+    """Fields to replace on an open question or non-archived post. Omitted fields stay as they are.
     allow_empty: the update carries artifacts, so no text field is needed."""
     if not isinstance(raw, dict):
         raise ValidationError("request must be a JSON object")
@@ -142,7 +150,87 @@ def validate_update(raw: Any, *, allow_empty: bool = False) -> dict:
     return out
 
 
-def validate_request(raw: Any, kind: str) -> dict:
+def normalize_source(source: Any, *, project: str = "", stored: bool = False) -> dict | None:
+    """Accept canonical sources and the historical kind/ref/url shape."""
+    if source is None:
+        return None
+    if isinstance(source, str):
+        source = {"kind": "ana-issue", "ref": source}
+    if isinstance(source, dict) and source.get("url") == "":
+        # Some earlier writers sent an empty url for "no link".
+        source = {key: value for key, value in source.items() if key != "url"}
+    if not isinstance(source, dict) or set(source) - (SOURCE_KEYS | {"ref"}):
+        raise ValidationError("source takes kind, project, id, title and optional url")
+    if any(not isinstance(value, str) or (not value.strip() and not (stored and key in {"project", "title"}))
+           for key, value in source.items()):
+        raise ValidationError("source fields must be non-empty text")
+    clean = {key: value.strip() for key, value in source.items()}
+    if "url" in clean:
+        try:
+            url = urlsplit(clean["url"])
+            safe_url = url.scheme in {"http", "https"} and bool(url.hostname)
+        except ValueError:
+            safe_url = False
+        if not safe_url:
+            if not stored:
+                raise ValidationError("source.url must be an HTTP(S) URL")
+            clean.pop("url")
+
+    ref = clean.pop("ref", None)
+    kind = {"issue": "ana-issue", "ana": "ana-issue", "pull-request": "github-pr"}.get(clean.get("kind"), clean.get("kind"))
+    if ref and kind in SOURCE_KINDS:
+        match = LEGACY_ISSUE.fullmatch(ref) if kind == "ana-issue" else None
+        if kind != "ana-issue" or match:
+            clean["kind"] = kind
+            clean.setdefault("id", match["id"] if match else ref)
+            clean["project"] = clean.get("project") or (match["project"] if match else None) or project
+            # Older references did not record an issue title.
+            clean.setdefault("title", "")
+            return clean
+
+    if {"kind", "project", "id", "title"} <= clean.keys() and clean["kind"] in SOURCE_KINDS:
+        # A source written without a project belongs to the entry's own project.
+        clean["project"] = clean["project"] or project
+        return clean
+
+    if stored:
+        # Historical writers could store free-form references and link-only sources.
+        label = ref or clean.get("id") or clean.get("url")
+        if not label:
+            return None
+        return {
+            **clean,
+            "kind": "legacy",
+            "project": clean.get("project") or project,
+            "id": label,
+            "title": clean.get("title", ""),
+        }
+
+    raise ValidationError("source needs kind (ana-issue, github-issue, github-pr, file), project, id and title")
+
+
+def _request_source(source: Any, *, project: str) -> Any:
+    """Normalize a canonical or mappable source; keep the earlier kind/ref/url shape as written.
+
+    Callers already in use send references this contract cannot map to an issue (a
+    handoff, a skills review, a file:// link). They stay accepted and display as a
+    reference, so a caller written against the earlier contract does not lose its entry."""
+    try:
+        return normalize_source(source, project=project)
+    except ValidationError:
+        if isinstance(source, dict) and set(source) <= LEGACY_SOURCE_KEYS:
+            return source
+        raise ValidationError("source takes kind, project, id, title and url (or the earlier kind, ref, url)") from None
+
+
+def _names_something(source: Any, project: str) -> bool:
+    try:
+        return normalize_source(source, project=project, stored=True) is not None
+    except ValidationError:
+        return False
+
+
+def validate_request(raw: Any, kind: str, *, script: str | None = None, project: str = "") -> dict:
     if not isinstance(raw, dict):
         raise ValidationError("request must be a JSON object")
     title = str(raw.get("title") or "").strip()
@@ -159,9 +247,7 @@ def validate_request(raw: Any, kind: str) -> dict:
             raise ValidationError("html must be a string")
         if len(html.encode()) > HTML_MAX_BYTES:
             raise ValidationError("html exceeds 2 MB")
-    source = raw.get("source")
-    if source is not None and (not isinstance(source, dict) or not set(source) <= SOURCE_KEYS):
-        raise ValidationError("source takes only kind, ref, url")
+    source = _request_source(raw.get("source"), project=project)
     topic = raw.get("topic")
     if topic is not None and not (isinstance(topic, str) and TOPIC_ID.fullmatch(topic)):
         raise ValidationError("topic must be a topic id like tp-7k3q")
@@ -175,10 +261,24 @@ def validate_request(raw: Any, kind: str) -> dict:
         "expires_at": _expires(raw.get("expires_at")),
         "topic": topic,
     }
+    blocker = raw.get("blocker")
+    if blocker is not None:
+        if kind != "ask":
+            raise ValidationError("only a question takes a blocker")
+        if not (isinstance(blocker, str) and BLOCKER_KEY.fullmatch(blocker)):
+            raise ValidationError("blocker must be one token like ana:main-checkout-dirty (letters, digits, . _ : / @ -)")
+        out["blocker"] = blocker
     if kind == "ask":
+        if script and not (topic or _names_something(source, project)):
+            raise ValidationError("a script ask needs a source or topic")
         if "control" not in raw:
             raise ValidationError("ask needs a control")
         out["control"] = validate_control(raw["control"])
-    elif "control" in raw:
-        raise ValidationError("post takes no control")
+    else:
+        if "control" in raw:
+            raise ValidationError("post takes no control")
+        post_class = raw.get("class", "report")
+        if post_class not in ("report", "activity"):
+            raise ValidationError("post class must be report or activity")
+        out["class"] = post_class
     return out

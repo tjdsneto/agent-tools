@@ -3,7 +3,9 @@ import json
 import threading
 import time
 
-from agent_inbox import db, store
+import pytest
+
+from agent_inbox import db, dispatch, store
 from agent_inbox.cli import main
 from agent_inbox.constants import EXIT_CONFLICT, EXIT_IO, EXIT_NOT_FOUND, EXIT_OK, EXIT_TIMEOUT, EXIT_USAGE
 
@@ -30,6 +32,29 @@ def test_ask_answer_get_roundtrip(inbox_db, monkeypatch, capsys):
     assert main(["get", eid]) == EXIT_OK
     got = out(capsys)
     assert got["answer"]["value"] == "b" and got["state"] == "answered"
+
+
+@pytest.mark.parametrize("kind, flags", [("ask", ASKER), ("post", ["--script", "nightly"])])
+def test_send_warns_about_bare_local_file_without_blocking(kind, flags, inbox_db, monkeypatch, capsys):
+    payload = {"title": "Rollout needs review", "detail": "Item: `/Users/example/projects/rollout.md`"}
+    if kind == "ask":
+        payload["control"] = CHOICE
+    stdin(monkeypatch, payload)
+    assert main([kind, *flags]) == EXIT_OK
+    result = capsys.readouterr()
+    assert json.loads(result.out)["entry"]
+    assert "warning: inbox clarity: file_pointer_only" in result.err
+    assert ("warning: inbox clarity: title_missing_question_mark" in result.err) == (kind == "ask")
+
+
+def test_text_attachment_counts_as_material(inbox_db, monkeypatch, capsys, tmp_path):
+    report = tmp_path / "rollout.md"
+    report.write_text("The rollout finished in staging. The error rate stayed flat.")
+    stdin(monkeypatch, {"title": "Rollout report", "detail": f"Item: `{report}`"})
+    assert main(["post", "--script", "nightly", "--attach", str(report)]) == EXIT_OK
+    result = capsys.readouterr()
+    assert json.loads(result.out)["entry"]
+    assert "file_pointer_only" not in result.err
 
 
 def test_multi_answer_repeats_value(inbox_db, monkeypatch, capsys):
@@ -90,6 +115,23 @@ def test_thread_commands(inbox_db, monkeypatch, capsys, tmp_path):
     got = out(capsys)
     assert len(got["thread"]) == 2 and got["thread"][1]["html"] == "<p>why</p>"
     assert len(got["control"]["options"]) == 3
+
+
+def test_get_returns_sequenced_followups_for_an_ana_question(inbox_db, monkeypatch, capsys):
+    stdin(monkeypatch, {"title": "Which split?", "control": CHOICE, "topic": "tp-fixture"})
+    assert main(["ask", "--script", "autopilot", "--agent", "worker", "--item", "0110"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    sent = []
+    for message in ("Show the options", "Which would you choose?"):
+        assert main(["followup", eid, "--text", message, "--via", "web"]) == EXIT_OK
+        sent.append((out(capsys)["seq"], message))
+
+    assert main(["get", eid]) == EXIT_OK
+    got = out(capsys)
+    assert got["asker"]["session_id"] is None
+    assert got["state"] == "open"
+    assert [(event["seq"], event["text"]) for event in got["thread"] if event["type"] == "followup"] == sent
+    assert sent[0][0] < sent[1][0]
 
 
 def test_update_writes_the_question_text(inbox_db, monkeypatch, capsys):
@@ -174,7 +216,7 @@ def test_the_link_falls_back_to_localhost_without_tailscale(monkeypatch):
 
 
 def test_ask_with_a_script_needs_no_session(inbox_db, monkeypatch, capsys):
-    stdin(monkeypatch, {"title": "t", "control": CHOICE})
+    stdin(monkeypatch, {"title": "t", "control": CHOICE, "topic": "tp-fixture"})
     assert main(["ask", "--script", "autopilot"]) == EXIT_OK
     eid = out(capsys)["entry"]
     assert main(["get", eid]) == EXIT_OK and out(capsys)["asker"]["script"] == "autopilot"
@@ -191,3 +233,86 @@ def test_cli_other_answer_needs_a_comment(inbox_db, monkeypatch, capsys):
     assert main(["get", eid]) == EXIT_OK
     assert out(capsys)["answer"]["comment"] == "because this"
 
+
+
+@pytest.mark.parametrize("command", ["ask", "post"])
+@pytest.mark.parametrize(("attendance", "run", "expected"), [
+    (None, False, None), ("unexpected", False, None), ("1", False, True),
+    ("0", False, False), ("1", True, False),
+])
+def test_asker_attendance(inbox_db, monkeypatch, capsys, tmp_path, command, attendance, run, expected):
+    monkeypatch.delenv("ANA_RUN_DIR", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED", raising=False)
+    if attendance is not None:
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", attendance)
+    if run:
+        monkeypatch.setenv("ANA_RUN_DIR", str(tmp_path))
+    stdin(monkeypatch, {"title": "t", **({"control": CHOICE, "topic": "tp-fixture"} if command == "ask" else {})})
+    assert main([command, "--script", "autopilot"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    assert main(["get", eid]) == EXIT_OK
+    assert out(capsys)["asker"]["attended"] is expected
+
+
+@pytest.mark.parametrize("command", ["ask", "post"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_ana_asker_identity(conn, monkeypatch, capsys, tmp_path, command, explicit):
+    run = tmp_path / "sample-run"
+    run.mkdir()
+    (run / "meta.json").write_text(json.dumps({
+        "taken": ["0042"], "items": ["0041", "0042"], "engine": "codex",
+    }))
+    monkeypatch.setenv("ANA_RUN_DIR", str(run))
+    monkeypatch.setenv("ANA_AGENT", "worker")
+    monkeypatch.setenv("ANA_PROJECT", "sample-project")
+    monkeypatch.setenv("ANA_SESSION_ID", "ana-session")
+    monkeypatch.setenv("CODEX_THREAD_ID", "codex-thread")
+    flags = ["--agent", "reviewer", "--item", "0043"] if explicit else []
+    stdin(monkeypatch, {"title": "t", **({"control": CHOICE, "topic": "tp-fixture"} if command == "ask" else {})})
+    assert main([command, "--script", "autopilot", *flags]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    assert main(["get", eid]) == EXIT_OK
+    asker = out(capsys)["asker"]
+    assert asker["engine"] == "codex"
+    assert asker["agent"] == ("reviewer" if explicit else "worker")
+    assert asker["item"] == ("0043" if explicit else "0042")
+    assert asker["agent_project"] == "sample-project"
+    assert asker["run"] == "sample-run"
+    assert asker["ana_session_id"] == "ana-session"
+    assert asker["origin_session_id"] == "codex-thread"
+    assert asker["session_id"] is None
+    if command == "ask":
+        monkeypatch.setattr(dispatch, "start_wake", lambda *args: pytest.fail("unexpected wake"))
+        assert main(["answer", eid, "--value", "a", "--via", "web"]) == EXIT_OK
+        assert dispatch.dispatch_entry(conn, eid) is None
+
+
+def test_autopilot_derives_source_from_ana_issue(inbox_db, monkeypatch, capsys, tmp_path):
+    issues = tmp_path / ".ana" / "issues"
+    issues.mkdir(parents=True)
+    (issues / "0042-fixture.md").write_text('---\nid: "0042"\ntitle: "Review: options"\n---\n')
+    monkeypatch.setenv("ANA_ROOT", str(tmp_path))
+    monkeypatch.setenv("ANA_PROJECT", "source-fixture")
+    stdin(monkeypatch, {"title": "Which option?", "control": CHOICE})
+    assert main(["ask", "--script", "autopilot", "--item", "0042"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    assert main(["get", eid]) == EXIT_OK
+    assert out(capsys)["source"] == {
+        "kind": "ana-issue", "project": "source-fixture", "id": "0042", "title": "Review: options",
+    }
+
+
+@pytest.mark.parametrize("source, shown", [
+    ({"url": "https://example.com/report"}, {"kind": "legacy", "id": "https://example.com/report", "url": "https://example.com/report"}),
+    ({"kind": "report", "ref": "nightly", "url": "https://example.com/r"}, {"kind": "legacy", "id": "nightly", "url": "https://example.com/r"}),
+])
+def test_post_with_an_earlier_source_is_stored_and_shown(source, shown, inbox_db, monkeypatch, capsys):
+    stdin(monkeypatch, {"title": "Nightly run done", "source": source})
+    assert main(["post", "--script", "autopilot"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    with db.connect() as conn:
+        stored = conn.execute("SELECT source FROM entries WHERE id = %s", (eid,)).fetchone()
+    assert stored["source"] == source
+    assert main(["get", eid]) == EXIT_OK
+    got = out(capsys)["source"]
+    assert {key: got.get(key) for key in shown} == shown

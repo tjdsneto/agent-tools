@@ -302,6 +302,7 @@ def resolve_session(
 
     return {
         "session_id": session_id,
+        "conversation_id": sess.conversation_id if sess else None,
         "agent_type": agent_type,
         "provider": resolve_provider(agent_type, provider),
         "peer_name": peer_name,
@@ -311,6 +312,8 @@ def resolve_session(
         "directory": directory,
         "alive": alive,
         "source": source,
+        "title": sess.title if sess else None,
+        "summary": sess.summary if sess else None,
         "limit": usage.codex_rate_limit(session_id, codex_sessions) if agent_type == "codex" else None,
     }
 
@@ -694,7 +697,7 @@ def wake(
         return {**base, "mode": "resume", "result": _exit_result(code)}
 
     if agent_type == "agy":
-        argv = agy_resume_argv(session_id, message)
+        argv = agy_resume_argv(view.get("conversation_id") or session_id, message)
         stdout, code = run(argv, view.get("directory"))
         return {**base, "mode": "resume", "result": _exit_result(code)}
 
