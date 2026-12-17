@@ -35,3 +35,21 @@ def test_cli_self_not_found(tmp_registry, capsys, daemon_port):
     assert main(["self", "--type", "claude", "--session-id", "gone"]) == EXIT_NOT_FOUND
     err = capsys.readouterr().err
     assert "not found" in err.lower()
+
+
+def test_cli_ensure_and_heartbeat_conversation_id(tmp_registry, capsys, daemon_port):
+    assert main([
+        "ensure", "--type", "agy", "--session-id", "ana-1", "--directory", "/p",
+        "--conversation-id", "conv-1",
+    ]) == EXIT_OK
+    ensured = json.loads(capsys.readouterr().out)
+    assert ensured["session"]["session_id"] == "ana-1"
+    assert ensured["session"]["conversation_id"] == "conv-1"
+
+    assert main([
+        "heartbeat", "--type", "agy", "--session-id", "ana-1",
+        "--conversation-id", "conv-2",
+    ]) == EXIT_OK
+    hb = json.loads(capsys.readouterr().out)
+    assert hb["skipped"] is False
+    assert hb["session"]["conversation_id"] == "conv-2"

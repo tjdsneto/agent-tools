@@ -145,6 +145,7 @@ def _prepare_command(op: str, params: Any):
             "pid": params.get("pid"),
             "peer_status": params.get("peer_status"),
             "provider": params.get("provider"),
+            "conversation_id": params.get("conversation_id"),
             "record_launch": bool(params.get("record_launch")),
             "launch_pid": params.get("launch_pid"),
         }
@@ -190,6 +191,7 @@ def _prepare_command(op: str, params: Any):
                 pid=params.get("pid"),
                 peer_status=params.get("peer_status"),
                 provider=params.get("provider"),
+                conversation_id=params.get("conversation_id"),
                 replace=params.get("replace", False),
             )
             return EXIT_OK, session.to_dict(), None
@@ -210,6 +212,7 @@ def _prepare_command(op: str, params: Any):
                 "directory",
                 "model",
                 "provider",
+                "conversation_id",
                 "goflow_timer_id",
                 "parent_session_id",
             )
@@ -224,6 +227,7 @@ def _prepare_command(op: str, params: Any):
             "clear_model",
             "clear_title",
             "clear_provider",
+            "clear_conversation_id",
         ):
             patches[key] = params.get(key, False)
 
@@ -240,6 +244,7 @@ def _prepare_command(op: str, params: Any):
                 model=params.get("model"),
                 title=params.get("title"),
                 provider=params.get("provider"),
+                conversation_id=params.get("conversation_id"),
             )
             return EXIT_OK, session.to_dict(), None
 
@@ -276,6 +281,7 @@ def _prepare_command(op: str, params: Any):
                 peer_status=params.get("peer_status"),
                 status=params.get("status"),
                 provider=params.get("provider"),
+                conversation_id=params.get("conversation_id"),
             ), None
 
         return run

@@ -160,4 +160,19 @@ def test_from_dict_missing_provider_stays_none():
         "updated_at": "2026-09-24T12:00:00+00:00",
     })
     assert s.provider is None
+    assert s.conversation_id is None
     assert public_view(s)["provider"] == "anthropic"
+    assert public_view(s)["conversation_id"] is None
+
+
+def test_from_dict_reads_and_normalizes_conversation_id():
+    s = Session.from_dict({
+        "registry_id": "r", "session_id": "ana-1", "agent_type": "agy",
+        "directory": "/p", "status": "idle",
+        "registered_at": "2026-09-24T12:00:00+00:00",
+        "last_ping": "2026-09-24T12:00:00+00:00",
+        "updated_at": "2026-09-24T12:00:00+00:00",
+        "conversation_id": "  agy-conv-1  ",
+    })
+    assert s.conversation_id == "agy-conv-1"
+    assert public_view(s)["conversation_id"] == "agy-conv-1"
