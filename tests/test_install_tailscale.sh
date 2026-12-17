@@ -6,6 +6,8 @@ fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 
 export HOME="$fixture/home"
+export XDG_CONFIG_HOME="$HOME/.config"
+unset AGT_OPC_HOME
 export AGENT_TOOLS_BIN_DIR="$HOME/.local/bin"
 export AGT_CHROME_BRIDGE_HOME="$HOME/.config/agent-tools/chrome-bridge"
 export TAILSCALE_CALLS="$fixture/tailscale.calls"
@@ -13,6 +15,7 @@ export PATH="$fixture/bin:$PATH"
 repo="$fixture/repo"
 mkdir -p "$HOME" "$fixture/bin" "$repo/scripts" "$repo/modules/inbox/launchd"
 cp "$ROOT/install.sh" "$repo/"
+cp -R "$ROOT/modules/opc" "$repo/modules/"
 cp "$ROOT/modules/inbox/launchd/com.tjdsneto.agent-inbox.plist" "$repo/modules/inbox/launchd/"
 cat > "$repo/scripts/manifest" <<'STUB'
 #!/bin/bash
