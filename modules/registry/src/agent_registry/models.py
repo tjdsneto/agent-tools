@@ -59,7 +59,7 @@ class Session:
     title: str | None = None
     active_seconds: float = 0.0
     # Harness address, harvested by the hook. Distinct from `title` (topic)
-    # and from `status` (work state: idle/working/reviewing/blocked).
+    # and from `status` (work state: idle/working/reviewing/blocked/waiting).
     peer_name: str | None = None
     socket: str | None = None
     pid: int | None = None

@@ -339,7 +339,16 @@ print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "addit
     ;;
   heartbeat)
     [[ -z "$SESSION_ID" ]] && exit 0
-    beat idle
+    HB_STATUS="idle"
+    if [[ "$HOST" == "claude" ]]; then
+      BG_ARGS=(background-check --session-id "$SESSION_ID" --format status)
+      [[ -n "$TRANSCRIPT" ]] && BG_ARGS+=(--transcript "$TRANSCRIPT")
+      BG_OUT=$("$BIN" "${BG_ARGS[@]}" 2>/dev/null || true)
+      if [[ "$BG_OUT" == "waiting" ]]; then
+        HB_STATUS="waiting"
+      fi
+    fi
+    beat "$HB_STATUS"
     SUM_ARGS=(summarize --type "$HOST" --session-id "$SESSION_ID")
     [[ -n "$TRANSCRIPT" ]] && SUM_ARGS+=(--transcript "$TRANSCRIPT")
     ("$BIN" "${SUM_ARGS[@]}" >/dev/null 2>&1 &) || true

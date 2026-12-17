@@ -10,7 +10,7 @@ from pathlib import Path
 # directory on sys.path[0], so the import needs `src/`, which contains the package.
 if __name__ == "__main__" and __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent_registry import applog, archive, client, doctor, launch, origins, process_parent, topic_cli
+from agent_registry import applog, archive, claude_tasks, client, doctor, launch, origins, process_parent, topic_cli
 from agent_registry.constants import (
     DASHBOARD_DEFAULT_PORT,
     EXIT_IO,
@@ -195,6 +195,13 @@ def main(argv: list[str] | None = None) -> int:
     p_log.add_argument("--hook", default=None, help="host hook event name, e.g. SessionEnd")
     p_log.add_argument("--session-id", default=None)
 
+    p_bg = sub.add_parser("background-check", help="check whether a Claude session has background tasks")
+    p_bg.add_argument("--session-id", required=True)
+    p_bg.add_argument("--transcript", default=None)
+    p_bg.add_argument("--pid", type=int, default=None)
+    p_bg.add_argument("--started-at-ms", type=float, default=None)
+    p_bg.add_argument("--format", choices=("json", "status"), default="json")
+
     topic_cli.add_parsers(sub)
     args = parser.parse_args(argv)
     if args.cmd in topic_cli.COMMANDS:
@@ -219,6 +226,19 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "session-origins":
             print(json.dumps({"sessions": origins.lookup(set(args.session_ids))}))
+            return EXIT_OK
+
+        if args.cmd == "background-check":
+            res = claude_tasks.has_background_tasks(
+                args.session_id,
+                transcript_path=args.transcript,
+                pid=args.pid,
+                started_at_ms=args.started_at_ms,
+            )
+            if args.format == "status":
+                print("waiting" if res.get("waiting") else "idle")
+            else:
+                print(json.dumps(res))
             return EXIT_OK
 
         op, params = _build_command(args)
