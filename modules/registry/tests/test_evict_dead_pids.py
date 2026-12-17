@@ -151,3 +151,31 @@ exit 0
         or line == "end --type claude --session-id end-me"
         for line in lines
     )
+
+
+def test_evict_dead_pids_backfills_claude_model(tmp_registry, monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("agent_registry.transport.pid_alive", lambda pid: False)
+    projects = tmp_path / ".claude" / "projects" / "demo"
+    projects.mkdir(parents=True)
+    sid = "dead-claude-model"
+    (projects / f"{sid}.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "model": "claude-opus-5-5",
+                    "content": [{"type": "text", "text": "done"}],
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    ops.register(agent_type="claude", session_id=sid, directory="/tmp/a", pid=999001)
+    ops.evict_dead_pids()
+    events = archive.list_events(reason="dead_pid", limit=10)
+    archived = [e for e in events if e["session"]["session_id"] == sid]
+    assert len(archived) == 1
+    assert archived[0]["session"]["model"] == "claude-opus-5-5"

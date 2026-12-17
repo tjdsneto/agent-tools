@@ -103,16 +103,24 @@ def register(
     pid = require_pid(pid)
 
     replace_summary: str | None = None
+    replace_models: dict[str, str] = {}
     if replace:
+        existing_snapshot = None
         try:
-            from agent_registry.summarize import ARCHIVE_TIMEOUT, prepare_for_archive
-
             for s in store.load().sessions:
                 if s.session_id == session_id:
-                    replace_summary = prepare_for_archive(s, timeout=ARCHIVE_TIMEOUT)
+                    existing_snapshot = s
                     break
         except Exception:
-            replace_summary = None
+            existing_snapshot = None
+        if existing_snapshot is not None:
+            replace_models = _claude_models_for_sessions([existing_snapshot])
+            try:
+                from agent_registry.summarize import ARCHIVE_TIMEOUT, prepare_for_archive
+
+                replace_summary = prepare_for_archive(existing_snapshot, timeout=ARCHIVE_TIMEOUT)
+            except Exception:
+                replace_summary = None
 
     def _do_register(reg: RegistryFile) -> Session:
         existing = _find_by_session_id(reg, session_id)
@@ -121,6 +129,7 @@ def register(
         if existing and replace:
             if replace_summary and not (existing.summary or "").strip():
                 existing.summary = replace_summary
+            _apply_claude_model_before_archive(existing, replace_models)
             archive.append_session(existing, reason="replace")
             reg.sessions = [s for s in reg.sessions if s.session_id != session_id]
         ts = now_iso()
@@ -330,6 +339,7 @@ def ping(
 
 def unregister(registry_id: str) -> None:
     suggested = _suggest_summary_outside(registry_id)
+    claude_models = _claude_model_for_registry_id_outside(registry_id)
 
     def _do_unregister(reg: RegistryFile) -> None:
         sess = _find_by_registry_id(reg, registry_id)
@@ -337,6 +347,7 @@ def unregister(registry_id: str) -> None:
             raise UnknownRegistryIdError(registry_id)
         if suggested and not (sess.summary or "").strip():
             sess.summary = suggested
+        _apply_claude_model_before_archive(sess, claude_models)
         archive.append_session(sess, reason="unregister")
         reg.sessions = [s for s in reg.sessions if s.registry_id != registry_id]
 
@@ -399,6 +410,7 @@ def evict_dead_pids() -> list[dict]:
     ]
     if not doomed:
         return []
+    claude_models = _claude_models_for_sessions(doomed)
 
     def _do(reg: RegistryFile) -> list[dict]:
         remove_ids = {
@@ -408,6 +420,7 @@ def evict_dead_pids() -> list[dict]:
         }
         removed_sessions = [s for s in reg.sessions if s.registry_id in remove_ids]
         for s in removed_sessions:
+            _apply_claude_model_before_archive(s, claude_models)
             archive.append_session(s, reason="dead_pid")
             try:
                 session_state.delete_state(s.agent_type, s.session_id)
@@ -443,11 +456,11 @@ def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = No
     )
 
     reg_peek = store.load()
+    stale_sessions = [s for s in reg_peek.sessions if is_stale(s, now=now)]
+    claude_models = _claude_models_for_sessions(stale_sessions)
     suggestions: dict[str, str] = {}
     budget = PRUNE_MAX_SUMMARIES
-    for s in reg_peek.sessions:
-        if not is_stale(s, now=now):
-            continue
+    for s in stale_sessions:
         if budget <= 0:
             break
         if (s.summary or "").strip():
@@ -466,6 +479,7 @@ def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = No
             line = suggestions.get(s.registry_id)
             if line and not (s.summary or "").strip():
                 s.summary = line
+            _apply_claude_model_before_archive(s, claude_models)
             archive.append_session(s, reason="prune")
         removed = [public_view(s) for s in removed_sessions]
         reg.sessions = [s for s in reg.sessions if not is_stale(s, now=now)]
@@ -485,3 +499,36 @@ def _suggest_summary_outside(registry_id: str) -> str | None:
     except Exception:
         return None
     return None
+
+
+def _claude_models_for_sessions(sessions: list[Session]) -> dict[str, str]:
+    """Read newest transcript models for Claude sessions outside the registry lock."""
+    from agent_registry import usage
+
+    models: dict[str, str] = {}
+    for s in sessions:
+        if s.agent_type != "claude" or not s.session_id or s.session_id in models:
+            continue
+        try:
+            model = normalize_text(usage.claude_session_model(s.session_id))
+        except Exception:
+            continue
+        if model:
+            models[s.session_id] = model
+    return models
+
+
+def _claude_model_for_registry_id_outside(registry_id: str) -> dict[str, str]:
+    try:
+        for s in store.load().sessions:
+            if s.registry_id == registry_id:
+                return _claude_models_for_sessions([s])
+    except Exception:
+        return {}
+    return {}
+
+
+def _apply_claude_model_before_archive(sess: Session, claude_models: dict[str, str]) -> None:
+    model = claude_models.get(sess.session_id)
+    if model and normalize_text(sess.model) != model:
+        sess.model = model

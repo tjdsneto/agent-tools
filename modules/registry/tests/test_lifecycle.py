@@ -205,3 +205,95 @@ def test_heartbeat_conversation_id_bypasses_throttle_and_preserves_when_omitted(
     hb3 = lifecycle.heartbeat("agy", "ana-1", status="working")
     assert hb3["skipped"] is False
     assert hb3["session"]["conversation_id"] == "conv-2"
+
+
+def test_heartbeat_claude_fills_and_switches_model_bypassing_throttle(
+    tmp_registry, monkeypatch, tmp_path
+):
+    import json
+
+    monkeypatch.setenv("AGENT_REGISTRY_HEARTBEAT_SECONDS", "3600")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    projects = tmp_path / ".claude" / "projects" / "demo"
+    projects.mkdir(parents=True)
+    sid = "claude-hb-model"
+    jsonl = projects / f"{sid}.jsonl"
+
+    ensured = lifecycle.ensure("claude", sid, "/proj")
+    assert ensured["session"]["model"] is None
+    rid = ensured["session"]["registry_id"]
+    session_state.write_state("claude", sid, registry_id=rid, last_heartbeat_at=now_iso())
+
+    jsonl.write_text(
+        json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "model": "claude-opus-5-5",
+                    "content": [{"type": "text", "text": "first"}],
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    first = lifecycle.heartbeat("claude", sid, status="working")
+    assert first["skipped"] is False
+    assert first["meta_changed"] is True
+    assert first["session"]["model"] == "claude-opus-5-5"
+
+    session_state.write_state("claude", sid, registry_id=rid, last_heartbeat_at=now_iso())
+    with jsonl.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-fable-5",
+                        "content": [{"type": "text", "text": "second"}],
+                    },
+                }
+            )
+            + "\n"
+        )
+    switched = lifecycle.heartbeat("claude", sid, status="idle")
+    assert switched["skipped"] is False
+    assert switched["meta_changed"] is True
+    assert switched["session"]["model"] == "claude-fable-5"
+
+
+def test_end_claude_backfills_model_into_archive(tmp_registry, monkeypatch, tmp_path):
+    import json
+    from agent_registry import archive
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    projects = tmp_path / ".claude" / "projects" / "demo"
+    projects.mkdir(parents=True)
+    sid = "claude-short-end"
+    jsonl = projects / f"{sid}.jsonl"
+
+    ensured = lifecycle.ensure("claude", sid, "/proj")
+    assert ensured["session"]["model"] is None
+
+    jsonl.write_text(
+        json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "model": "claude-opus-5-5",
+                    "content": [{"type": "text", "text": "pong"}],
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    res = lifecycle.end("claude", sid)
+    assert res["ok"] is True
+    events = archive.list_events(reason="unregister", limit=10)
+    archived = [e for e in events if e["session"]["session_id"] == sid]
+    assert len(archived) == 1
+    assert archived[0]["session"]["model"] == "claude-opus-5-5"
