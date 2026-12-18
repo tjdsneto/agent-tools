@@ -1956,3 +1956,77 @@ def test_feed_row_hover_highlights_whole_item_css(conn, http):
     assert ".row:hover" not in page
     assert '.pane .row-body:has(.row[aria-current="page"]) { background: var(--line); }' in page
     assert '.pane .row-body:has(.row[aria-current="page"]) .kb { box-shadow: 0 0 0 2px var(--line); }' in page
+
+
+def test_every_feed_row_and_entry_page_shows_copyable_id_outside_row_anchor(conn, http):
+    from html.parser import HTMLParser
+
+    class RowInteractiveCheck(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.in_row = 0
+            self.nested_interactive: list[str] = []
+
+        def handle_starttag(self, tag, attrs):
+            attr_map = dict(attrs)
+            cls = (attr_map.get("class") or "").split()
+            if tag == "a" and "row" in cls:
+                self.in_row += 1
+                return
+            if self.in_row:
+                if tag in {"a", "button", "input", "select", "textarea", "details", "summary"} or "tabindex" in attr_map:
+                    self.nested_interactive.append(tag)
+
+        def handle_endtag(self, tag):
+            if tag == "a" and self.in_row:
+                self.in_row -= 1
+
+    ask = store.create_entry(
+        conn, "ask", validate_request({"title": "Open question", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-ask", cwd="/x/agent-tools",
+    )
+    post = store.create_entry(
+        conn, "post", validate_request({"title": "Unread report", "summary": "All good."}, "post"),
+        script="cron", cwd="/x/agent-tools",
+    )
+    done = store.create_entry(
+        conn, "ask", validate_request({"title": "Answered question", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-done", cwd="/x/agent-tools",
+    )
+    store.answer(conn, done["id"], "a", via="web")
+    b1 = store.create_entry(
+        conn, "ask", validate_request({"title": "Blocker 1", "control": CHOICE, "blocker": "shared:lock"}, "ask"),
+        engine="claude", session_id="s-b1", cwd="/x/agent-tools",
+    )
+    b2 = store.create_entry(
+        conn, "ask", validate_request({"title": "Blocker 2", "control": CHOICE, "blocker": "shared:lock"}, "ask"),
+        engine="claude", session_id="s-b2", cwd="/x/agent-tools",
+    )
+
+    for path, expected_ids in (
+        ("/", [ask["id"], b1["id"], b2["id"]]),
+        ("/?kind=post", [post["id"]]),
+        ("/?history=1", [done["id"]]),
+        (f"/e/{ask['id']}", [ask["id"], b1["id"], b2["id"]]),
+    ):
+        status, body = _get(http, path)
+        assert status == 200, path
+        checker = RowInteractiveCheck()
+        checker.feed(body)
+        assert checker.nested_interactive == [], (path, checker.nested_interactive)
+        for eid in expected_ids:
+            assert f'class="copy-id" data-copy="{eid}"' in body, (path, eid)
+            assert f'<span class="id">{eid}</span>' in body, (path, eid)
+
+    # Blocker cluster row renders a copy button for every question in the cluster.
+    _, feed = _get(http, "/")
+    items = re.findall(r'<li class="item">.*?</li>', feed, flags=re.S)
+    cluster_item = next(item for item in items if b1["id"] in item)
+    assert re.findall(r'class="copy-id" data-copy="(ib-[^"]+)"', cluster_item) == [b1["id"], b2["id"]]
+
+    # Entry page header meta line uses the same copy control and includes the clipboard fallback.
+    _, entry_page = _get(http, f"/e/{ask['id']}")
+    meta_sub = re.search(r'<div class="meta sub">.*?</div>', entry_page, flags=re.S).group(0)
+    assert f'class="copy-id" data-copy="{ask["id"]}"' in meta_sub
+    assert 'document.execCommand("copy")' in entry_page
+    assert "navigator.clipboard" in entry_page
