@@ -73,6 +73,7 @@ To enable tailnet access to the inbox after installation, run `./install.sh --se
 |---|---|---|---|---|
 | secret-guard | Blocks a shell command that would print a secret file's contents into the transcript (`cat .env`, `grep KEY .env`); value-stripping checks pass. A pre-shell hook in each harness, wired by `install.sh`. | `agt secret-guard` | — | C Ag Dsh |
 | skill-sauce | Layers your own prompt or script onto any skill when the Skill tool loads it, without editing the skill: one folder per skill in your sauce home. A Claude Code hook, wired by `install.sh`. | `agt skill-sauce` | — | C |
+| projects | Machine-local registry of Tiago's projects: unique short code, roots, optional icon and colour; cwd lookup for other tools. | `agt projects` | — | C Cu Cx Ag Dsh |
 
 ### Keep going — across token limits, sleep and full context
 

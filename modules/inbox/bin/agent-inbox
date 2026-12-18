@@ -6,5 +6,6 @@ while [ -L "$SOURCE" ]; do
 	[[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
 done
 ROOT="$(cd "$(dirname "$SOURCE")/.." && pwd)"
-export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+PROJECTS_SRC="$(cd "$ROOT/../projects/src" && pwd)"
+export PYTHONPATH="$ROOT/src:$PROJECTS_SRC${PYTHONPATH:+:$PYTHONPATH}"
 exec "$ROOT/.venv/bin/python" -m agent_inbox.cli "$@"

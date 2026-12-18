@@ -151,6 +151,9 @@ main {{ max-width: var(--col); margin: 0 auto; padding: 20px max(16px, env(safe-
 .chip .ticks {{ width: 15px; height: 14px; margin-left: -2px; }}
 .av {{ flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; font-size: 16px; font-weight: 650; }}
 .av {{ position: relative; }}
+.av.emoji {{ font-size: 22px; font-weight: 400; line-height: 1; background: var(--surf); }}
+.av.sm.emoji {{ font-size: 16px; }}
+.av img {{ width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }}
 .kb {{ position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
   box-shadow: 0 0 0 2px var(--bg); }}
 .kb svg {{ width: 12px; height: 12px; }}
@@ -1748,45 +1751,110 @@ _KIND_BADGE = {
 
 
 def _avatar_name(row: dict) -> str:
-    """The display name a row's avatar stands for: the question's source project, else the asker's
-    project, script or engine, else "?"."""
-    source = row.get("source") or {}
-    if row.get("kind") == "ask" and source.get("project"):
-        project = source["project"]
-        return Path(project).name or project
-    return _who(row) or (row.get("asker") or {}).get("engine") or "?"
+	"""The display name a row's avatar stands for: the question's source project, else the asker's
+	project, script or engine, else "?"."""
+	source = row.get("source") or {}
+	if row.get("kind") == "ask" and source.get("project"):
+		project = source["project"]
+		return Path(project).name or project
+	return _who(row) or (row.get("asker") or {}).get("engine") or "?"
+
+
+def _avatar_project_path(row: dict) -> str | None:
+	"""Absolute or bare project path used to look the row up in the project registry."""
+	source = row.get("source") or {}
+	if row.get("kind") == "ask" and source.get("project"):
+		return str(source["project"])
+	asker = row.get("asker") or {}
+	project = asker.get("project")
+	return str(project) if project else None
+
+
+def _registry_icon(row: dict) -> tuple[str | None, str | None]:
+	"""Optional (icon, colour) from the agent-tools project registry."""
+	try:
+		from agent_projects import project_for_path
+	except ImportError:
+		return None, None
+	path = _avatar_project_path(row) or _avatar_name(row)
+	project = project_for_path(path)
+	if not project:
+		return None, None
+	icon = project.get("icon")
+	colour = project.get("colour")
+	return (str(icon) if icon else None), (str(colour) if colour else None)
+
+
+def _icon_is_image(icon: str) -> bool:
+	path = Path(icon).expanduser()
+	return path.is_file() and path.suffix.casefold() in {
+		".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
+	}
+
+
+def _icon_data_uri(icon: str) -> str | None:
+	"""Embed a small local image as a data URI so the inbox page can show it."""
+	import base64
+	path = Path(icon).expanduser()
+	suffix = path.suffix.casefold()
+	mime = {
+		".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+		".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+	}.get(suffix)
+	if not mime or not path.is_file():
+		return None
+	try:
+		raw = path.read_bytes()
+	except OSError:
+		return None
+	if len(raw) > 256_000:
+		return None
+	return f"data:{mime};base64,{base64.standard_b64encode(raw).decode('ascii')}"
 
 
 def _avatar_initials(names: list[str]) -> dict[str, str]:
-    """Avatar display name -> initials: the first letter, or the first two when two distinct names share it."""
-    unique = {name for name in names if name}
-    counts = Counter(name[:1].casefold() for name in unique)
-    return {
-        name: (name[:2].capitalize() if counts[name[:1].casefold()] > 1 and len(name) > 1 else name[:1].upper())
-        for name in unique
-    }
+	"""Avatar display name -> initials: the first letter, or the first two when two distinct names share it."""
+	unique = {name for name in names if name}
+	counts = Counter(name[:1].casefold() for name in unique)
+	return {
+		name: (name[:2].capitalize() if counts[name[:1].casefold()] > 1 and len(name) > 1 else name[:1].upper())
+		for name in unique
+	}
 
 
 def _initials_for(rows: list[dict], projects: list[str] = ()) -> dict[str, str]:
-    """Initials for every avatar a page renders: the picker's projects and each rendered row's avatar."""
-    names = [Path(path).name or path for path in projects]
-    names.extend(_avatar_name(row) for row in rows)
-    return _avatar_initials(names)
+	"""Initials for every avatar a page renders: the picker's projects and each rendered row's avatar."""
+	names = [Path(path).name or path for path in projects]
+	names.extend(_avatar_name(row) for row in rows)
+	return _avatar_initials(names)
 
 
 def _avatar(row: dict, small: bool = False, kind: bool = False, initials: dict[str, str] | None = None) -> str:
-    """The project's initials. kind adds a corner badge: a question mark for a question, an i for a report."""
-    name = _avatar_name(row)
-    tone = sum(name.encode()) % 7
-    size = " sm" if small else ""
-    initial = _esc((initials or {}).get(name) or name[:1].upper())
-    if not kind or row.get("kind") not in _KIND_BADGE:
-        return f'<span class="av av{tone}{size}" aria-hidden="true">{initial}</span>'
-    cls, label, icon = _KIND_BADGE[row["kind"]]
-    return (
-        f'<span class="av av{tone}{size}" role="img" aria-label="{label}">{initial}'
-        f'<i class="kb {cls}"><svg viewBox="0 0 12 12" aria-hidden="true">{icon}</svg></i></span>'
-    )
+	"""Project icon from the registry when set; otherwise initials. kind adds a corner badge."""
+	name = _avatar_name(row)
+	tone = sum(name.encode()) % 7
+	size = " sm" if small else ""
+	reg_icon, reg_colour = _registry_icon(row)
+	style = ""
+	image_uri = _icon_data_uri(reg_icon) if reg_icon and _icon_is_image(reg_icon) else None
+	if image_uri:
+		inner = f'<img src="{image_uri}" alt="">'
+		classes = f"av{size}"
+	elif reg_icon and not _icon_is_image(reg_icon):
+		inner = _esc(reg_icon)
+		classes = f"av emoji{size}"
+		if reg_colour:
+			style = f' style="background:{_esc(reg_colour)}"'
+	else:
+		inner = _esc((initials or {}).get(name) or name[:1].upper())
+		classes = f"av av{tone}{size}"
+	if not kind or row.get("kind") not in _KIND_BADGE:
+		return f'<span class="{classes}"{style} aria-hidden="true">{inner}</span>'
+	cls, label, icon = _KIND_BADGE[row["kind"]]
+	return (
+		f'<span class="{classes}"{style} role="img" aria-label="{label}">{inner}'
+		f'<i class="kb {cls}"><svg viewBox="0 0 12 12" aria-hidden="true">{icon}</svg></i></span>'
+	)
 
 
 def _bar(
