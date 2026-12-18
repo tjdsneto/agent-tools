@@ -131,10 +131,11 @@ def is_stale(session: Session, *, now: datetime | None = None) -> bool:
 
 
 def is_expired(session: Session, *, now: datetime | None = None) -> bool:
-    """Stale, and last pinged before the start of `now`'s day, in `now`'s own zone (local time by default).
+    """Stale, last pinged before the start of `now`'s day (local time by default), and not a live process.
 
-    A quiet row is a session waiting for its user, so it stays listed through the day it was used. It leaves
-    earlier only on a real end: the `end` hook unregisters it, or its process dies (`dead_pid`).
+    A quiet row is a session waiting for its user, so it stays listed through the day it was used, and a
+    session whose recorded pid is still alive stays listed across midnight until it unregisters or exits
+    (`dead_pid`). Rows with no recorded pid (Cursor chats, older rows) still expire at day's end.
     """
     now = now or datetime.now().astimezone()
     if not is_stale(session, now=now):
@@ -142,7 +143,14 @@ def is_expired(session: Session, *, now: datetime | None = None) -> bool:
     ping = _parse_iso(session.last_ping)
     if ping.tzinfo is None:
         ping = ping.replace(tzinfo=timezone.utc)
-    return ping < now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if not (ping < now.replace(hour=0, minute=0, second=0, microsecond=0)):
+        return False
+    if session.pid is not None:
+        from agent_registry.transport import pid_alive
+
+        if pid_alive(session.pid):
+            return False
+    return True
 
 
 def accumulate_active_seconds(
