@@ -1620,7 +1620,7 @@ def _session_pill(entry: dict, *, detail: bool = False) -> str:
     if state not in ("live", "idle", "ended"):
         state = "unknown"
     pill = (
-        f'<a class="origin-pill" href="{reach.REGISTRY_BOARD}/?{_esc(urlencode({"session": sid}))}" '
+        f'<a class="origin-pill" href="{reach.REGISTRY_BOARD}/session/{_esc(quote(sid, safe=""))}" '
         f'target="_blank" rel="noopener" title="Open in Agent Registry">{icon}{text}<span class="origin-state" '
         f'data-state="{state}">{state.capitalize()}</span></a>'
     )
