@@ -55,6 +55,8 @@ It uses the existing `agt inbox poll` command and requires macOS or Linux with P
 
 ## Experiment result
 
-See [CLI evidence](cli-evidence.md) for the installed versions, the offline CLI attempt, and the
-remaining live proof. The test suite includes the hook-to-Inbox CLI integration against the test
-store.
+See [CLI evidence](cli-evidence.md) for installed versions and the 2026-12-18 live print-mode
+matrix. On Cursor Agent CLI `2026.12.15-99da7c2`, project hooks load in `-p` mode (`sessionEnd`,
+tool hooks) but **`stop` never fires**, so the Inbox Stop prototype is not exercised from
+unattended CLI. Live Stop proof belongs on IDE Agent chat (item 0078) or an attended interactive
+CLI turn. The test suite still covers the hook-to-Inbox integration against the test store.

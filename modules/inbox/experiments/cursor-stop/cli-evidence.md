@@ -1,45 +1,49 @@
 # Cursor Stop hook CLI evidence
 
-- Installed Cursor Agent CLI `2026.12.04-3564be9` from `cursor-agent about`.
-- Installed Cursor IDE `3.33.30` from the application bundle. The IDE was inspected for its version only.
+- Installed Cursor Agent CLI `2026.12.15-99da7c2` from `cursor-agent about` (2026-12-18).
+- Installed Cursor IDE `3.35.5` from the application bundle (version only; no IDE Stop turns in this item).
 - [Upstream Stop hook revision `3ff20741cee33da15560d15c526e8908012864af`](https://github.com/udah1/cursor-chat-bridge/blob/3ff20741cee33da15560d15c526e8908012864af/hooks/bridge-stop.mjs).
 
-## CLI invocation
+## Finding (2026-12-18 live runs)
 
-Used a throwaway workspace under `.ana/tmp/worker/0077-cli/workspace`. The temporary project hook
-config pointed at the worktree prototype and an empty listener directory. The macOS process
-sandbox denied network access to prevent model spend and confined file writes to the scratch
-directory (plus `/dev/null`).
+On this CLI build, **project-level hooks load in print mode, but `stop` never runs.**
+
+Control probes in a disposable workspace under `.ana/tmp/worker/0159-cli/` (project `.cursor/hooks.json`):
+
+| Hook | `cursor-agent --trust -p` | Notes |
+| --- | --- | --- |
+| `preToolUse` / `postToolUse` | Fires when the turn uses a tool | Confirmed with `echo canary0159` |
+| `sessionEnd` | Fires on every completed print-mode turn | `final_status: completed` |
+| `stop` | **Never fires** | Probe log has no `EVENT=stop`; experiment `stop.ndjson` stays empty |
+
+This matches Cursor staff / third-party notes that print/headless mode skips `stop` (and `beforeSubmitPrompt`). A peer consult on this run also found no unattended path (ACP / `persist` / cloud worker also skip `stop`). Stop is expected on IDE Agent chat and on an **attended** interactive CLI turn that actually completes — not on unattended `-p` automation.
+
+Interactive attempts under `script` / `expect` with a prompt argv exited in about one second with `sessionEnd` (`model: unknown`, no transcript) and no `stop`. They did not produce a real completed turn.
+
+## Matrix rows (print mode, real `stop.py` wired)
+
+Disposable workspace: `.ana/tmp/worker/0159-cli/matrix-ws` with hooks pointing at this worktree's `stop.py` and a probe logger. Runtime: `.ana/tmp/worker/0159-cli/runtime-matrix`. Raw logs kept under `.ana/tmp/worker/0159-evidence/logs/` (and the run scratch `0159-cli/logs/`).
+
+Harmless reply markers were observed on stdout. **`stop.py` was never invoked** (empty `stop.ndjson` for every row), so Inbox entry ids and re-arm / duplicate / unavailable outcomes could not be observed through the Stop path. Disposable Inbox asks for the armed rows failed separately (`agt inbox ask --script` required a `source` or `topic`); that did not matter for Stop, which never ran.
+
+| Row | Conversation id | Marker on stdout | Timestamps (UTC) | Hook / CLI excerpt |
+| --- | --- | --- | --- | --- |
+| Inactive listener | `49c79552-d241-4422-95e8-423e71c2d4b6` | `INBOX_INACTIVE_0159` | 2026-12-18T23:48:31 → 23:48:40 | CLI exit 0. Hooks: `sessionEnd` only. `stop.ndjson` empty. No listener marker. |
+| No answer through budget | `f353191f-40e9-4cf6-b43b-b214e55421ed` | `INBOX_NOANSWER_0159` | 2026-12-18T23:48:42 → 23:48:58 | CLI exit 0. Hooks: `sessionEnd` only. Marker file was written under the runtime dir; `stop.py` never read it. |
+| Inbox unavailable | `a84afd92-97f2-47ac-b431-3054deeead68` | `INBOX_DOWN_0159` | 2026-12-18T23:49:00 → 23:49:09 | CLI exit 0. Hooks: `sessionEnd` only. Marker used a dead DSN; unused because Stop did not run. |
+| Duplicate answer | `5f866d17-2099-48c3-9dc7-65ebead92420` | `INBOX_DUP_0159` | 2026-12-18T23:49:12 → 23:49:26 | CLI exit 0. Hooks: `sessionEnd` only. No Stop delivery / second-invocation suppression observed. |
+
+Example `sessionEnd` payload (inactive row):
 
 ```text
-2026-12-07T21:37:25.872272+00:00  cursor-agent create-chat
-a72f8a92-cb77-4926-a8cb-2087edb0525a
-timeout=20s
-2026-12-07T21:37:45.886504+00:00
-
-2026-12-07T21:37:45.886878+00:00  cursor-agent --trust -p --mode ask --output-format stream-json
-Prompt: Reply only INBOX_INACTIVE_0077. Do not use tools.
-Error: [unavailable] getaddrinfo ENOTFOUND api2.cursor.sh
-exit=1
-2026-12-07T21:37:46.420085+00:00
+2026-12-18T23:48:39+0000 EVENT=sessionEnd
+{"conversation_id":"49c79552-d241-4422-95e8-423e71c2d4b6","hook_event_name":"sessionEnd",
+ "final_status":"completed","cursor_version":"2026.12.15-99da7c2",
+ "workspace_roots":[".../0159-cli/matrix-ws"], ...}
 ```
 
-The ID printed by `create-chat` belongs to that command. The subsequent print-mode attempt
-emitted no conversation ID, assistant message, or Stop-hook log. It failed before the hook could
-poll Inbox, so there was no Inbox entry for this invocation.
-
-| Requested row | Evidence obtained |
-| --- | --- |
-| Inactive listener | CLI invocation aborted before a turn completed. Hook fixture returned empty JSON without polling for both absent and disabled markers. |
-| No answer through budget | Hook fixture re-armed after one window and exited without another follow-up at the budget. Live CLI turn untested. |
-| Inbox down | Hook fixture covered missing command, subprocess timeout, and nonzero exit. Live CLI turn untested. |
-| Duplicate answer | Hook subprocess read a real disposable Inbox answer and returned empty JSON on the second invocation. Live CLI turn untested. |
-
-A model-backed turn is required to measure whether this CLI build fires Stop and accepts a
-follow-up. The no-spend boundary prevented that check in this unattended run. Earlier CLI
-behavior has varied by mode and version. [Cursor headless hook support discussion](https://forum.cursor.com/t/cursor-cli-2026-11-05-macos-user-level-cursor-hooks-json-is-never-loaded-project-level-cursor-hooks-json-works/177989)
+Earlier offline attempt (2026-12-07, CLI `2026.12.04-3564be9`) failed before any turn with `[unavailable] getaddrinfo ENOTFOUND api2.cursor.sh`. That row is historical only.
 
 ## Cleanup
 
-Removed the scratch hook config, runtime, and sandboxed CLI workspace. The experiment did not
-install a hook, edit the main checkout's Cursor config, or start a listener process.
+Removed the disposable probe and matrix workspaces, runtime marker dirs, and expect drivers under `.ana/tmp/worker/0159-cli/`. Dropped `agent_inbox_test_0159`. Left evidence logs under `.ana/tmp/worker/0159-evidence/logs/`. The main checkout was not given a project hook file; `git status` on main stayed clean of experiment config.
