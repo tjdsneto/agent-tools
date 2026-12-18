@@ -145,7 +145,7 @@
 </head>
 <body>
 <main>
-  <a href="/">← Board</a>
+  <a href="/">← Board</a><span id="session-back" hidden> · <a id="session-back-link" href="#">Session</a></span>
   <div id="root"><p class="muted">Reading the transcript…</p></div>
 </main>
 <script>
@@ -483,6 +483,12 @@
   if (!sid) {
     root.innerHTML = '<div class="banner warn">No session given. Open this page from a row on the board.</div>';
     return;
+  }
+  const sessionBack = document.getElementById("session-back");
+  const sessionBackLink = document.getElementById("session-back-link");
+  if (sessionBack && sessionBackLink) {
+    sessionBackLink.href = "/session/" + encodeURIComponent(sid);
+    sessionBack.hidden = false;
   }
   const url = "/api/inspect?session=" + encodeURIComponent(sid) + (agent ? "&agent=" + encodeURIComponent(agent) : "");
   fetch(url, { cache: "no-store" })

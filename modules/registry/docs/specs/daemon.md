@@ -1,6 +1,6 @@
 # Registry daemon
 
-> **Scope:** `src/agent_registry/daemon.py`, `client.py`, `usage.py`, the daemon and dashboard commands in `cli.py`, and `static/dashboard.html`.
+> **Scope:** `src/agent_registry/daemon.py`, `client.py`, `usage.py`, the daemon and dashboard commands in `cli.py`, and `static/dashboard.html`, `static/session.html`.
 > **Baseline:** main @ a2b7d8b
 
 Loopback daemon, CLI client, live usage, and board session actions. Each line below states what the code does and ends with the function that does it.
@@ -84,6 +84,12 @@ Loopback daemon, CLI client, live usage, and board session actions. Each line be
 - The parent link stays `parent_session_id`; the board nests a row under the row whose `session_id` matches it, and marks the row an orphan when no such row is listed. — `static/dashboard.html` `buildForest`, `renderForest`
 - Inspect is a link to `/inspect?session=<id>&agent=<type>` on every Claude and Codex row, live or closed. Other harnesses show Inspect disabled with a tooltip. — `static/dashboard.html` `inspectBtn`
 
+## Single session page
+
+- `GET /session/<id>` and `GET /session?id=<id>` serve `static/session.html`, showing only that session (no project sidebar and no All Open list) with a `← Board` link back to `/`. `GET /?session=<id>` redirects (HTTP 302) to `/session/<id>`. — `agent_registry.dashboard.DashboardHandler.do_GET`, `static/session.html`
+- `GET /api/session?id=<id>` returns `{"found": true, "session": ...}` for a live/idle session in `registry.json` (with `state`, `project`, `intent`, `topic`, and `usage.attach_usage`) or an ended session in `archive.jsonl` (newest event, with `state: "ended"`, `ended_at`, `archive_reason`, `project`, `intent`, `topic`, and `tokens`), or `{"found": false, "session_id": id, "session": null}` when unknown. Missing `id` is HTTP 400. `DaemonHandler` enriches live rows with `cursor_open`, `interrupt_reason`, and missing Cursor title / Claude model. — `DashboardHandler._serve_session`, `DaemonHandler._build_session_payload`
+- `session.html` displays the session's title, state (`live` / `idle` / `ended` with board colours), turn status, project, engine and model, intent and topic, readable facts without hovering (session id with copy, directory with copy, pid, tokens, CPU/memory when live, started time, last ping as age and timestamp, ended time for ended sessions), board actions (`Open`, `Send Message`, `Kill`, `Resume`, `Delete` when live/idle; `Inspect` link), and `"No session with this id"` when unknown. — `static/session.html`
+
 ## Session inspection
 
 - `GET /inspect` serves `static/inspect.html`. The page reads `GET /api/inspect?session=<id>[&agent=<type>]` and renders it. A missing session id, or one containing `/` or `\`, is HTTP 400. — `agent_registry.dashboard.DashboardHandler._serve_inspect`
@@ -115,5 +121,5 @@ Loopback daemon, CLI client, live usage, and board session actions. Each line be
 
 - The menu-bar client is `desktop/` and [menu-bar.md](menu-bar.md). It does not open `registry.json`.
 - No CLI command calls `agent_registry.dashboard.run_dashboard`. — `agent_registry.cli.main`
-- `DaemonHandler` subclasses `DashboardHandler` and serves its `/`, `/api/archive`, `/inspect`, and `/api/inspect` routes by inheritance. — `agent_registry.daemon.DaemonHandler`
+- `DaemonHandler` subclasses `DashboardHandler` and serves its `/`, `/session`, `/api/session`, `/api/archive`, `/inspect`, and `/api/inspect` routes by inheritance. — `agent_registry.daemon.DaemonHandler`
 - Default `pytest` does not collect `tests/blackbox`. `pytest tests/blackbox -q` runs `test_claude_session_shows_tokens_on_the_board`. The HTML shell contains `engine-claude` and `tokens` and does not contain the token digits; those are on `/api/live`.

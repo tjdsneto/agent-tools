@@ -1635,10 +1635,10 @@ def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
         for markup in (row, detail):
             assert f'aria-label="{attendance}"' in markup and text in markup
             if sid:
-                assert f'href="http://127.0.0.1:8765/?session={sid}"' in markup
+                assert f'href="http://127.0.0.1:8765/session/{sid}"' in markup
                 assert f'data-state="{state}"' in markup
             else:
-                assert "data-state=" not in markup and "?session=" not in markup
+                assert "data-state=" not in markup and "/session/" not in markup
         if sid:
             assert 'Release prep · agent-tools · <span class="nw">Seen 12 min ago</span>' in detail
 
