@@ -1946,3 +1946,13 @@ def test_historical_link_only_source_is_visible_and_clickable(conn, http):
                  ('{"kind":"report","url":"https://example.com/report"}', entry["id"]))
     _, detail = _get(http, f"/e/{entry['id']}")
     assert '<a href="https://example.com/report" target="_blank" rel="noopener">' in detail
+
+
+def test_feed_row_hover_highlights_whole_item_css(conn, http):
+    status, page = _get(http, "/")
+    assert status == 200
+    assert ".item:hover { background: var(--surf); }" in page
+    assert ".item:hover .kb { box-shadow: 0 0 0 2px var(--surf); }" in page
+    assert ".row:hover" not in page
+    assert '.pane .row-body:has(.row[aria-current="page"]) { background: var(--line); }' in page
+    assert '.pane .row-body:has(.row[aria-current="page"]) .kb { box-shadow: 0 0 0 2px var(--line); }' in page

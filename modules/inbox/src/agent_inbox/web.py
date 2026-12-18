@@ -156,7 +156,7 @@ main {{ max-width: var(--col); margin: 0 auto; padding: 20px max(16px, env(safe-
 .kb svg {{ width: 12px; height: 12px; }}
 .kb.q {{ background: var(--accent); color: #fff; }}
 .kb.r {{ background: var(--grey-i); color: var(--bg); }}
-.row:hover .kb {{ box-shadow: 0 0 0 2px var(--surf); }}
+.item:hover .kb {{ box-shadow: 0 0 0 2px var(--surf); }}
 .av.sm {{ width: 28px; height: 28px; font-size: 13px; }}
 .av0 {{ background: #fde2e1; color: #9f1c1c; }} .av1 {{ background: #feebc8; color: #8a4b08; }} .av2 {{ background: #dcfce7; color: #166534; }}
 .av3 {{ background: #dbeafe; color: #1d4ed8; }} .av4 {{ background: #e0f2fe; color: #075985; }} .av5 {{ background: #ccfbf1; color: #115e59; }}
@@ -269,6 +269,7 @@ form.dismiss .btn {{ width: 100%; min-height: 50px; }}
 .pane .blocked {{ padding-left: 68px; }}
 .pane .row-origin {{ padding-left: 68px; }}
 .pane .row-body:has(.row[aria-current="page"]) {{ background: var(--line); }}
+.pane .row-body:has(.row[aria-current="page"]) .kb {{ box-shadow: 0 0 0 2px var(--line); }}
 .entry-origin {{ margin: 0 0 12px; }}
 .origin-pill {{ display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 6px;
   max-width: 100%; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px;
@@ -285,7 +286,7 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
 .pick input {{ width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }}
 .row {{ flex: 1; min-width: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "av title time" "av meta meta" "av chips chips";
   column-gap: 12px; row-gap: 2px; align-items: center; min-height: 72px; padding: 12px 16px 12px 4px; color: inherit; text-decoration: none; }}
-.row:hover {{ background: var(--surf); }}
+.item:hover {{ background: var(--surf); }}
 .row .av {{ grid-area: av; align-self: center; }}
 .row b {{ grid-area: title; font-weight: 600; line-height: 1.35; overflow: hidden;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }}
