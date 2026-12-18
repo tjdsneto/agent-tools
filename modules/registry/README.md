@@ -66,7 +66,7 @@ Low-level verbs still available: **register**, **ping**, **unregister** (prefer 
 
 **Statuses:** `idle`, `working`, `reviewing`, `blocked`
 
-**Stale threshold:** 3600 seconds (1 hour) since last ping. A stale row is quiet, not gone: it is a session waiting for its user, so `list` and `poll` keep it under `stale` through the day it was last used, and `attention` counts it only when it went quiet while not `idle`. A session leaves the live registry earlier only on a real end: the `end` hook unregisters it, or the daemon finds its process dead (`dead_pid`). The daemon archives the rest (reason `prune`) once their day is over, in local time, after the hour without a ping.
+**Stale threshold:** 3600 seconds (1 hour) since last ping. A stale row is quiet, not gone: it is a session waiting for its user, so `list` and `poll` keep it under `stale` through the day it was last used, and `attention` counts it only when it went quiet while not `idle`. A session leaves the live registry earlier only on a real end: the `end` hook unregisters it, or the daemon finds its process dead (`dead_pid`). The daemon's sweep archives rows without a live recorded `pid` (reason `prune`) once their day is over, in local time, after the hour without a ping; sessions whose recorded `pid` is still alive stay listed across midnight until they end or exit.
 
 **Archive reasons:** `unregister`, `prune`, `replace`, `dead_pid`.
 

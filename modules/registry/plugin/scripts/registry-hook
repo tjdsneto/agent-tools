@@ -97,14 +97,19 @@ TITLE=$(read_field 'import sys,json
 d=json.load(sys.stdin)
 t=d.get("session_title") or d.get("title") or d.get("conversation_title") or d.get("name") or ""
 print(str(t).strip())')
-# Headless Claude/Codex (ana autopilot, budget, rename helpers) often omit
-# parent and session_title in the payload. The spawner puts them in the
-# environment; a payload value wins.
+# Headless runs (ana autopilot, budget, rename helpers) often omit parent
+# in the payload and may emit a generated session_title after a turn rename.
+# For parent, a payload value wins over AGENT_REGISTRY_PARENT_SESSION. For
+# title, a non-empty AGENT_REGISTRY_TITLE wins over the payload so a spawner's
+# board title sticks even on re-registration.
 if [[ -z "$PARENT" && -n "${AGENT_REGISTRY_PARENT_SESSION:-}" ]]; then
   PARENT="$AGENT_REGISTRY_PARENT_SESSION"
 fi
-if [[ -z "$TITLE" && -n "${AGENT_REGISTRY_TITLE:-}" ]]; then
-  TITLE="$AGENT_REGISTRY_TITLE"
+ENV_TITLE="${AGENT_REGISTRY_TITLE:-}"
+ENV_TITLE="${ENV_TITLE#"${ENV_TITLE%%[![:space:]]*}"}"
+ENV_TITLE="${ENV_TITLE%"${ENV_TITLE##*[![:space:]]}"}"
+if [[ -n "$ENV_TITLE" ]]; then
+  TITLE="$ENV_TITLE"
 fi
 # Billing provider (distinct from harness HOST). Explicit env wins; else
 # Claude-via-DeepSeek is detected from ANTHROPIC_BASE_URL.

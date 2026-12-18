@@ -485,6 +485,7 @@ def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = No
 
     def _do_prune(reg: RegistryFile) -> list[dict]:
         removed_sessions = [s for s in reg.sessions if doomed(s)]
+        remove_ids = {s.registry_id for s in removed_sessions}
         for s in removed_sessions:
             line = suggestions.get(s.registry_id)
             if line and not (s.summary or "").strip():
@@ -492,7 +493,7 @@ def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = No
             _apply_claude_model_before_archive(s, claude_models)
             archive.append_session(s, reason="prune")
         removed = [public_view(s) for s in removed_sessions]
-        reg.sessions = [s for s in reg.sessions if not doomed(s)]
+        reg.sessions = [s for s in reg.sessions if s.registry_id not in remove_ids]
         return removed
 
     return store.transact(_do_prune)

@@ -1,7 +1,8 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from agent_registry.models import (
     Session,
     accumulate_active_seconds,
+    is_expired,
     is_stale,
     public_view,
     now_iso,
@@ -176,3 +177,15 @@ def test_from_dict_reads_and_normalizes_conversation_id():
     })
     assert s.conversation_id == "agy-conv-1"
     assert public_view(s)["conversation_id"] == "agy-conv-1"
+
+
+def test_is_expired_respects_live_pid(monkeypatch):
+    brt = timezone(timedelta(hours=-3))
+    after_midnight = datetime(2026, 9, 25, 0, 20, tzinfo=brt)
+    before_midnight = "2026-09-24T22:00:00-03:00"
+    alive = {1001: True, 1002: False}
+    monkeypatch.setattr("agent_registry.transport.pid_alive", lambda pid: alive.get(pid, False))
+
+    assert is_expired(_sess(pid=1001, last_ping=before_midnight), now=after_midnight) is False
+    assert is_expired(_sess(pid=1002, last_ping=before_midnight), now=after_midnight) is True
+    assert is_expired(_sess(pid=None, last_ping=before_midnight), now=after_midnight) is True
