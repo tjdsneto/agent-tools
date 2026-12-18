@@ -726,6 +726,38 @@ class DaemonHandler(DashboardHandler):
     def _serve_live(self) -> None:
         self._json_bytes(shared_live_body(self._build_live_body))
 
+    def _build_session_payload(self, sid: str) -> dict[str, Any]:
+        payload = super()._build_session_payload(sid)
+        if not payload.get("found"):
+            return payload
+        sess = payload.get("session")
+        if not isinstance(sess, dict) or sess.get("state") == "ended":
+            return payload
+        agent_type = str(sess.get("agent_type") or "").lower()
+        if agent_type == "cursor":
+            try:
+                if sid in usage.open_cursor_chats():
+                    sess["cursor_open"] = True
+            except Exception:
+                pass
+            if not sess.get("title"):
+                try:
+                    title = usage.cursor_composer_names({sid}).get(sid)
+                    if title:
+                        sess["title"] = title
+                except Exception:
+                    pass
+        elif agent_type == "claude":
+            attach_interrupt_reasons({"active": [sess], "stale": [], "attention": []})
+            if not sess.get("model"):
+                try:
+                    model = usage.claude_session_model(sid)
+                    if model:
+                        sess["model"] = model
+                except Exception:
+                    pass
+        return payload
+
     def _build_live_body(self) -> bytes:
         return json.dumps(self._live_payload()).encode("utf-8")
 

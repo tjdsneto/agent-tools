@@ -741,7 +741,6 @@
         <div class="spacer"></div>
       </header>
       <div id="banner" role="alert"></div>
-      <section id="linked-session" class="panels hidden" aria-label="Linked session"></section>
       <div class="panels">
         <section id="panel-open" role="tabpanel" aria-labelledby="tab-open"></section>
         <section id="panel-closed" class="hidden" role="tabpanel" aria-labelledby="tab-closed"></section>
@@ -838,7 +837,6 @@
   function dotStatus(sess, where) {
     if (where === "archive") return "archive";
     if (where === "stopped") return "stopped";
-    if (where === "linked") return sess.state === "live" ? "working" : "idle";
     if (sess && sess.interrupt_reason === "rate_limit") return "out-of-tokens";
     if (sess.status === "working") return "working";
     if (sess.status === "waiting") return "waiting";
@@ -1817,76 +1815,6 @@
     return res.json();
   }
 
-  const linkedSession = new URLSearchParams(location.search).get("session");
-
-  let linkedLookupPending = false;
-  let linkedArchiveResult;
-
-  function linkedSessionFromBoard(id) {
-    const active = (liveData.active || []).find((row) => row.session_id === id);
-    if (active) return { ...active, state: active.status === "idle" ? "idle" : "live" };
-    const stale = (liveData.stale || []).find((row) => row.session_id === id);
-    if (stale) return { ...stale, state: "idle" };
-    // The legacy endpoint lists fresh blocked sessions only in attention.
-    const attention = (liveData.attention || []).find((row) => row.session_id === id);
-    if (attention) return { ...attention, state: "live" };
-    const archived = (archiveData.events || []).find((event) => event.session?.session_id === id);
-    return archived ? { ...archived.session, state: "ended" } : null;
-  }
-
-  async function lookupLinkedSession(id) {
-    const response = await fetch("/api/sessions?id=" + encodeURIComponent(id));
-    if (response.ok) {
-      const session = (await response.json()).sessions[id];
-      return session?.session_id === id ? session : null;
-    }
-    if (response.status !== 404) throw new Error("Session lookup failed");
-    // An older daemon has no targeted route. Only fetch the extended archive
-    // when the regular board data could not resolve the linked session.
-    const history = await fetchJson("/api/archive?limit=" + Number.MAX_SAFE_INTEGER);
-    const event = history.events.find((item) => item.session?.session_id === id);
-    linkedArchiveResult = event ? { ...event.session, state: "ended" } : null;
-    return linkedArchiveResult;
-  }
-
-  function showLinkedSession(session, emptyMessage) {
-    const panel = document.getElementById("linked-session");
-    const body = session
-      ? rowHtml(session, {
-          statusLabel: [session.project, session.state].filter(Boolean).join(" · "),
-          where: session.state === "ended" ? "archive" : "linked",
-        })
-      : '<div class="empty">' + emptyMessage + '</div>';
-    panel.innerHTML = '<div class="section">' + body + '</div>';
-    panel.classList.remove("hidden");
-  }
-
-  async function renderLinkedSession() {
-    if (!linkedSession) return;
-    const current = linkedSessionFromBoard(linkedSession);
-    if (current) {
-      showLinkedSession(current);
-      return;
-    }
-    if (linkedArchiveResult !== undefined) {
-      showLinkedSession(linkedArchiveResult, "Session not found in the registry");
-      return;
-    }
-    if (linkedLookupPending) return;
-    linkedLookupPending = true;
-    showLinkedSession(null, "Loading session details…");
-    let session;
-    let emptyMessage = "Session not found in the registry";
-    try {
-      session = await lookupLinkedSession(linkedSession);
-    } catch {
-      emptyMessage = "Session details unavailable";
-    } finally {
-      linkedLookupPending = false;
-    }
-    showLinkedSession(linkedSessionFromBoard(linkedSession) || session, emptyMessage);
-  }
-
   async function poll() {
     // Skip background polls once revealed. Do not skip the first load: a
     // menu-bar reopen can report document.hidden briefly and would otherwise
@@ -1924,7 +1852,6 @@
         updateFresh();
       }
       reveal();
-      void renderLinkedSession();
     } finally {
       polling = false;
       if (pollAgain) {
