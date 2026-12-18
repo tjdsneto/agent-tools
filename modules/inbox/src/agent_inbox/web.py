@@ -256,18 +256,34 @@ form.dismiss .btn {{ width: 100%; min-height: 50px; }}
   border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }}
 @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
 .list {{ list-style: none; margin: 0 -16px; padding: 0; }}
-.item {{ display: flex; align-items: center; border-bottom: 1px solid var(--line); }}
+.item {{ display: flex; align-items: center; min-height: 72px; border-bottom: 1px solid var(--line); }}
 .row-body {{ flex: 1; min-width: 0; }}
-.row-body.has-origin .row {{ padding-bottom: 4px; }}
-.row-origin {{ padding: 0 16px 12px 56px; }}
+.row-body.has-foot .row {{ min-height: 0; padding-bottom: 6px; }}
+.row-foot {{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 2px 16px 10px 56px; }}
+.row-foot > .copy-id:first-child {{ margin-left: -6px; }}
+.copy-id {{ position: relative; display: inline-flex; align-items: center; gap: 5px;
+  min-height: 26px; padding: 2px 6px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--mute); font: inherit; line-height: 1.2; cursor: pointer; }}
+.copy-id::after {{ content: ""; position: absolute; inset: -9px 0; }}
+.copy-id:hover {{ background: rgb(127 127 127 / .14); color: var(--ink); }}
+.copy-id:active {{ transform: translateY(1px); }}
+.copy-id .id {{ font: 13px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; }}
+.copy-id svg {{ width: 13px; height: 13px; flex: none; }}
+.copy-id .copy-ic {{ display: inline-flex; align-items: center; opacity: .75; }}
+.copy-id:hover .copy-ic {{ opacity: 1; }}
+.copy-id .copy-ok {{ display: none; align-items: center; gap: 3px;
+  font: 600 12px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--green-i); }}
+.copy-id.copied .copy-ic {{ display: none; }}
+.copy-id.copied .copy-ok {{ display: inline-flex; }}
+.sr-only {{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }}
 .blocked {{ display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; padding: 0 16px 10px 56px;
   color: var(--mute); font-size: 13px; }}
 .blocked a {{ display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); font-weight: 600;
   font-variant-numeric: tabular-nums; text-decoration: none; }}
 .blocked a:hover {{ text-decoration: underline; }}
-.blocked:has(+ .row-origin) {{ padding-bottom: 2px; }}
+.blocked:has(+ .row-foot) {{ padding-bottom: 2px; }}
 .pane .blocked {{ padding-left: 68px; }}
-.pane .row-origin {{ padding-left: 68px; }}
+.pane .row-foot {{ padding-left: 68px; }}
 .pane .row-body:has(.row[aria-current="page"]) {{ background: var(--line); }}
 .pane .row-body:has(.row[aria-current="page"]) .kb {{ box-shadow: 0 0 0 2px var(--line); }}
 .entry-origin {{ margin: 0 0 12px; }}
@@ -628,7 +644,7 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
   body:has(form .send) #stale {{ bottom: calc(90px + env(safe-area-inset-bottom)); }}
 }}
 @media (prefers-reduced-motion: reduce) {{
-  .btn:active {{ transform: none; }}
+  .btn:active, .copy-id:active {{ transform: none; }}
   .btn.busy::after, .improve-status .spin {{ animation: none; border-right-color: currentColor; }}
   .landed .ticks .t2, .answered.landed {{ animation: none; }}
   .node .tw, .bg .tw {{ transition: none; }}
@@ -643,6 +659,7 @@ dialog.viewer::backdrop {{ background: rgba(0, 0, 0, .45); }}
 # Opening an unread post marks it read, which is a store change: the page being
 # left must stop listening first, or its reload cancels the navigation.
 _SCRIPT = """<p id="stale" role="status" hidden>This page changed. <a href="">Reload</a></p>
+<span id="copy-status" class="sr-only" role="status"></span>
 <script>
 const es = new EventSource("/events");
 let open = false, dirty = false, leaving = false;
@@ -958,6 +975,59 @@ es.onmessage = () => {
   }
   location.reload();
 };
+// Copy entry id with one click; fall back to selecting + execCommand("copy") on non-secure origins.
+(function () {
+  const timers = new WeakMap();
+  const status = document.getElementById("copy-status");
+  const fallbackCopy = (text, sourceEl) => {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;font-size:16px;opacity:0";
+    document.body.appendChild(ta);
+    const prev = document.activeElement;
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    ta.remove();
+    if (!ok && sourceEl) {
+      try {
+        const sel = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(sourceEl);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        ok = document.execCommand("copy");
+        sel.removeAllRanges();
+      } catch (e) {}
+    }
+    if (prev && prev !== document.body && typeof prev.focus === "function") prev.focus({ preventScroll: true });
+    return ok;
+  };
+  const showCopied = (btn, text) => {
+    btn.classList.add("copied");
+    clearTimeout(timers.get(btn));
+    timers.set(btn, setTimeout(() => btn.classList.remove("copied"), 1500));
+    if (status) status.textContent = "Copied " + text;
+  };
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".copy-id");
+    if (!btn || !btn.dataset.copy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const text = btn.dataset.copy;
+    const src = btn.querySelector(".id");
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(
+        () => showCopied(btn, text),
+        () => { if (fallbackCopy(text, src)) showCopied(btn, text); }
+      );
+      return;
+    }
+    if (fallbackCopy(text, src)) showCopied(btn, text);
+  });
+})();
 </script>
 </body></html>
 """
@@ -981,6 +1051,34 @@ _CHECK = (
     '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
     'stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5 8 14l7.5-8"/></svg>'
 )
+
+_COPY_ICON = (
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>'
+    '<path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7"/>'
+    '</svg>'
+)
+
+_COPY_OK_ICON = (
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>'
+    '</svg>'
+)
+
+
+def _copy_id(eid: str) -> str:
+    """Muted monospace entry id with one-click copy and brief 'Copied' feedback."""
+    safe = _esc(eid)
+    return (
+        f'<button type="button" class="copy-id" data-copy="{safe}" '
+        f'aria-label="Copy id {safe}" title="Copy {safe}">'
+        f'<span class="id">{safe}</span>'
+        f'<span class="copy-ic" aria-hidden="true">{_COPY_ICON}</span>'
+        f'<span class="copy-ok" aria-hidden="true">{_COPY_OK_ICON}Copied</span>'
+        f'</button>'
+    )
 
 def _back(vq: str = "") -> str:
     """Back to the feed, in the view the entry was opened from."""
@@ -1817,15 +1915,15 @@ def _card(
     here = ' aria-current="page"' if current else ""
     blocked = _blocked_line(cluster, vq) if cluster else ""
     count = f'<span class="chip">{len(cluster)} questions</span>' if cluster else ""
-    origin = f'<div class="row-origin">{pill}</div>' if pill else ""
-    wrapper = "row-body has-origin" if pill or cluster else "row-body"
+    id_buttons = "".join(_copy_id(m["id"]) for m in (cluster or [row]))
+    foot = f'<div class="row-foot">{id_buttons}{pill}</div>'
     return (
-        f'<li class="item">{box}<div class="{wrapper}">'
+        f'<li class="item">{box}<div class="row-body has-foot">'
         f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>'
         f'{_avatar(row, kind=True, initials=initials)}<b>{_esc(row["title"])}</b>{line}{suggested}'
         f'<time>{_esc(_hour(row.get("created_at")) if by_day else _clock(row.get("created_at")))}</time>'
         f'<small>{meta}</small>'
-        f'<span class="chips">{_row_chips(row)}{count}</span></a>{blocked}{origin}</div>'
+        f'<span class="chips">{_row_chips(row)}{count}</span></a>{blocked}{foot}</div>'
         "</li>"
     )
 
@@ -2534,7 +2632,7 @@ def _entry_page(
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
         f'<p class="meta who">{_avatar(entry, small=True, initials=initials)}<span>{meta}</span></p>'
         + origin_meta
-        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{actions_html}</div>'
+        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · {_copy_id(entry["id"])}</span>{actions_html}</div>'
     )
     if improve_status:
         parts.append(improve_status)
