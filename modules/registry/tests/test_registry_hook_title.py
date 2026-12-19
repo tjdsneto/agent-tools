@@ -19,6 +19,8 @@ def _base_env(tmp_path: Path, port: int, registry: Path) -> dict[str, str]:
     }
     env.pop("AGENT_REGISTRY_TITLE", None)
     env.pop("AGENT_REGISTRY_PARENT_SESSION", None)
+    env.pop("ANA_RUN_DIR", None)
+    env.pop("ANA_SESSION_ID", None)
     return env
 
 
