@@ -401,7 +401,7 @@ def live_views(*, now: datetime | None = None) -> dict[str, list[dict]]:
 
 
 def evict_dead_pids() -> list[dict]:
-    """Archive rows whose recorded pid is gone. Cursor chats (no pid) are left alone."""
+    """Archive rows whose recorded pid is gone. Rows with no pid are left alone."""
     from agent_registry import session_state
     from agent_registry.transport import pid_alive
 

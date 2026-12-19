@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 
-from agent_registry import launch, ops, session_state, store, usage
-from agent_registry.constants import HEARTBEAT_SECONDS
+from agent_registry import cursor_chats, launch, ops, session_state, store, usage
+from agent_registry.constants import END_TOMBSTONE_SECONDS, HEARTBEAT_SECONDS
 from agent_registry.models import normalize_text, now_iso
 
 
@@ -16,6 +16,99 @@ def _heartbeat_seconds() -> int:
         except ValueError:
             pass
     return HEARTBEAT_SECONDS
+
+
+def _tombstone_seconds() -> float:
+    raw = os.environ.get("AGENT_REGISTRY_END_TOMBSTONE_SECONDS")
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+    return float(END_TOMBSTONE_SECONDS)
+
+
+def _recently_ended(agent_type: str, session_id: str) -> bool:
+    if agent_type != "cursor":
+        return False
+    stone = session_state.read_tombstone(agent_type, session_id)
+    if not stone:
+        return False
+    ended = stone.get("ended_at")
+    if not isinstance(ended, str) or not ended:
+        return False
+    try:
+        ended_dt = datetime.fromisoformat(ended)
+    except ValueError:
+        return False
+    if ended_dt.tzinfo is None:
+        ended_dt = ended_dt.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - ended_dt).total_seconds()
+    return age < _tombstone_seconds()
+
+
+def _session_is_live(session_id: str) -> bool:
+    try:
+        sessions = store.load().sessions
+    except Exception:
+        return False
+    return any(s.session_id == session_id for s in sessions)
+
+
+def _cursor_session_ended(session_id: str) -> bool:
+    """True when this Cursor id already ended and has not been registered again."""
+    if session_state.read_tombstone("cursor", session_id):
+        return True
+    try:
+        from agent_registry import archive
+
+        for event in reversed(archive.read_events()):
+            sess = event.get("session") or {}
+            if sess.get("agent_type") == "cursor" and sess.get("session_id") == session_id:
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _cursor_parent(session_id: str, parent_session: str | None) -> str | None:
+    parent = normalize_text(parent_session)
+    if parent and parent != session_id:
+        return parent
+    found = cursor_chats.parent_agent_id(session_id)
+    if found and found != session_id:
+        return found
+    return None
+
+
+def _attach_cursor_parent(agent_type: str, session_id: str, registry_id: str) -> bool:
+    """Link a Cursor child to its parent. End the child when that parent is already gone.
+
+    Returns True when the child row was ended and the caller should stop.
+    """
+    if agent_type != "cursor":
+        return False
+    parent = cursor_chats.parent_agent_id(session_id)
+    if not parent or parent == session_id:
+        return False
+    if not _session_is_live(parent) and _cursor_session_ended(parent):
+        end(agent_type, session_id, cascade=True)
+        return True
+    current = None
+    try:
+        for s in store.load().sessions:
+            if s.registry_id == registry_id:
+                current = s.parent_session_id
+                break
+    except Exception:
+        return False
+    if current == parent:
+        return False
+    try:
+        ops.update(registry_id, parent_session_id=parent)
+    except Exception:
+        pass
+    return False
 
 
 def _session_meta(registry_id: str) -> dict | None:
@@ -166,6 +259,31 @@ def ensure(
     address = dict(
         peer_name=peer_name, socket=socket, pid=pid, peer_status=peer_status,
     )
+    if agent_type == "cursor":
+        discovered_parent = cursor_chats.parent_agent_id(session_id)
+        parent_session = _cursor_parent(session_id, parent_session)
+        if _recently_ended(agent_type, session_id):
+            return {
+                "created": False,
+                "skipped": True,
+                "reason": "recently_ended",
+                "session": {"session_id": session_id, "agent_type": agent_type},
+            }
+        # Skip only a store-linked child whose parent already ended. A caller
+        # that names a parent which was never registered still gets a row.
+        if (
+            discovered_parent
+            and not _session_is_live(session_id)
+            and not _session_is_live(discovered_parent)
+            and _cursor_session_ended(discovered_parent)
+        ):
+            return {
+                "created": False,
+                "skipped": True,
+                "reason": "parent_ended",
+                "session": {"session_id": session_id, "agent_type": agent_type},
+            }
+        session_state.clear_tombstone(agent_type, session_id)
     existing = session_state.read_state(agent_type, session_id)
 
     if existing:
@@ -253,6 +371,8 @@ def heartbeat(
     registry_id = st.get("registry_id")
     if not registry_id:
         return {"skipped": True, "reason": "no_registry_id"}
+    if _attach_cursor_parent(agent_type, session_id, registry_id):
+        return {"skipped": True, "reason": "parent_ended"}
 
     incoming = {
         "model": model,
@@ -298,7 +418,24 @@ def heartbeat(
     return {"skipped": False, "session": sess.to_dict(), "meta_changed": meta_changed}
 
 
-def end(agent_type: str, session_id: str) -> dict:
+def _child_session_ids(parent_session_id: str) -> list[tuple[str, str]]:
+    try:
+        sessions = store.load().sessions
+    except Exception:
+        return []
+    return [
+        (s.agent_type, s.session_id)
+        for s in sessions
+        if s.parent_session_id == parent_session_id and s.session_id != parent_session_id
+    ]
+
+
+def end(agent_type: str, session_id: str, *, cascade: bool = True) -> dict:
+    if cascade:
+        for child_type, child_id in _child_session_ids(session_id):
+            end(child_type, child_id, cascade=True)
+    if agent_type == "cursor":
+        session_state.write_tombstone(agent_type, session_id, ended_at=now_iso())
     st = session_state.read_state(agent_type, session_id)
     if not st:
         return {"ok": True, "reason": "no_sidecar"}
