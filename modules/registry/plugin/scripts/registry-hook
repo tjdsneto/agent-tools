@@ -184,30 +184,35 @@ def run_board_title(meta):
         title = agent
     return title[:80]
 
+def process_row(pid):
+    try:
+        line = subprocess.check_output(
+            ["ps", "-p", str(pid), "-o", "ppid=,command="],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        return None, ""
+    if not line:
+        return None, ""
+    parts = line.split(None, 1)
+    if len(parts) < 2:
+        return None, ""
+    try:
+        parent = int(parts[0])
+    except ValueError:
+        return None, ""
+    return parent, parts[1].strip()
+
 def ancestor_cursor_pid(start):
     pid = start
     seen = set()
     binaries = {"cursor-agent", "agent"}
     while pid and pid not in seen:
         seen.add(pid)
-        try:
-            line = subprocess.check_output(
-                ["ps", "-p", str(pid), "-o", "ppid=,command="],
-                text=True,
-                stderr=subprocess.DEVNULL,
-            ).strip()
-        except Exception:
+        parent, command = process_row(pid)
+        if parent is None:
             return None
-        if not line:
-            return None
-        parts = line.split(None, 1)
-        if len(parts) < 2:
-            return None
-        try:
-            parent = int(parts[0])
-        except ValueError:
-            return None
-        command = parts[1].strip()
         argv0 = command.split(None, 1)[0] if command else ""
         name = Path(argv0).name
         if name in binaries:
@@ -247,7 +252,14 @@ if run_dir:
                 except (TypeError, ValueError):
                     run_pid = None
                 cursor_pid = ancestor_cursor_pid(os.getpid()) if run_pid else None
-                own = not (run_pid and cursor_pid and cursor_pid != run_pid)
+                cursor_parent = process_row(cursor_pid)[0] if cursor_pid else None
+                # Ana records the wrapper pid; the engine `agent` is its child.
+                own = not (
+                    run_pid
+                    and cursor_pid
+                    and cursor_pid != run_pid
+                    and cursor_parent != run_pid
+                )
             else:
                 own = True
     if not own:
