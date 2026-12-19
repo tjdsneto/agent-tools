@@ -126,7 +126,11 @@ print(str(t).strip())')
 # in the payload and may emit a generated session_title after a turn rename.
 # For parent, a payload value wins over AGENT_REGISTRY_PARENT_SESSION. For
 # title, a non-empty AGENT_REGISTRY_TITLE wins over the payload so a spawner's
-# board title sticks even on re-registration.
+# board title sticks even on re-registration. Autopilot puts the run's board
+# title in that variable for the engine process; children inherit it. Inside
+# an Ana run, apply it only to the run's own engine session. A nested session
+# keeps its payload title, unless a helper overwrote AGENT_REGISTRY_TITLE
+# with a different name. No ANA_RUN_DIR keeps the previous rule.
 if [[ -z "$PARENT" && -n "${AGENT_REGISTRY_PARENT_SESSION:-}" ]]; then
   PARENT="$AGENT_REGISTRY_PARENT_SESSION"
 fi
@@ -134,7 +138,130 @@ ENV_TITLE="${AGENT_REGISTRY_TITLE:-}"
 ENV_TITLE="${ENV_TITLE#"${ENV_TITLE%%[![:space:]]*}"}"
 ENV_TITLE="${ENV_TITLE%"${ENV_TITLE##*[![:space:]]}"}"
 if [[ -n "$ENV_TITLE" ]]; then
-  TITLE="$ENV_TITLE"
+  APPLY_ENV_TITLE=yes
+  RUN_DIR="${ANA_RUN_DIR:-}"
+  RUN_DIR="${RUN_DIR#"${RUN_DIR%%[![:space:]]*}"}"
+  RUN_DIR="${RUN_DIR%"${RUN_DIR##*[![:space:]]}"}"
+  if [[ -n "$RUN_DIR" ]]; then
+    APPLY_ENV_TITLE=$(
+      HOST="$HOST" SESSION_ID="$SESSION_ID" ENV_TITLE="$ENV_TITLE" \
+      ANA_RUN_DIR="$RUN_DIR" ANA_SESSION_ID="${ANA_SESSION_ID:-}" \
+      python3 - <<'PY' 2>/dev/null || echo yes
+import json, os, subprocess
+from pathlib import Path
+
+def trim(value):
+    return str(value or "").strip()
+
+def host_matches(host, engine):
+    if not engine:
+        return False
+    if engine == host:
+        return True
+    if engine == "deepseek" and host == "claude":
+        return True
+    if engine in ("agy", "antigravity") and host == "agy":
+        return True
+    return False
+
+def run_board_title(meta):
+    agent = trim(meta.get("agent"))
+    if not agent:
+        return ""
+    raw_items = meta.get("items") or []
+    if isinstance(raw_items, str):
+        items = [part.strip() for part in raw_items.split(",") if part.strip()]
+    elif isinstance(raw_items, list):
+        items = [trim(item) for item in raw_items if trim(item)]
+    else:
+        items = []
+    goal = trim(meta.get("goal"))
+    if items:
+        title = f"{agent} · {', '.join(items)}"
+    elif goal:
+        title = f"{agent} · {goal}"
+    else:
+        title = agent
+    return title[:80]
+
+def ancestor_cursor_pid(start):
+    pid = start
+    seen = set()
+    binaries = {"cursor-agent", "agent"}
+    while pid and pid not in seen:
+        seen.add(pid)
+        try:
+            line = subprocess.check_output(
+                ["ps", "-p", str(pid), "-o", "ppid=,command="],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except Exception:
+            return None
+        if not line:
+            return None
+        parts = line.split(None, 1)
+        if len(parts) < 2:
+            return None
+        try:
+            parent = int(parts[0])
+        except ValueError:
+            return None
+        command = parts[1].strip()
+        argv0 = command.split(None, 1)[0] if command else ""
+        name = Path(argv0).name
+        if name in binaries:
+            return pid
+        pid = parent
+    return None
+
+host = trim(os.environ.get("HOST")).lower()
+session_id = trim(os.environ.get("SESSION_ID"))
+env_title = trim(os.environ.get("ENV_TITLE"))
+ana_id = trim(os.environ.get("ANA_SESSION_ID"))
+run_dir = trim(os.environ.get("ANA_RUN_DIR"))
+apply = True
+if run_dir:
+    try:
+        meta = json.loads((Path(run_dir) / "meta.json").read_text(encoding="utf-8"))
+        if not isinstance(meta, dict):
+            meta = {}
+    except Exception:
+        meta = {}
+    engine = trim(meta.get("engine")).lower()
+    engine_sid = trim(meta.get("engineSessionId"))
+    run_ids = {ana_id, trim(meta.get("sessionId")), engine_sid}
+    run_ids.discard("")
+    own = False
+    if host_matches(host, engine):
+        if session_id and session_id in run_ids:
+            own = True
+        elif engine in ("cursor", "dsh", "codex"):
+            # These engines register under an id they assign, not ANA_SESSION_ID,
+            # and ana writes engineSessionId only when the run ends.
+            if engine_sid and session_id and session_id != engine_sid:
+                own = False
+            elif engine == "cursor":
+                try:
+                    run_pid = int(meta.get("pid"))
+                except (TypeError, ValueError):
+                    run_pid = None
+                cursor_pid = ancestor_cursor_pid(os.getpid()) if run_pid else None
+                own = not (run_pid and cursor_pid and cursor_pid != run_pid)
+            else:
+                own = True
+    if not own:
+        board = run_board_title(meta)
+        apply = bool(board) and env_title != board
+print("yes" if apply else "no")
+PY
+    )
+    APPLY_ENV_TITLE="${APPLY_ENV_TITLE#"${APPLY_ENV_TITLE%%[![:space:]]*}"}"
+    APPLY_ENV_TITLE="${APPLY_ENV_TITLE%"${APPLY_ENV_TITLE##*[![:space:]]}"}"
+  fi
+  if [[ "$APPLY_ENV_TITLE" == "yes" ]]; then
+    TITLE="$ENV_TITLE"
+  fi
 fi
 # Billing provider (distinct from harness HOST). Explicit env wins; else
 # Claude-via-DeepSeek is detected from ANTHROPIC_BASE_URL.
