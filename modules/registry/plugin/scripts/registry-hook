@@ -67,9 +67,13 @@ fi
 # Antigravity (`agy`) has no flag to start a new conversation under a caller's
 # session id, so Ana autopilot passes its run id in ANA_SESSION_ID. Keep
 # Antigravity's own conversation id in CONVERSATION_ID so resume/inspect can
-# still find it, and key the row on ANA_SESSION_ID. Hosts whose launcher sets
-# the session id directly (claude, codex, cursor) are not re-keyed even when
-# they inherit ANA_SESSION_ID from a parent process.
+# still find it, and key the row on ANA_SESSION_ID only when this process is
+# the Ana run's own engine. Autopilot sets ANA_SESSION_ID for every engine, so
+# a nested `agy` started by a Cursor, Claude, or Codex run inherits it and
+# must keep its own conversation id. The run's engine is `$ANA_RUN_DIR/meta.json`.
+# No ANA_RUN_DIR (interactive or a caller that set ANA_SESSION_ID itself) keeps
+# the previous re-key. Hosts whose launcher sets the session id directly
+# (claude, codex, cursor) are not re-keyed even when they inherit ANA_SESSION_ID.
 CONVERSATION_ID=""
 if [[ "$HOST" == "agy" ]]; then
   CONVERSATION_ID="$SESSION_ID"
@@ -77,7 +81,28 @@ if [[ "$HOST" == "agy" ]]; then
   ANA_ID="${ANA_ID#"${ANA_ID%%[![:space:]]*}"}"
   ANA_ID="${ANA_ID%"${ANA_ID##*[![:space:]]}"}"
   if [[ -n "$ANA_ID" ]]; then
-    SESSION_ID="$ANA_ID"
+    REKEY=yes
+    RUN_DIR="${ANA_RUN_DIR:-}"
+    RUN_DIR="${RUN_DIR#"${RUN_DIR%%[![:space:]]*}"}"
+    RUN_DIR="${RUN_DIR%"${RUN_DIR##*[![:space:]]}"}"
+    if [[ -n "$RUN_DIR" ]]; then
+      ENGINE=$(ANA_RUN_DIR="$RUN_DIR" python3 -c '
+import json, os
+from pathlib import Path
+try:
+    engine = json.loads((Path(os.environ["ANA_RUN_DIR"]) / "meta.json").read_text(encoding="utf-8")).get("engine")
+    print(str(engine or "").strip().lower())
+except Exception:
+    print("")
+' 2>/dev/null || true)
+      case "$ENGINE" in
+        agy|antigravity) ;;
+        *) REKEY=no ;;
+      esac
+    fi
+    if [[ "$REKEY" == "yes" ]]; then
+      SESSION_ID="$ANA_ID"
+    fi
   fi
 fi
 PARENT=$(read_field 'import sys,json
