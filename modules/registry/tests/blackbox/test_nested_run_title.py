@@ -1,19 +1,32 @@
 """E-2: a nested session inside an Ana run does not take the run's board title."""
 import json
+import stat
+import subprocess
+import time
 from pathlib import Path
 
+HOOK = Path(__file__).resolve().parents[2] / "plugin" / "scripts" / "registry-hook"
 
-def _write_run_meta(run_dir: Path, *, engine: str, agent: str = "worker", items=None, session_id: str = "S"):
+
+def _write_run_meta(
+    run_dir: Path,
+    *,
+    engine: str,
+    agent: str = "worker",
+    items=None,
+    session_id: str = "S",
+    pid: int | None = None,
+):
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "meta.json").write_text(
-        json.dumps({
-            "engine": engine,
-            "agent": agent,
-            "items": items if items is not None else ["0001"],
-            "sessionId": session_id,
-        }),
-        encoding="utf-8",
-    )
+    meta = {
+        "engine": engine,
+        "agent": agent,
+        "items": items if items is not None else ["0001"],
+        "sessionId": session_id,
+    }
+    if pid is not None:
+        meta["pid"] = pid
+    (run_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
 
 def _title(box, session_id: str) -> str | None:
@@ -94,3 +107,237 @@ def test_nested_session_does_not_take_run_board_title(box):
     )
     assert r_e.returncode == 0, r_e.stderr
     assert _title(box, no_run_id) == run_title
+
+
+def _write_exec(path: Path, body: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/bash\n" + body, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return path
+
+
+def _payload_for(host: str, session_id: str, cwd: str, title: str) -> dict:
+    if host == "cursor":
+        return {
+            "conversation_id": session_id,
+            "workspace_roots": [cwd],
+            "hook_event_name": "sessionStart",
+            "title": title,
+        }
+    if host == "agy":
+        return {
+            "conversationId": session_id,
+            "workspacePaths": [cwd],
+            "title": title,
+        }
+    return {"session_id": session_id, "cwd": cwd, "session_title": title, "title": title}
+
+
+def _run_hook_in_engine_tree(
+    box,
+    *,
+    host: str,
+    engine_name: str,
+    session_id: str,
+    title: str,
+    env: dict,
+    run_dir: Path,
+    engine: str,
+    nested: bool,
+    node_dsh: bool = False,
+    ana_session_id: str = "S",
+):
+    """Run the hook under a fake Ana wrapper, optionally with a nested engine child."""
+    ws = str(box.root)
+    tree = box.root / f"tree-{host}-{session_id}"
+    tree.mkdir(parents=True, exist_ok=True)
+    payload_path = tree / "payload.json"
+    payload_path.write_text(json.dumps(_payload_for(host, session_id, ws, title)), encoding="utf-8")
+    pidfile = tree / "wrapper.pid"
+    ready = tree / "ready"
+    hook_env = {
+        **env,
+        "HOOK": str(HOOK),
+        "HOST": host,
+        "PAYLOAD": str(payload_path),
+    }
+
+    def engine_body(next_bin: Path | None) -> str:
+        if next_bin is None:
+            return '"$HOOK" "$HOST" ensure < "$PAYLOAD"\n'
+        if node_dsh:
+            return f'node "{next_bin}"\n'
+        return f'"{next_bin}"\n'
+
+    hook_js = (
+        "const {spawnSync} = require('child_process');\n"
+        "const fs = require('fs');\n"
+        "const payload = fs.readFileSync(process.env.PAYLOAD);\n"
+        "const r = spawnSync(process.env.HOOK, [process.env.HOST, 'ensure'], {\n"
+        "  input: payload, env: process.env, stdio: ['pipe', 'inherit', 'inherit'],\n"
+        "});\n"
+        "process.exit(r.status === null ? 1 : r.status);\n"
+    )
+    if node_dsh:
+        own_bin = tree / "own" / "dsh"
+        own_bin.parent.mkdir(parents=True, exist_ok=True)
+        if nested:
+            nested_bin = tree / "nested" / "dsh"
+            nested_bin.parent.mkdir(parents=True, exist_ok=True)
+            nested_bin.write_text(hook_js, encoding="utf-8")
+            own_bin.write_text(
+                "const {spawnSync} = require('child_process');\n"
+                f"const r = spawnSync('node', [{json.dumps(str(nested_bin))}], {{\n"
+                "  env: process.env, stdio: 'inherit',\n"
+                "});\n"
+                "process.exit(r.status === null ? 1 : r.status);\n",
+                encoding="utf-8",
+            )
+        else:
+            own_bin.write_text(hook_js, encoding="utf-8")
+        launch = f'node "{own_bin}"\n'
+    else:
+        if nested:
+            nested_bin = _write_exec(tree / "nested" / engine_name, engine_body(None))
+            own_bin = _write_exec(tree / "own" / engine_name, engine_body(nested_bin))
+        else:
+            own_bin = _write_exec(tree / "own" / engine_name, engine_body(None))
+        launch = f'"{own_bin}"\n'
+
+    wrapper = subprocess.Popen(
+        [
+            "/bin/sh",
+            "-c",
+            f'echo $$ > "{pidfile}"; while [ ! -f "{ready}" ]; do sleep 0.02; done; {launch}',
+        ],
+        env=hook_env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    deadline = time.monotonic() + 5
+    while not pidfile.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert pidfile.exists(), "wrapper did not write its pid"
+    run_pid = int(pidfile.read_text(encoding="utf-8").strip())
+    _write_run_meta(run_dir, engine=engine, session_id=ana_session_id, pid=run_pid)
+    ready.write_text("go", encoding="utf-8")
+    try:
+        stdout, stderr = wrapper.communicate(timeout=30)
+    except subprocess.TimeoutExpired:
+        wrapper.kill()
+        stdout, stderr = wrapper.communicate()
+        raise AssertionError(f"hook tree timed out: {stderr}")
+    assert wrapper.returncode == 0, stderr or stdout
+    return run_pid
+
+
+def _active_row(box, session_id: str) -> dict:
+    active = box.agt_json("registry", "list", "--json")["active"]
+    return next(s for s in active if s["session_id"] == session_id)
+
+
+def test_same_engine_nested_session_does_not_take_run_board_title(box):
+    """R-1 / R-2: nested Codex, dsh, and agy of the same engine keep their own title."""
+    run_title = "worker · 0001"
+    base = {
+        **box.env,
+        "AGENT_REGISTRY_TITLE": run_title,
+        "ANA_SESSION_ID": "S",
+    }
+
+    cases = (
+        ("codex", "codex", "codex", False),
+        ("dsh", "dsh", "dsh", True),
+        ("agy", "agy", "agy", False),
+        ("cursor", "agent", "cursor", False),
+    )
+    for host, engine_name, engine, node_dsh in cases:
+        own_id = f"own-{host}"
+        nested_id = f"nested-{host}"
+        own_run = box.root / f"run-own-{host}"
+        nested_run = box.root / f"run-nested-{host}"
+        own_env = {**base, "ANA_RUN_DIR": str(own_run)}
+        nested_env = {**base, "ANA_RUN_DIR": str(nested_run)}
+
+        _run_hook_in_engine_tree(
+            box,
+            host=host,
+            engine_name=engine_name,
+            session_id=own_id,
+            title=f"Own {host} payload",
+            env=own_env,
+            run_dir=own_run,
+            engine=engine,
+            nested=False,
+            node_dsh=node_dsh,
+        )
+        if host == "agy":
+            own_row = _active_row(box, "S")
+            assert own_row["title"] == run_title
+            assert own_row.get("conversation_id") == own_id
+        else:
+            assert _title(box, own_id) == run_title
+
+        _run_hook_in_engine_tree(
+            box,
+            host=host,
+            engine_name=engine_name,
+            session_id=nested_id,
+            title=f"Nested {host} payload",
+            env=nested_env,
+            run_dir=nested_run,
+            engine=engine,
+            nested=True,
+            node_dsh=node_dsh,
+        )
+        if host == "agy":
+            nested_row = _active_row(box, nested_id)
+            assert nested_row["title"] != run_title
+            assert nested_row["title"] == f"Nested {host} payload"
+            assert nested_row.get("conversation_id") in (None, nested_id)
+        else:
+            nested_title = _title(box, nested_id)
+            assert nested_title != run_title
+            assert nested_title == f"Nested {host} payload"
+
+        helper_id = f"helper-{host}"
+        helper_run = box.root / f"run-helper-{host}"
+        _run_hook_in_engine_tree(
+            box,
+            host=host,
+            engine_name=engine_name,
+            session_id=helper_id,
+            title="Should not win",
+            env={**base, "ANA_RUN_DIR": str(helper_run), "AGENT_REGISTRY_TITLE": "Extracting learnings"},
+            run_dir=helper_run,
+            engine=engine,
+            nested=True,
+            node_dsh=node_dsh,
+        )
+        helper_sid = helper_id
+        if host == "agy":
+            helper_sid = helper_id
+        assert _title(box, helper_sid) == "Extracting learnings"
+
+
+def test_nested_claude_in_claude_run_still_splits_by_session_id(box):
+    """Claude nested inside a Claude run keeps the payload title."""
+    ws = str(box.root)
+    run_title = "worker · 0001"
+    claude_run = box.root / "run-claude-nested"
+    _write_run_meta(claude_run, engine="claude")
+    nested_id = "nested-claude-same-engine"
+    result = box.hook(
+        "claude",
+        "ensure",
+        {"session_id": nested_id, "cwd": ws, "session_title": "Nested claude payload"},
+        env={
+            **box.env,
+            "AGENT_REGISTRY_TITLE": run_title,
+            "ANA_SESSION_ID": "S",
+            "ANA_RUN_DIR": str(claude_run),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert _title(box, nested_id) == "Nested claude payload"
