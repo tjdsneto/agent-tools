@@ -123,6 +123,96 @@ def test_agy_ensure_uses_ana_session_id_and_keeps_conversation_id(box):
     assert conv_arg(ensures[4]) is None
 
 
+def _write_run_meta(run_dir, engine):
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "meta.json").write_text(
+        json.dumps({"engine": engine, "sessionId": "S"}),
+        encoding="utf-8",
+    )
+
+
+def test_agy_rekeys_only_when_run_engine_is_agy(box):
+    """E-2: ANA_SESSION_ID re-keys only for an agy Ana run, or when there is no run folder."""
+    ws = str(box.root)
+    payload_id = "agy-nested-conv"
+    ana_sid = "S"
+
+    cursor_run = box.root / "run-cursor"
+    agy_run = box.root / "run-agy"
+    antigravity_run = box.root / "run-antigravity"
+    _write_run_meta(cursor_run, "cursor")
+    _write_run_meta(agy_run, "agy")
+    _write_run_meta(antigravity_run, "antigravity")
+
+    # (a) nested agy inside a Cursor run: key on the payload conversation id
+    r_a = box.hook(
+        "agy", "ensure",
+        {"conversationId": payload_id, "workspacePaths": [ws]},
+        env={**box.env, "ANA_SESSION_ID": ana_sid, "ANA_RUN_DIR": str(cursor_run)},
+    )
+    assert r_a.returncode == 0, r_a.stderr
+    active_a = box.agt_json("registry", "list", "--json")["active"]
+    assert any(s["session_id"] == payload_id and s["agent_type"] == "agy" for s in active_a)
+    assert not any(s["session_id"] == ana_sid for s in active_a)
+
+    # drop the nested row so (b) can reuse the same scratch registry
+    box.agt("registry", "end", "--type", "agy", "--session-id", payload_id)
+
+    # (b) this agy process is the Ana run: key on S, keep conversation_id
+    r_b = box.hook(
+        "agy", "ensure",
+        {"conversationId": payload_id, "workspacePaths": [ws]},
+        env={**box.env, "ANA_SESSION_ID": ana_sid, "ANA_RUN_DIR": str(agy_run)},
+    )
+    assert r_b.returncode == 0, r_b.stderr
+    active_b = box.agt_json("registry", "list", "--json")["active"]
+    row_b = next(s for s in active_b if s["session_id"] == ana_sid)
+    assert row_b["agent_type"] == "agy"
+    assert row_b["conversation_id"] == payload_id
+    assert not any(s["session_id"] == payload_id for s in active_b)
+
+    box.agt("registry", "end", "--type", "agy", "--session-id", ana_sid)
+
+    # antigravity alias is the same as agy
+    r_alias = box.hook(
+        "agy", "ensure",
+        {"conversationId": payload_id, "workspacePaths": [ws]},
+        env={**box.env, "ANA_SESSION_ID": ana_sid, "ANA_RUN_DIR": str(antigravity_run)},
+    )
+    assert r_alias.returncode == 0, r_alias.stderr
+    active_alias = box.agt_json("registry", "list", "--json")["active"]
+    row_alias = next(s for s in active_alias if s["session_id"] == ana_sid)
+    assert row_alias["conversation_id"] == payload_id
+    box.agt("registry", "end", "--type", "agy", "--session-id", ana_sid)
+
+    # (c) no ANA_RUN_DIR: re-key as before
+    r_c = box.hook(
+        "agy", "ensure",
+        {"conversationId": payload_id, "workspacePaths": [ws]},
+        env={**box.env, "ANA_SESSION_ID": ana_sid},
+    )
+    assert r_c.returncode == 0, r_c.stderr
+    active_c = box.agt_json("registry", "list", "--json")["active"]
+    row_c = next(s for s in active_c if s["session_id"] == ana_sid)
+    assert row_c["conversation_id"] == payload_id
+    assert not any(s["session_id"] == payload_id for s in active_c)
+
+    box.agt("registry", "end", "--type", "agy", "--session-id", ana_sid)
+
+    # ANA_RUN_DIR set but meta.json missing: do not re-key
+    missing_run = box.root / "run-missing-meta"
+    missing_run.mkdir()
+    r_missing = box.hook(
+        "agy", "ensure",
+        {"conversationId": payload_id, "workspacePaths": [ws]},
+        env={**box.env, "ANA_SESSION_ID": ana_sid, "ANA_RUN_DIR": str(missing_run)},
+    )
+    assert r_missing.returncode == 0, r_missing.stderr
+    active_missing = box.agt_json("registry", "list", "--json")["active"]
+    assert any(s["session_id"] == payload_id for s in active_missing)
+    assert not any(s["session_id"] == ana_sid for s in active_missing)
+
+
 def test_agy_autopilot_lifecycle_poll_and_archive(box):
     """E-1 / E-3: full lifecycle under ANA_SESSION_ID surfaces in poll and archive show."""
     ws = box.root / "autopilot-ws"
