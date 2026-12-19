@@ -466,6 +466,13 @@ skills = ["parked-ideas"]
 works_in = "C Cu Cx Ag Dsh"
 
 [[tool]]
+name = "projects"
+group = "steer"
+summary = "Machine-local registry of Tiago's projects: unique short code, roots, optional icon and colour; cwd lookup for other tools."
+cli = ["agt projects"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
 name = "grilling"
 group = "talk"
 summary = "Interviews the person about a plan or decision in rounds over a design tree, each question with a recommended answer, until nothing is left assumed. `grill-me` is its slash-command alias."

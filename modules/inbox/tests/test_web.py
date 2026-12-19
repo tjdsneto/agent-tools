@@ -424,6 +424,31 @@ def test_avatar_initials_know_a_source_project_outside_the_store_projects(conn, 
     assert ' sm" aria-hidden="true">An</span>' in page
 
 
+def test_avatar_uses_registry_icon_when_present(conn, http, tmp_path, monkeypatch):
+    from agent_projects.store import add_project, save
+
+    reg = tmp_path / "registry.json"
+    monkeypatch.setenv("AGT_PROJECTS_STORE", str(reg))
+    data = {"version": 1, "projects": []}
+    add_project(
+        data, name="agent-tools", code="at",
+        roots=["/x/agent-tools"], icon="🧰",
+    )
+    save(data)
+    with_icon = store.create_entry(
+        conn, "ask", validate_request({"title": "Has registry icon", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-icon", cwd="/x/agent-tools",
+    )
+    no_icon = store.create_entry(
+        conn, "ask", validate_request({"title": "Initials only", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-plain", cwd="/x/other-project",
+    )
+    _, feed = _get(http, "/")
+    assert 'class="av emoji"' in _row_anchor(feed, with_icon["id"])
+    assert "🧰" in _row_anchor(feed, with_icon["id"])
+    assert "🧰" not in _row_anchor(feed, no_icon["id"])
+    assert ">O<" in _row_anchor(feed, no_icon["id"]) or ">Ot<" in _row_anchor(feed, no_icon["id"])
+
 def test_updates_rows_keep_a_file_source_off_the_about_line(conn, http):
     post = store.create_entry(
         conn, "post", validate_request({"title": "Worker finished", "summary": "Done."}, "post"),
