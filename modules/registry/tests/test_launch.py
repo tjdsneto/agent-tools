@@ -484,3 +484,22 @@ def test_cli_agy_ensure_and_heartbeat_send_agy_pid(monkeypatch):
     assert sent[1] == ("heartbeat", {**sent[1][1], "pid": 4242})
     assert sent[2] == ("ensure", {**sent[2][1], "pid": 99})
     assert sent[3][1]["pid"] is None
+
+
+def test_cli_cursor_ensure_and_heartbeat_send_cursor_pid(monkeypatch):
+    from agent_registry import cli, client
+
+    sent = []
+    monkeypatch.setattr(client, "call", lambda op, params: sent.append((op, params)) or {"data": {}, "exit_code": 0})
+    monkeypatch.setattr(cli, "_parent_from_process", lambda *a: None)
+    monkeypatch.setattr(launch, "find_cursor_pid", lambda start: 4343)
+
+    cli.main(["ensure", "--type", "cursor", "--session-id", "cur1", "--directory", "/proj"])
+    cli.main(["heartbeat", "--type", "cursor", "--session-id", "cur1", "--status", "working"])
+    cli.main(["ensure", "--type", "cursor", "--session-id", "cur2", "--directory", "/proj", "--pid", "99"])
+    cli.main(["ensure", "--type", "claude", "--session-id", "c1", "--directory", "/proj"])
+
+    assert sent[0][1]["pid"] == 4343
+    assert sent[1][1]["pid"] == 4343
+    assert sent[2][1]["pid"] == 99
+    assert sent[3][1]["pid"] is None

@@ -302,6 +302,24 @@ def _agy_pid(agent_type: str) -> int | None:
         return None
 
 
+def _cursor_pid(agent_type: str) -> int | None:
+    """The headless cursor-agent process this hook runs under.
+
+    The IDE is not matched (`find_cursor_pid`). Recording the pid lets
+    dead-pid eviction archive a row whose end hook never fired.
+    """
+    if agent_type != "cursor":
+        return None
+    try:
+        return launch.find_cursor_pid(os.getpid())
+    except Exception:
+        return None
+
+
+def _lifetime_pid(agent_type: str) -> int | None:
+    return _agy_pid(agent_type) or _cursor_pid(agent_type)
+
+
 def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
     cmd = args.cmd
     if cmd == "register":
@@ -361,7 +379,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
     if cmd == "ensure":
         addr = _address(args)
         if addr["pid"] is None:
-            addr["pid"] = _agy_pid(args.agent_type)
+            addr["pid"] = _lifetime_pid(args.agent_type)
         parent = args.parent_session or _parent_from_process(
             args.agent_type, args.session_id, addr["pid"]
         )
@@ -384,7 +402,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
     if cmd == "heartbeat":
         addr = _address(args)
         if addr["pid"] is None:
-            addr["pid"] = _agy_pid(args.agent_type)
+            addr["pid"] = _lifetime_pid(args.agent_type)
         return "heartbeat", {
             "agent_type": args.agent_type,
             "session_id": args.session_id,

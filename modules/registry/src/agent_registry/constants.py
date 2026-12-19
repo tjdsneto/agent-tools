@@ -1,5 +1,6 @@
 STALE_SECONDS = 3600
 EVICT_SECONDS = 60  # how often the daemon archives dead-pid rows and quiet rows whose day is over; override via AGENT_REGISTRY_EVICT_SECONDS
+END_TOMBSTONE_SECONDS = 5  # refuse to re-register a Cursor session this soon after end; override via AGENT_REGISTRY_END_TOMBSTONE_SECONDS
 HEARTBEAT_SECONDS = 60  # min seconds between registry writes; override via AGENT_REGISTRY_HEARTBEAT_SECONDS
 ACTIVE_GAP_SECONDS = 300  # max gap still counted as active continuation; override via AGENT_REGISTRY_ACTIVE_GAP_SECONDS
 STATUSES = frozenset({"idle", "working", "reviewing", "blocked", "waiting"})
