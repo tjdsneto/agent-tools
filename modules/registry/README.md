@@ -97,7 +97,7 @@ agent-registry end --type claude --session-id "$SESSION_ID"
 
 - `ensure` — registers if needed (default replace on resume/crash); always refreshes sidecar. Optional `--parent-session`, `--model`, `--title`, `--no-replace`.
 - `heartbeat` — skips if no sidecar or within throttle window; otherwise pings and updates sidecar `last_heartbeat_at`. Optional `--model` / `--title`: when either **changed**, bypasses throttle so mid-session switches/renames stick.
-- `end` — unregisters (if known) and deletes sidecar; idempotent when already gone.
+- `end` — unregisters (if known) and deletes sidecar; idempotent when already gone. A Cursor `end` with no sidecar still appends one archive record for that chat, so a print-mode `--resume` that never fired `sessionStart` remains visible to `archive show`. Optional `--directory` and `--model` fill that record.
 
 For a Claude session with a pid, `ensure` also saves the permission flags the process was launched with (`--permission-mode`, `--dangerously-skip-permissions`, `--allowedTools`, `--disallowedTools`, `--tools`, `--add-dir`) to `launch/claude/<session_id>.json` next to the registry. `end` keeps that file. A session that `wake` started carries `AGENT_REGISTRY_WAKE=1`, so its flags are not saved over the original ones.
 

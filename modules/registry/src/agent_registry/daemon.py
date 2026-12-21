@@ -223,7 +223,12 @@ def _prepare_command(op: str, params: Any):
         session_id = params["session_id"]
 
         def run() -> tuple[int, Any, str | None]:
-            return EXIT_OK, lifecycle.end(agent_type, session_id), None
+            return EXIT_OK, lifecycle.end(
+                agent_type,
+                session_id,
+                directory=params.get("directory"),
+                model=params.get("model"),
+            ), None
 
         return run
     if op == "register":
