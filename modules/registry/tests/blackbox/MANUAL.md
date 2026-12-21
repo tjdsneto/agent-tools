@@ -25,6 +25,9 @@ What a test can't see. Run after any change to forking or the hook. Record the d
 | 2026-11-25 | 2. Drift ask | Pass, via `test_topics_agent.py` (claude, 3/3 runs): off-intent prompt got a fork / park / keep ask and no topic, fork or park event. |
 | 2026-11-25 | 3. Cursor fork | Pass. A Claude Code tab opened in the same agent-tools window as the parent, prompt filled and not sent; after Enter the child adopted tp-zkzb and `topics --tree` showed it under the parent (parent `forked`, child `intent`). Only one window was focused, so check 4 is still open. |
 | 2026-11-25 | 6. Codex reminder | Pass, via `test_topics_agent.py` (codex, 1 run): Codex set an intent with no mention of the skill in its prompt. |
+| 2026-12-21 | 4. Cursor fork with two windows | Incomplete. obra-manager, am-videos, and agent-tools windows were open. Commands meant to focus am-videos did not change the stored last-active window, which stayed agent-tools. A Cursor-backend fork for agent-tools reported launched. Five seconds later the stored last-active window was am-videos, while agent-tools workspace storage updated one second after the fork. Screen capture failed and window titles were empty, so which window received the Agents chat was not seen. |
+| 2026-12-21 | 5. Herdr fork | Pass. Inside a Herdr pane with `HERDR_ENV=1`, Claude Code set intent "0021 check 5 parent" and forked. A new pane opened on the right, Claude started there, and the adopt prompt for tp-hxwh was sent with no further input. The child adopted that topic. |
+| 2026-12-21 | 7. Cursor agent | Pass for this run. An unattended Cursor agent chat received the session-start line "No intent set for this session." The live Cursor sessionStart hook replay returned the same line. This was print-mode Cursor agent, not an IDE sidebar chat. |
 
 ## Conversation skill (spec 4) — real-agent runs, 2026-11-26
 
