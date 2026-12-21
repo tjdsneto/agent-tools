@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +59,7 @@ def _jsonb(value: Any) -> Jsonb | None:
     return None if value is None else Jsonb(value)
 
 
+@lru_cache(maxsize=1024)
 def _git_project_roots(cwd: str) -> tuple[str, str] | None:
     """Return the checkout root and the repository root used for display."""
     try:
@@ -78,7 +80,30 @@ def _git_project_roots(cwd: str) -> tuple[str, str] | None:
 OTHER_PROJECT = "other"
 
 
-def _registry_match(path: str) -> dict | None:
+def _projects_cache_token() -> tuple[str, int, int]:
+    """Registry identity for mapping caches: path plus mtime and size."""
+    try:
+        from agent_projects.home import store_path
+        path = store_path()
+    except Exception:
+        return os.environ.get("AGT_PROJECTS_STORE", ""), 0, 0
+    try:
+        st = path.stat()
+        return str(path), st.st_mtime_ns, st.st_size
+    except OSError:
+        return str(path), 0, 0
+
+
+def clear_mapping_caches() -> None:
+    """Drop cached git and registry lookups. Tests call this when a path's git root can change."""
+    _git_project_roots.cache_clear()
+    _registry_match_cached.cache_clear()
+    _picker_key_cached.cache_clear()
+    _ana_ancestor.cache_clear()
+
+
+@lru_cache(maxsize=1024)
+def _registry_match_cached(path: str, _token: tuple[str, int, int]) -> dict | None:
     """The registered project for this path, or None when the registry is missing or unmatched."""
     try:
         from agent_projects import project_for_path
@@ -88,6 +113,11 @@ def _registry_match(path: str) -> dict | None:
         return project_for_path(path)
     except Exception:
         return None
+
+
+def _registry_match(path: str) -> dict | None:
+    """The registered project for this path, or None when the registry is missing or unmatched."""
+    return _registry_match_cached(path, _projects_cache_token())
 
 
 def _registered_root(project: dict) -> str | None:
@@ -101,6 +131,7 @@ def _registered_root(project: dict) -> str | None:
         return str(roots[0])
 
 
+@lru_cache(maxsize=1024)
 def _ana_ancestor(cwd: str) -> str | None:
     """Nearest folder at or above cwd that holds `.ana/`, for a checkout outside git."""
     try:
@@ -173,6 +204,12 @@ def picker_key(stored: str | None) -> str | None:
         return None
     if stored == OTHER_PROJECT:
         return OTHER_PROJECT
+    return _picker_key_cached(stored, _projects_cache_token(), _home_projects_path())
+
+
+@lru_cache(maxsize=1024)
+def _picker_key_cached(stored: str, token: tuple[str, int, int], home_projects: str) -> str | None:
+    """Cached picker_key body. token and home_projects belong in the key so a rewritten registry remaps."""
     registered = _registry_match(stored)
     if registered:
         return _registered_root(registered) or stored

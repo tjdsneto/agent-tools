@@ -5,7 +5,7 @@ import os
 import psycopg
 import pytest
 
-from agent_inbox import db, topics
+from agent_inbox import db, store as inbox_store, topics
 from agent_inbox.reach import Reach
 
 
@@ -15,6 +15,7 @@ def isolated_project_registry(monkeypatch, tmp_path_factory):
     store = tmp_path_factory.mktemp("projects") / "registry.json"
     store.write_text('{"version": 1, "projects": []}\n')
     monkeypatch.setenv("AGT_PROJECTS_STORE", str(store))
+    inbox_store.clear_mapping_caches()
 
 
 @pytest.fixture(autouse=True)

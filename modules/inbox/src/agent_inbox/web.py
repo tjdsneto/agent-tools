@@ -1782,12 +1782,8 @@ def _avatar_project_path(row: dict) -> str | None:
 
 def _registry_icon(row: dict) -> tuple[str | None, str | None]:
 	"""Optional (icon, colour) from the agent-tools project registry."""
-	try:
-		from agent_projects import project_for_path
-	except ImportError:
-		return None, None
 	path = _avatar_project_path(row) or _avatar_name(row)
-	project = project_for_path(path)
+	project = store._registry_match(path)
 	if not project:
 		return None, None
 	icon = project.get("icon")

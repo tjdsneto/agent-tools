@@ -190,3 +190,23 @@ def test_registry_backfill_previews_then_applies(conn, tmp_path, monkeypatch, ca
     assert json.loads(capsys.readouterr().out)["applied"] is True
     assert store.get_entry(conn, entry["id"])["asker"]["project"] == str(umbrella.resolve())
     assert store.get_entry(conn, entry["id"])["asker"]["cwd"] == str(nested)
+
+
+def test_picker_key_reuses_git_lookup_for_the_same_path(monkeypatch):
+    store.clear_mapping_caches()
+    calls = {"n": 0}
+    orig = store.subprocess.run
+
+    def wrapped(*args, **kwargs):
+        cmd = args[0] if args else kwargs.get("args")
+        if cmd and cmd[0] == "git":
+            calls["n"] += 1
+        return orig(*args, **kwargs)
+
+    monkeypatch.setattr(store.subprocess, "run", wrapped)
+    first = store.picker_key("/x/agent-tools")
+    after_first = calls["n"]
+    second = store.picker_key("/x/agent-tools")
+    assert first == second == "/x/agent-tools"
+    assert after_first >= 1
+    assert calls["n"] == after_first
