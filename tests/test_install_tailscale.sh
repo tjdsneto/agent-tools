@@ -5,6 +5,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 
+AGT_PYTHON="$("$ROOT/scripts/find-python")"
+export AGT_PYTHON
 export HOME="$fixture/home"
 export XDG_CONFIG_HOME="$HOME/.config"
 unset AGT_OPC_HOME
@@ -13,8 +15,10 @@ export AGT_CHROME_BRIDGE_HOME="$HOME/.config/agent-tools/chrome-bridge"
 export TAILSCALE_CALLS="$fixture/tailscale.calls"
 export PATH="$fixture/bin:$PATH"
 repo="$fixture/repo"
-mkdir -p "$HOME" "$fixture/bin" "$repo/scripts" "$repo/modules/inbox/launchd"
+mkdir -p "$HOME" "$fixture/bin" "$repo/scripts" "$repo/modules/inbox/launchd" "$repo/modules/skills"
 cp "$ROOT/install.sh" "$repo/"
+cp "$ROOT/scripts/find-python" "$repo/scripts/"
+printf 'print("skills linker stub")\n' > "$repo/modules/skills/skills.py"
 cp -R "$ROOT/modules/opc" "$repo/modules/"
 cp "$ROOT/modules/inbox/launchd/com.tjdsneto.agent-inbox.plist" "$repo/modules/inbox/launchd/"
 cat > "$repo/scripts/manifest" <<'STUB'

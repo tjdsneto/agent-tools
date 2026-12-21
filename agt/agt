@@ -100,13 +100,16 @@ case "$cmd" in
     exec python3 "$ROOT/modules/models/models.py" "$@"
     ;;
   harnesses)
-    exec "$ROOT/scripts/manifest" harnesses "$@"
+    PY="$("$ROOT/scripts/find-python")" || exit 1
+    exec "$PY" "$ROOT/scripts/manifest" harnesses "$@"
     ;;
   skills)
-    exec python3 "$ROOT/modules/skills/skills.py" "$@"
+    PY="$("$ROOT/scripts/find-python")" || exit 1
+    exec "$PY" "$ROOT/modules/skills/skills.py" "$@"
     ;;
   instructions)
-    exec python3 "$ROOT/modules/skills/instructions.py" "$@"
+    PY="$("$ROOT/scripts/find-python")" || exit 1
+    exec "$PY" "$ROOT/modules/skills/instructions.py" "$@"
     ;;
   glue)
     sub="${1:-}"; [ $# -gt 0 ] && shift || true

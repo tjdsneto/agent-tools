@@ -128,6 +128,14 @@ def instruction_files(cfg: dict | None, config_file: Path) -> dict[str, Path]:
     }
 
 
+def missing_harnesses(cfg: dict | None) -> str | None:
+    """The warning for a config with no harnesses key, which enables no harness at all."""
+    if cfg is None or "harnesses" in cfg:
+        return None
+    return ('harnesses: missing, so no harness is enabled and agt skills install removes the links '
+            'it made; list the ones this machine uses, e.g. harnesses = ["claude"]')
+
+
 def _is_name_list(value) -> bool:
     return isinstance(value, list) and all(isinstance(name, str) for name in value)
 
@@ -147,6 +155,8 @@ def validate(
     defined = manifest.get("harness", {})
     directory = config_file.resolve().parent
     _check_names(cfg.get("harnesses", []), "harnesses", defined, errors)
+    if missing := missing_harnesses(cfg):
+        warnings.append(missing)
 
     overrides = cfg.get("harness", {})
     instructions = cfg.get("instructions", {})

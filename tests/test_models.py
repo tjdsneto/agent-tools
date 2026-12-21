@@ -181,7 +181,7 @@ def test_standalone_copy_falls_back_to_enabled() -> None:
             check(not (root / "lib" / "user_config.py").exists(), "fixture still has lib/user_config.py")
             module = _load_copy(copy, "models_standalone")
         manifest = tomllib.loads((models.ROOT / "manifest.toml").read_text(encoding="utf-8"))
-        listed = set(manifest["enabled"]["harnesses"])
+        listed = set(manifest["harness"])
         want = [engine for harness, spec in manifest["harness"].items() if harness in listed
                 for engine in spec.get("engines", {})]
         check(module.ENABLED_ENGINES == want, f"standalone copy enabled {module.ENABLED_ENGINES}, want {want}")
