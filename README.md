@@ -98,7 +98,7 @@ To enable tailnet access to the inbox after installation, run `./install.sh --se
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | glue-miner | Mines transcripts for glue code that keeps being rewritten and commands that keep failing; weekly report. | `agt glue` | `glue-miner` | C Cu (reads Cx transcripts too) |
-| session-review | Finds redundant reads, excess tool calls and bloated context in a transcript. | `agt sessions review` | `session-review` | C |
+| session-review | Finds redundant reads, excess tool calls and bloated context in a transcript. | `agt sessions review` | `session-review` | C Cu |
 | tool-registry | What CLIs, models and skills are actually available in this environment. | `agt tools` | `tool-registry` | C Cu |
 | audit-skill | Audits one skill for drift (contradictions, duplicated rules, step-number scars, dangling references) and proposes a rewrite that accounts for every rule. | — | `audit-skill` | C Cu Cx Ag Dsh |
 
