@@ -144,6 +144,11 @@ class FrameHandler(BaseHTTPRequestHandler):
     def _artifact(self, entry_id: str, name: str) -> None:
         """A stored file, by entry and name only: no path on disk is ever read here."""
         with db.connect() as conn:
+            try:
+                entry_id = store.canonical_id(conn, entry_id)
+            except NotFoundError:
+                self._bytes(404, b"not found")
+                return
             found = artifacts.meta(conn, entry_id, name)
             if found is None:
                 self._bytes(404, b"not found")

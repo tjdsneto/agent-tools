@@ -3027,6 +3027,10 @@ def dismiss(conn, entry_id: str) -> None:
     """Clear an entry from the feed. A report is archived. An open question is withdrawn, so its waiter
     and the waiting count clear (hiding it alone would leave it open). Any other question is marked
     dismissed: it leaves the feed and stays in History."""
+    try:
+        entry_id = store.canonical_id(conn, entry_id)
+    except NotFoundError:
+        raise NotFoundError(f"no entry {entry_id}")
     row = conn.execute("SELECT id, kind, state, delivery FROM entries WHERE id = %s", (entry_id,)).fetchone()
     if row is None:
         raise NotFoundError(f"no entry {entry_id}")
@@ -3153,6 +3157,11 @@ class InboxHandler(BaseHTTPRequestHandler):
     def _artifact_text(self, entry_id: str, name: str) -> None:
         """Bounded UTF-8 text from the entry's stored artifacts only; never reads disk."""
         with db.connect() as conn:
+            try:
+                entry_id = store.canonical_id(conn, entry_id)
+            except NotFoundError:
+                self._bytes(404, b"not found", "text/plain; charset=utf-8")
+                return
             result = artifacts.read_text_preview(conn, entry_id, name)
         if result is None:
             self._bytes(404, b"not found", "text/plain; charset=utf-8")
@@ -3180,6 +3189,12 @@ class InboxHandler(BaseHTTPRequestHandler):
             project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
             view = _scoped(view, project)
             spec = _feed_spec(view, sort)
+            canonical = store.canonical_id(conn, entry_id)
+            if canonical != entry_id:
+                query = urlencode([(k, v) for k, values in (qs or {}).items() for v in values], doseq=True)
+                self._redirect(f"/e/{quote(canonical)}" + (f"?{query}" if query else ""))
+                return
+            entry_id = canonical
             # Check the feed before opening marks a report read, so the entry keeps its place in it.
             pre_entry = store.get_entry(conn, entry_id)
             if pre_entry.get("class") == "activity":
@@ -3235,6 +3250,7 @@ class InboxHandler(BaseHTTPRequestHandler):
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         try:
             with db.connect() as conn:
+                entry_id = store.canonical_id(conn, entry_id)
                 if action == "answer":
                     entry = store.get_entry(conn, entry_id)
                     values = form.get("value") or []
