@@ -2,6 +2,7 @@
 import json
 import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -319,6 +320,134 @@ def test_same_engine_nested_session_does_not_take_run_board_title(box):
         if host == "agy":
             helper_sid = helper_id
         assert _title(box, helper_sid) == "Extracting learnings"
+
+
+def _hook_without_engine_ancestor(box, host, event, payload, env, timeout=30):
+    """Run the hook reparented to launchd, so it has no cursor-agent ancestor."""
+    tree = box.root / f"detach-{payload.get('conversation_id') or payload.get('session_id')}"
+    tree.mkdir(parents=True, exist_ok=True)
+    payload_path = tree / "payload.json"
+    payload_path.write_text(json.dumps(payload), encoding="utf-8")
+    out_path = tree / "stdout"
+    err_path = tree / "stderr"
+    code_path = tree / "code"
+    pid_path = tree / "pid"
+    ancestors_path = tree / "ancestors"
+    launcher = r"""
+import os, subprocess, sys
+from pathlib import Path
+hook, host, event, payload, out, err, code, pidfile, ancestors = sys.argv[1:]
+if os.fork() > 0:
+    sys.exit(0)
+os.setsid()
+if os.fork() > 0:
+    os._exit(0)
+Path(pidfile).write_text(str(os.getpid()), encoding="utf-8")
+lines = []
+pid = os.getpid()
+seen = set()
+while pid and pid not in seen:
+    seen.add(pid)
+    try:
+        line = subprocess.check_output(
+            ["ps", "-ww", "-p", str(pid), "-o", "ppid=,command="],
+            text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        break
+    if not line:
+        break
+    parts = line.split(None, 1)
+    lines.append(parts[1] if len(parts) > 1 else "")
+    try:
+        pid = int(parts[0])
+    except ValueError:
+        break
+Path(ancestors).write_text("\n".join(lines), encoding="utf-8")
+with open(payload, encoding="utf-8") as inf, open(out, "w", encoding="utf-8") as outf, open(err, "w", encoding="utf-8") as errf:
+    result = subprocess.run([hook, host, event], stdin=inf, stdout=outf, stderr=errf, env=os.environ)
+Path(code).write_text(str(result.returncode), encoding="utf-8")
+"""
+    subprocess.run(
+        [
+            sys.executable, "-c", launcher,
+            str(HOOK), host, event, str(payload_path),
+            str(out_path), str(err_path), str(code_path), str(pid_path), str(ancestors_path),
+        ],
+        env=env,
+        check=True,
+        timeout=timeout,
+    )
+    deadline = time.monotonic() + timeout
+    while not code_path.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert code_path.exists(), "detached hook did not finish"
+    ancestors = ancestors_path.read_text(encoding="utf-8") if ancestors_path.exists() else ""
+    names = {Path(line.split()[0]).name for line in ancestors.splitlines() if line.split()}
+    assert "agent" not in names and "cursor-agent" not in names, ancestors
+    return subprocess.CompletedProcess(
+        [str(HOOK), host, event],
+        int(code_path.read_text(encoding="utf-8").strip()),
+        stdout=out_path.read_text(encoding="utf-8") if out_path.exists() else "",
+        stderr=err_path.read_text(encoding="utf-8") if err_path.exists() else "",
+    )
+
+
+def test_cursor_ide_hook_with_run_pid_does_not_take_run_board_title(box):
+    """E-3 (0171): a Cursor IDE hook with a live run pid keeps its own title."""
+    ws = str(box.root)
+    run_title = "worker · 0001"
+    sleeper = subprocess.Popen(["sleep", "30"])
+    try:
+        cursor_run = box.root / "run-cursor-ide"
+        _write_run_meta(cursor_run, engine="cursor", pid=sleeper.pid)
+        ide_id = "cursor-ide-fork"
+        result = _hook_without_engine_ancestor(
+            box,
+            "cursor",
+            "ensure",
+            {
+                "conversation_id": ide_id,
+                "workspace_roots": [ws],
+                "hook_event_name": "sessionStart",
+                "title": "New chat",
+            },
+            env={
+                **box.env,
+                "AGENT_REGISTRY_TITLE": run_title,
+                "ANA_SESSION_ID": "S",
+                "ANA_RUN_DIR": str(cursor_run),
+                "ANA_RUN_PID": str(sleeper.pid),
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        title = _title(box, ide_id)
+        assert title != run_title
+
+        helper_id = "cursor-ide-helper"
+        helper = _hook_without_engine_ancestor(
+            box,
+            "cursor",
+            "ensure",
+            {
+                "conversation_id": helper_id,
+                "workspace_roots": [ws],
+                "hook_event_name": "sessionStart",
+                "title": "Should not win",
+            },
+            env={
+                **box.env,
+                "AGENT_REGISTRY_TITLE": "Extracting learnings",
+                "ANA_SESSION_ID": "S",
+                "ANA_RUN_DIR": str(cursor_run),
+                "ANA_RUN_PID": str(sleeper.pid),
+            },
+        )
+        assert helper.returncode == 0, helper.stderr
+        assert _title(box, helper_id) == "Extracting learnings"
+    finally:
+        sleeper.kill()
+        sleeper.wait()
 
 
 def test_nested_claude_in_claude_run_still_splits_by_session_id(box):
