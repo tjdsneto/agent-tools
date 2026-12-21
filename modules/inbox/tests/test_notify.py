@@ -58,6 +58,24 @@ def test_only_urgent_entries_reach_telegram(conn, monkeypatch):
     assert len(sent) == 1
 
 
+def test_telegram_push_links_to_context_without_quoting_it(conn, monkeypatch):
+    from agent_inbox.notify import push_pending
+
+    sent = []
+    monkeypatch.setenv("AGENT_INBOX_TELEGRAM_TO", "telegram:1")
+    monkeypatch.setattr("agent_inbox.notify.hermes_send", lambda to, text: sent.append(text))
+    req = validate_request({
+        "title": "Ship it?", "priority": "urgent", "control": {"type": "approve"},
+        "context": "Background that belongs on the entry page.",
+        "source": {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"},
+    }, "ask")
+    entry = store.create_entry(conn, "ask", req, script="fixture")
+    push_pending(conn, ui="https://x")
+    assert len(sent) == 1
+    assert f"[Open the inbox page for context](https://x/e/{entry['id']})" in sent[0]
+    assert req["context"] not in sent[0]
+
+
 def test_an_answer_note_goes_to_telegram_only_for_urgent(monkeypatch):
     from agent_inbox import notify
     monkeypatch.setenv("AGENT_INBOX_TELEGRAM_TO", "telegram:1")

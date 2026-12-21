@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS entries (
     mode          text CHECK (mode IN ('wait', 'resume')),
     title         text NOT NULL,
     summary       text,
+    context       text,
     detail        text,
     html          text,
     control       jsonb,

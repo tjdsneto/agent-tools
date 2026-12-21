@@ -404,7 +404,11 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .md pre code {{ padding: 0; background: none; }}
 .md table {{ border-collapse: collapse; display: block; overflow-x: auto; }}
 .md th, .md td {{ border: 1px solid var(--line); padding: 6px 10px; text-align: left; }}
-.detail {{ margin: 0 0 20px; }}
+.detail, .entry-fold {{ margin: 0 0 20px; }}
+.entry-fold {{ border: 1px solid var(--line); border-radius: 10px; }}
+.entry-fold > summary {{ padding: 12px 14px; min-height: 44px; cursor: pointer; font-weight: 600; }}
+.entry-fold > summary:hover {{ background: var(--surf); border-radius: 9px; }}
+.entry-fold > .md {{ padding: 0 14px 12px; }}
 .frame {{ margin: 0 0 20px; }}
 .frame iframe {{ display: block; width: 100%; height: 0; border: 0; background: transparent; color-scheme: light dark; overflow: hidden; }}
 .frame p {{ margin: 6px 0 0; color: var(--mute); font-size: 14px; }}
@@ -971,7 +975,7 @@ if (frame) {
 es.onmessage = () => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open]")) {
+  if (dirty || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open], .entry-fold[open]")) {
     document.getElementById("stale").hidden = false;
     catchUp();
     return;
@@ -1095,7 +1099,7 @@ def _esc(value: object) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
-# Agents write summary and detail as Markdown. Raw HTML stays escaped (html=False), and
+# Agents write summary, context and detail as Markdown. Raw HTML stays escaped (html=False), and
 # markdown-it drops javascript:, vbscript: and file: links. The sandboxed frame is the
 # only place agent HTML runs.
 _MD = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table").enable("strikethrough")
@@ -2263,7 +2267,7 @@ def clarify_text(kind: str, entry_id: str) -> str:
     """What More info and Simplify send to the session. The same words land in the thread."""
     command = (
         f"Run `agt inbox update {entry_id}` with JSON on stdin "
-        '(any of "summary", "detail", "html", "title"; omit a field to leave it). '
+        '(any of "summary", "context", "detail", "html", "title"; omit a field to leave it). '
         "Do not point me at a file, and do not open a second question."
     )
     if kind == "more":
@@ -2734,6 +2738,9 @@ def _entry_page(
         seen_artifacts.update(_ART_BARE.findall(page_html))
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+    if entry.get("context"):
+        context = _md_with_artifacts(entry["context"], entry["id"], by_name, origin, seen_artifacts)
+        parts.append(f'<details class="entry-fold"><summary>Remember the context</summary><div class="md">{context}</div></details>')
     has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
     material = []
     where = "above" if answering else "below"
@@ -2750,7 +2757,11 @@ def _entry_page(
             f"<p>{_esc(note)}</p></div>"
         )
     if entry.get("detail"):
-        material.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+        detail = _md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)
+        if entry["kind"] == "post" or len(entry["detail"]) > 600:
+            material.append(f'<details class="entry-fold"><summary>Details</summary><div class="md">{detail}</div></details>')
+        else:
+            material.append(f'<div class="md detail">{detail}</div>')
     thread_html = _thread(entry, origin, by_name, seen_artifacts)
     files = _attachments(entry, seen_artifacts)
     material.append(files)

@@ -18,10 +18,10 @@ pair; and a term from a short jargon list with no gloss right after it. A phrasi
 outside those signals is yours to judge.
 
 The context layer is the reintroduction for a reader who remembers nothing: the
-entry's `context` field, or, until the inbox accepts that field, a `## Context`
-section at the top of `detail` (any heading level; Context, Contexto, Background,
-Remember the context, Relembrar o contexto). The check sees that the layer is there
-and long enough, not that it explains well.
+entry's `context` field. Older entries carried it as a `## Context` section at the
+top of `detail` (any heading level; Context, Contexto, Background, Remember the
+context, Relembrar o contexto), and the check still accepts that form. The check
+sees that the layer is there and long enough, not that it explains well.
 
 The title checks flag excess length, a missing question mark, leading IDs,
 project prefixes, and phrases that point back to an earlier answer. Set
