@@ -34,6 +34,16 @@ def test_public_view_hides_registry_id():
     assert "registry_id" not in view
     assert view["session_id"] == "sid-1"
 
+def test_from_dict_missing_cursor_chat_kind_defaults_none():
+    s = Session.from_dict({
+        "registry_id": "r", "session_id": "s", "agent_type": "cursor",
+        "directory": "/p", "status": "idle",
+        "registered_at": "2026-09-24T12:00:00+00:00",
+        "last_ping": "2026-09-24T12:00:00+00:00",
+        "updated_at": "2026-09-24T12:00:00+00:00",
+    })
+    assert s.cursor_chat_kind is None
+
 def test_from_dict_missing_model_defaults_none():
     s = Session.from_dict({
         "registry_id": "r", "session_id": "s", "agent_type": "cursor",

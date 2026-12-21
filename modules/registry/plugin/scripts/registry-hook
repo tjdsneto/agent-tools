@@ -392,6 +392,9 @@ fi
 TRANSCRIPT=$(read_field 'import sys,json
 d=json.load(sys.stdin)
 print(str(d.get("transcript_path") or "").strip())')
+CURSOR_VERSION=$(read_field 'import sys,json
+d=json.load(sys.stdin)
+print(str(d.get("cursor_version") or "").strip())')
 
 # One debug line per hook fire into agent-registry.log. Fail-open.
 log_hook_fire() {
@@ -513,6 +516,10 @@ beat() {
   [[ -n "$TITLE" ]] && HB_ARGS+=(--title "$TITLE")
   [[ -n "$PROVIDER" ]] && HB_ARGS+=(--provider "$PROVIDER")
   [[ -n "$CONVERSATION_ID" ]] && HB_ARGS+=(--conversation-id "$CONVERSATION_ID")
+  if [[ "$HOST" == "cursor" ]]; then
+    [[ -n "${CURSOR_VERSION:-}" ]] && HB_ARGS+=(--cursor-version "$CURSOR_VERSION")
+    [[ -n "${TRANSCRIPT:-}" ]] && HB_ARGS+=(--transcript-path "$TRANSCRIPT")
+  fi
   HB_ARGS+=(${ADDRESS_ARGS[@]+"${ADDRESS_ARGS[@]}"})
   local out
   out=$("$BIN" "${HB_ARGS[@]}" 2>/dev/null || true)
@@ -529,6 +536,10 @@ raise SystemExit(0 if data.get("skipped") and data.get("reason") in ("no_sidecar
     [[ -n "$TITLE" ]] && ENSURE_ARGS+=(--title "$TITLE")
     [[ -n "$PROVIDER" ]] && ENSURE_ARGS+=(--provider "$PROVIDER")
     [[ -n "$CONVERSATION_ID" ]] && ENSURE_ARGS+=(--conversation-id "$CONVERSATION_ID")
+    if [[ "$HOST" == "cursor" ]]; then
+      [[ -n "${CURSOR_VERSION:-}" ]] && ENSURE_ARGS+=(--cursor-version "$CURSOR_VERSION")
+      [[ -n "${TRANSCRIPT:-}" ]] && ENSURE_ARGS+=(--transcript-path "$TRANSCRIPT")
+    fi
     ENSURE_ARGS+=(${ADDRESS_ARGS[@]+"${ADDRESS_ARGS[@]}"})
     "$BIN" "${ENSURE_ARGS[@]}" >/dev/null 2>&1 || true
   fi
@@ -597,6 +608,10 @@ case "$EVENT" in
     [[ -n "$TITLE" ]] && ENSURE_ARGS+=(--title "$TITLE")
     [[ -n "$PROVIDER" ]] && ENSURE_ARGS+=(--provider "$PROVIDER")
     [[ -n "$CONVERSATION_ID" ]] && ENSURE_ARGS+=(--conversation-id "$CONVERSATION_ID")
+    if [[ "$HOST" == "cursor" ]]; then
+      [[ -n "${CURSOR_VERSION:-}" ]] && ENSURE_ARGS+=(--cursor-version "$CURSOR_VERSION")
+      [[ -n "${TRANSCRIPT:-}" ]] && ENSURE_ARGS+=(--transcript-path "$TRANSCRIPT")
+    fi
     ENSURE_ARGS+=(${ADDRESS_ARGS[@]+"${ADDRESS_ARGS[@]}"})
     REGISTERED=yes
     if ! "$BIN" "${ENSURE_ARGS[@]}" >/dev/null 2>&1; then
@@ -649,6 +664,10 @@ print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "addit
     END_ARGS=(end --type "$HOST" --session-id "$SESSION_ID")
     [[ -n "$CWD" ]] && END_ARGS+=(--directory "$CWD")
     [[ -n "$MODEL" ]] && END_ARGS+=(--model "$MODEL")
+    if [[ "$HOST" == "cursor" ]]; then
+      [[ -n "${CURSOR_VERSION:-}" ]] && END_ARGS+=(--cursor-version "$CURSOR_VERSION")
+      [[ -n "${TRANSCRIPT:-}" ]] && END_ARGS+=(--transcript-path "$TRANSCRIPT")
+    fi
     "$BIN" "${END_ARGS[@]}" >/dev/null 2>&1 || true
     ;;
 esac

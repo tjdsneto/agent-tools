@@ -9,6 +9,12 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from lib import transcripts  # noqa: E402
 
 
 def main():
@@ -36,6 +42,8 @@ def main():
         print(f"This chat session's ID is: {session_id}")
         if transcript_path:
             print(f"The transcript for this session is stored at: {transcript_path}")
+        else:
+            print(transcripts.cursor_claude_only_note("session-context"))
 
 
 if __name__ == "__main__":

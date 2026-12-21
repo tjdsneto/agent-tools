@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import uuid
 
-from agent_registry import archive, cursor_chats, launch, ops, session_state, store, usage
+from agent_registry import archive, cursor_chats, cursor_transcripts, launch, ops, session_state, store, usage
 from agent_registry.constants import END_TOMBSTONE_SECONDS, HEARTBEAT_SECONDS
 from agent_registry.models import Session, normalize_text, now_iso, resolve_provider
 
@@ -127,6 +127,7 @@ def _session_meta(registry_id: str) -> dict | None:
                 "status": normalize_text(s.status),
                 "provider": normalize_text(s.provider),
                 "conversation_id": normalize_text(s.conversation_id),
+                "cursor_chat_kind": cursor_transcripts.normalize_kind(s.cursor_chat_kind),
             }
     return None
 
@@ -142,6 +143,7 @@ def _ping_kwargs(
     status: str | None = None,
     provider: str | None = None,
     conversation_id: str | None = None,
+    cursor_chat_kind: str | None = None,
 ) -> dict:
     kw: dict = {}
     if model is not None:
@@ -162,6 +164,8 @@ def _ping_kwargs(
         kw["provider"] = provider
     if conversation_id is not None:
         kw["conversation_id"] = conversation_id
+    if cursor_chat_kind is not None:
+        kw["cursor_chat_kind"] = cursor_chat_kind
     return kw
 
 
@@ -231,6 +235,9 @@ def ensure(
     peer_status: str | None = None,
     provider: str | None = None,
     conversation_id: str | None = None,
+    cursor_chat_kind: str | None = None,
+    cursor_version: str | None = None,
+    transcript_path: str | None = None,
     replace: bool = True,
     record_launch: bool = False,
     launch_pid: int | None = None,
@@ -258,6 +265,15 @@ def ensure(
     provider = normalize_text(provider)
     conversation_id = normalize_text(conversation_id)
     pid = ops.require_pid(pid)
+    if agent_type == "cursor":
+        classified = cursor_transcripts.classify_kind(
+            cursor_version=cursor_version,
+            transcript_path=transcript_path,
+            session_id=session_id,
+        )
+        cursor_chat_kind = cursor_transcripts.keep_kind(cursor_chat_kind, classified)
+    else:
+        cursor_chat_kind = None
     address = dict(
         peer_name=peer_name, socket=socket, pid=pid, peer_status=peer_status,
     )
@@ -299,6 +315,7 @@ def ensure(
                         title=title,
                         provider=provider,
                         conversation_id=conversation_id,
+                        cursor_chat_kind=cursor_chat_kind,
                         **address,
                     ),
                 )
@@ -333,6 +350,7 @@ def ensure(
         title=title,
         provider=provider,
         conversation_id=conversation_id,
+        cursor_chat_kind=cursor_chat_kind,
         replace=True,
         **address,
     )
@@ -356,6 +374,9 @@ def heartbeat(
     status: str | None = None,
     provider: str | None = None,
     conversation_id: str | None = None,
+    cursor_chat_kind: str | None = None,
+    cursor_version: str | None = None,
+    transcript_path: str | None = None,
 ) -> dict:
     """Throttled ping. Changed model, title, status, provider, conversation_id, or harness address bypasses the throttle."""
     model = _resolve_model(agent_type, session_id, model)
@@ -367,6 +388,15 @@ def heartbeat(
     provider = normalize_text(provider)
     conversation_id = normalize_text(conversation_id)
     pid = ops.require_pid(pid)
+    if agent_type == "cursor":
+        classified = cursor_transcripts.classify_kind(
+            cursor_version=cursor_version,
+            transcript_path=transcript_path,
+            session_id=session_id,
+        )
+        cursor_chat_kind = cursor_transcripts.keep_kind(cursor_chat_kind, classified)
+    else:
+        cursor_chat_kind = None
     st = session_state.read_state(agent_type, session_id)
     if not st:
         return {"skipped": True, "reason": "no_sidecar"}
@@ -386,6 +416,7 @@ def heartbeat(
         "status": status,
         "provider": provider,
         "conversation_id": conversation_id,
+        "cursor_chat_kind": cursor_chat_kind,
     }
     meta_changed = False
     if any(v is not None for v in incoming.values()):
@@ -412,6 +443,7 @@ def heartbeat(
         model=model, title=title, peer_name=peer_name, socket=socket,
         pid=pid, peer_status=peer_status, status=status, provider=provider,
         conversation_id=conversation_id,
+        cursor_chat_kind=cursor_chat_kind,
     ))
     ts = now_iso()
     session_state.write_state(
@@ -453,11 +485,53 @@ def _live_registry_id(agent_type: str, session_id: str) -> str | None:
     return None
 
 
+def _classify_cursor_kind(
+    session_id: str,
+    *,
+    cursor_version: str | None = None,
+    transcript_path: str | None = None,
+) -> str | None:
+    return cursor_transcripts.classify_kind(
+        cursor_version=cursor_version,
+        transcript_path=transcript_path,
+        session_id=session_id,
+    )
+
+
+def _fill_live_cursor_kind(
+    session_id: str,
+    *,
+    cursor_version: str | None = None,
+    transcript_path: str | None = None,
+) -> None:
+    live_id = _live_registry_id("cursor", session_id)
+    if not live_id:
+        return
+    try:
+        current = next(
+            (s for s in store.load().sessions if s.registry_id == live_id),
+            None,
+        )
+    except Exception:
+        return
+    if current is None or current.cursor_chat_kind:
+        return
+    classified = _classify_cursor_kind(
+        session_id,
+        cursor_version=cursor_version,
+        transcript_path=transcript_path,
+    )
+    if classified:
+        ops.update(live_id, cursor_chat_kind=classified)
+
+
 def _archive_unregistered_cursor(
     session_id: str,
     *,
     directory: str | None = None,
     model: str | None = None,
+    cursor_version: str | None = None,
+    transcript_path: str | None = None,
 ) -> dict:
     """Record a Cursor chat that ended before any hook registered it.
 
@@ -466,6 +540,11 @@ def _archive_unregistered_cursor(
     """
     live_id = _live_registry_id("cursor", session_id)
     if live_id:
+        _fill_live_cursor_kind(
+            session_id,
+            cursor_version=cursor_version,
+            transcript_path=transcript_path,
+        )
         try:
             ops.unregister(live_id)
         except ops.UnknownRegistryIdError:
@@ -498,6 +577,11 @@ def _archive_unregistered_cursor(
         model=normalize_text(model),
         title=title,
         provider=resolve_provider("cursor", None),
+        cursor_chat_kind=_classify_cursor_kind(
+            session_id,
+            cursor_version=cursor_version,
+            transcript_path=transcript_path,
+        ),
     )
     with store.hold_lock():
         if _cursor_archive_has(session_id):
@@ -513,17 +597,28 @@ def end(
     cascade: bool = True,
     directory: str | None = None,
     model: str | None = None,
+    cursor_version: str | None = None,
+    transcript_path: str | None = None,
 ) -> dict:
     if cascade:
         for child_type, child_id in _child_session_ids(session_id):
             end(child_type, child_id, cascade=True)
     if agent_type == "cursor":
         session_state.write_tombstone(agent_type, session_id, ended_at=now_iso())
+        _fill_live_cursor_kind(
+            session_id,
+            cursor_version=cursor_version,
+            transcript_path=transcript_path,
+        )
     st = session_state.read_state(agent_type, session_id)
     if not st:
         if agent_type == "cursor":
             return _archive_unregistered_cursor(
-                session_id, directory=directory, model=model
+                session_id,
+                directory=directory,
+                model=model,
+                cursor_version=cursor_version,
+                transcript_path=transcript_path,
             )
         return {"ok": True, "reason": "no_sidecar"}
     registry_id = st.get("registry_id")

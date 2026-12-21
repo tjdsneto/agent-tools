@@ -90,6 +90,7 @@ def register(
     peer_status: str | None = None,
     provider: str | None = None,
     conversation_id: str | None = None,
+    cursor_chat_kind: str | None = None,
     replace: bool = False,
 ) -> Session:
     if not agent_type.strip() or not session_id.strip() or not directory.strip():
@@ -101,12 +102,15 @@ def register(
     peer_status = normalize_text(peer_status)
     provider = normalize_text(provider)
     conversation_id = normalize_text(conversation_id)
+    from agent_registry.cursor_transcripts import normalize_kind
+
+    cursor_chat_kind = normalize_kind(cursor_chat_kind)
     pid = require_pid(pid)
 
     replace_summary: str | None = None
     replace_models: dict[str, str] = {}
+    existing_snapshot = None
     if replace:
-        existing_snapshot = None
         try:
             for s in store.load().sessions:
                 if s.session_id == session_id:
@@ -157,7 +161,12 @@ def register(
             peer_status=peer_status,
             provider=provider,
             conversation_id=conversation_id,
+            cursor_chat_kind=cursor_chat_kind,
         )
+        if existing_snapshot is not None:
+            from agent_registry.cursor_transcripts import keep_kind
+
+            sess.cursor_chat_kind = keep_kind(existing_snapshot.cursor_chat_kind, cursor_chat_kind)
         reg.sessions.append(sess)
         return sess
 
@@ -197,6 +206,7 @@ def update(registry_id: str, **patches: Any) -> Session:
         "title",
         "provider",
         "conversation_id",
+        "cursor_chat_kind",
     }
     meaningful = False
     for k, v in patches.items():
@@ -236,6 +246,10 @@ def update(registry_id: str, **patches: Any) -> Session:
             sess.provider = normalize_text(patches["provider"])
         if patches.get("conversation_id") is not None:
             sess.conversation_id = normalize_text(patches["conversation_id"])
+        if patches.get("cursor_chat_kind") is not None:
+            from agent_registry.cursor_transcripts import keep_kind
+
+            sess.cursor_chat_kind = keep_kind(sess.cursor_chat_kind, patches["cursor_chat_kind"])
 
         if patches.get("pr_title") is not None or patches.get("pr_url") is not None:
             pr = dict(sess.pr) if sess.pr else {"title": "", "url": ""}
@@ -287,6 +301,7 @@ def ping(
     status: str | None = None,
     provider: str | None = None,
     conversation_id: str | None = None,
+    cursor_chat_kind: str | None = None,
 ) -> Session:
     """Refresh last_ping. Optional fields update only when explicitly passed."""
     model_provided = model is not None
@@ -298,6 +313,7 @@ def ping(
     status_provided = status is not None
     provider_provided = provider is not None
     conversation_id_provided = conversation_id is not None
+    cursor_chat_kind_provided = cursor_chat_kind is not None
     model_norm = normalize_text(model) if model_provided else None
     title_norm = normalize_text(title) if title_provided else None
     peer_name_norm = normalize_text(peer_name) if peer_name_provided else None
@@ -307,6 +323,9 @@ def ping(
     status_norm = normalize_text(status) if status_provided else None
     provider_norm = normalize_text(provider) if provider_provided else None
     conversation_id_norm = normalize_text(conversation_id) if conversation_id_provided else None
+    from agent_registry.cursor_transcripts import normalize_kind
+
+    cursor_chat_kind_norm = normalize_kind(cursor_chat_kind) if cursor_chat_kind_provided else None
     if status_provided and status_norm not in STATUSES:
         raise ValidationError(f"invalid status: {status}")
 
@@ -333,6 +352,10 @@ def ping(
             sess.provider = provider_norm
         if conversation_id_provided:
             sess.conversation_id = conversation_id_norm
+        if cursor_chat_kind_provided:
+            from agent_registry.cursor_transcripts import keep_kind
+
+            sess.cursor_chat_kind = keep_kind(sess.cursor_chat_kind, cursor_chat_kind_norm)
         return sess
 
     return store.transact(_do_ping)

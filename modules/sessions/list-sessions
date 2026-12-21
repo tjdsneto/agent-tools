@@ -22,6 +22,12 @@ import json
 import os
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from lib import transcripts  # noqa: E402
 
 
 CLAUDE_DIR = os.path.expanduser("~/.claude/projects")
@@ -241,6 +247,7 @@ def main():
         "--stuck", action="store_true", help="Show only likely stuck sessions (very large or many messages)"
     )
     args = parser.parse_args()
+    print(transcripts.cursor_claude_only_note("agt sessions list"), file=sys.stderr)
 
     # Determine which project directories to scan
     if args.all:

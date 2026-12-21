@@ -13,8 +13,11 @@ Analyse a transcript to spot excessive tool calls, redundant reads, and context 
 
 ```
 agt sessions review <transcript.jsonl>
+agt sessions review <cursor-session-id>
 agt sessions review <transcript.jsonl> --timeline
 ```
+
+A Cursor session id is resolved through the recorded chat kind. The command prints the path it opened. A path that belongs to a later same-id store is refused.
 
 ## Current session
 
@@ -24,19 +27,15 @@ In Claude Code, the current transcript path is in the `system-reminder` context 
 The transcript for this session is stored at: /Users/tjdsneto/.claude/projects/.../<session-id>.jsonl
 ```
 
-In Cursor, the current chat id is `CURSOR_CONVERSATION_ID`. The transcript is usually:
+In Cursor, the current chat id is `CURSOR_CONVERSATION_ID`. Resolve the path with the recorded chat kind, then review that file:
 
 ```
-~/.cursor/projects/<encoded-cwd>/agent-transcripts/<id>/<id>.jsonl
+agt sessions transcript <id>
 ```
 
-Cursor Agents / Grok Build chats use the same record shape under:
+That command prints the path it used. Classic chats live under `~/.cursor/projects/`, Agents chats under `~/.grok/agent-host-daemon/projects/`, and CLI chats under `~/.cursor/chats/` plus a project jsonl. A later same-id file in another store is not the original history.
 
-```
-~/.grok/agent-host-daemon/projects/<encoded-cwd>/agent-transcripts/<id>/<id>.jsonl
-```
-
-Extract the path and run:
+Then run:
 
 ```bash
 agt sessions review <transcript-path>
@@ -46,9 +45,9 @@ agt sessions review <transcript-path>
 
 Claude Code: `agt sessions list | grep <keyword>`, then pass the `.jsonl` path.
 
-Cursor: `agt sessions search --source cursor <keyword>` prints matching session ids. The transcript path is the same shape as above.
+Cursor: `agt sessions search --source cursor <keyword>` prints matching session ids and the path it used. `agt sessions review <id>` opens that store.
 
-Then run the review script on that file.
+Then run the review script on that file or id.
 
 ## Interpreting output
 

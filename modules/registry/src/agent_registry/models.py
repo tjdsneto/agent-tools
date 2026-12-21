@@ -68,9 +68,13 @@ class Session:
     provider: str | None = None
     # Harness-native conversation id when the row is keyed on a launcher id (e.g. agy under ANA_SESSION_ID).
     conversation_id: str | None = None
+    # Cursor surface: agents, classic, or cli. None means unknown.
+    cursor_chat_kind: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Session:
+        from agent_registry.cursor_transcripts import normalize_kind
+
         return cls(
             registry_id=d["registry_id"],
             session_id=d["session_id"],
@@ -95,6 +99,7 @@ class Session:
             peer_status=normalize_text(d.get("peer_status")),
             provider=normalize_text(d.get("provider")),
             conversation_id=normalize_text(d.get("conversation_id")),
+            cursor_chat_kind=normalize_kind(d.get("cursor_chat_kind")),
         )
 
     def to_dict(self) -> dict[str, Any]:

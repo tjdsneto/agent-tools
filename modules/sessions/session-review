@@ -3,10 +3,25 @@
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+REGISTRY_SRC = ROOT / "modules" / "registry" / "src"
+if str(REGISTRY_SRC) not in sys.path:
+    sys.path.insert(0, str(REGISTRY_SRC))
+
+from agent_registry import cursor_transcripts  # noqa: E402
+from lib import transcripts  # noqa: E402
+
+_UUID = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
 
 
 def parse_transcript(path: Path) -> dict:
@@ -299,18 +314,64 @@ def render_timeline(data: dict, session_id: str) -> None:
     print()
 
 
+def resolve_review_target(raw: str) -> Path:
+    """Return the transcript to review, resolving a Cursor id through its recorded kind."""
+    path = Path(raw)
+    if path.exists():
+        recorded = None
+        sid = path.stem
+        if _UUID.match(sid):
+            recorded = cursor_transcripts.recorded_session(sid)
+        kind = None if recorded is None else recorded.get("cursor_chat_kind")
+        if kind and not cursor_transcripts.path_matches_kind(path, kind):
+            resolved = cursor_transcripts.resolve_transcript(
+                sid, kind=kind, directory=None if recorded is None else recorded.get("directory")
+            )
+            right = resolved.get("path") or "(not found)"
+            print(
+                f"Error: {path} is not the store this Cursor chat wrote "
+                f"(kind {kind}). Original history is at {right}.",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        print(f"path: {path}")
+        return path
+    if not _UUID.match(raw):
+        print(f"Error: file not found: {raw}", file=sys.stderr)
+        sys.exit(1)
+    recorded = cursor_transcripts.recorded_session(raw)
+    kind = None if recorded is None else recorded.get("cursor_chat_kind")
+    directory = None if recorded is None else recorded.get("directory")
+    resolved = cursor_transcripts.resolve_transcript(raw, kind=kind, directory=directory)
+    if not resolved.get("found") or not resolved.get("path"):
+        reason = resolved.get("reason") or "not found"
+        print(
+            f"Error: cannot open Cursor transcript for {raw} ({reason}). "
+            f"{transcripts.cursor_unread_store_note()}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    used = Path(resolved["path"])
+    if used.is_dir():
+        print(
+            f"Error: CLI chat dir {used} is sqlite, not jsonl. "
+            f"{transcripts.cursor_unread_store_note()}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    print(f"path: {used}")
+    return used
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Analyse a Claude Code or Cursor session transcript.")
-    parser.add_argument("transcript", type=Path, help="Path to the session .jsonl transcript")
+    parser.add_argument("transcript", help="Path to the session .jsonl transcript, or a Cursor session id")
     parser.add_argument("--timeline", action="store_true", help="Show full chronological event list")
     args = parser.parse_args()
 
-    if not args.transcript.exists():
-        print(f"Error: file not found: {args.transcript}", file=sys.stderr)
-        sys.exit(1)
-
-    session_id = args.transcript.stem
-    data = parse_transcript(args.transcript)
+    transcript = resolve_review_target(args.transcript)
+    session_id = transcript.stem
+    data = parse_transcript(transcript)
 
     if args.timeline:
         render_timeline(data, session_id)
