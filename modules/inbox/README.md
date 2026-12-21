@@ -76,14 +76,6 @@ name. To preview historical corrections with paths and affected row counts, run
 For removed worktrees, repeat `--map /absolute/old-worktree /absolute/main-repo`
 for each known pair. After checking the preview, repeat the command with `--apply`.
 
-New asks store the registered project root when the working folder maps to one
-in the agent-tools project registry. Nested repos under an umbrella fold into
-that umbrella. A folder under `.ana/` outside git stores that `.ana/` ancestor.
-The bar's project picker lists registered projects first, then unregistered
-projects, with scratch folders under one Other option. To preview rewriting
-stored paths onto those roots, run `agt inbox backfill-registry-projects`.
-After checking the preview, repeat with `--apply`.
-
 Answer and manage:
 
     agt inbox answer ib-7k3q --value b --comment "keep it thin" --via web

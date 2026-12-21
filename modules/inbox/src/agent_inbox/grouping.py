@@ -77,30 +77,24 @@ def _ordered(groups: list[Group]) -> list[Group]:
 
 
 def _project_labels(rows: list[dict]) -> dict[str, str]:
-    """Each picker key's name: registry name, Other, or folder name (parent/name on a clash)."""
-    from agent_inbox import store
-
+    """Each project's folder name, or parent/name when two distinct paths share it."""
     paths = list(dict.fromkeys(
-        store.picker_key(p) or p
-        for row in rows if (p := (row.get("asker") or {}).get("project"))
+        p for row in rows if (p := (row.get("asker") or {}).get("project"))
     ))
-    names = [store.picker_label(p) for p in paths]
+    names = [Path(p).name or p for p in paths]
     return {
-        p: (f"{Path(p).parent.name}/{label}" if names.count(label) > 1 and p != store.OTHER_PROJECT else label)
+        p: (f"{Path(p).parent.name}/{label}" if names.count(label) > 1 else label)
         for p, label in zip(paths, names)
     }
 
 
 def group_rows(rows: list[dict], mode: str) -> list[Group]:
     """project: by project. topic: by topic. intent: by asking intent. tree: nested under root."""
-    from agent_inbox import store
-
     top: dict[str | None, Group] = {}
     if mode == "project":
         labels = _project_labels(rows)
         for row in rows:
-            stored = (row.get("asker") or {}).get("project") or None
-            project = store.picker_key(stored) if stored else None
+            project = (row.get("asker") or {}).get("project") or None
             if not project:
                 top.setdefault(None, Group(None, NO_PROJECT, row)).rows.append(row)
             else:

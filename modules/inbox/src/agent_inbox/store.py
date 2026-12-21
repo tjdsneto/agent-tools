@@ -75,179 +75,9 @@ def _git_project_roots(cwd: str) -> tuple[str, str] | None:
     return root, os.path.dirname(common_dir) if git_dir != common_dir else root
 
 
-OTHER_PROJECT = "other"
-
-
-def _registry_match(path: str) -> dict | None:
-    """The registered project for this path, or None when the registry is missing or unmatched."""
-    try:
-        from agent_projects import project_for_path
-    except ImportError:
-        return None
-    try:
-        return project_for_path(path)
-    except Exception:
-        return None
-
-
-def _registered_root(project: dict) -> str | None:
-    roots = project.get("roots") or []
-    if not roots:
-        return None
-    try:
-        from agent_projects.store import normalize_root
-        return normalize_root(roots[0])
-    except Exception:
-        return str(roots[0])
-
-
-def _ana_ancestor(cwd: str) -> str | None:
-    """Nearest folder at or above cwd that holds `.ana/`, for a checkout outside git."""
-    try:
-        path = Path(cwd).expanduser()
-    except (OSError, RuntimeError):
-        return None
-    for candidate in (path, *path.parents):
-        try:
-            if (candidate / ".ana").is_dir():
-                return str(candidate)
-        except OSError:
-            continue
-    return None
-
-
-def _canonical_path(path: str) -> str:
-    expanded = os.path.expanduser(path)
-    try:
-        return str(Path(expanded).resolve())
-    except OSError:
-        return os.path.abspath(expanded)
-
-
-def _home_projects_path() -> str:
-    return str(Path.home() / "projects")
-
-
-def _is_named_no_project(path: str) -> bool:
-    """Folders the picker rule names as no project at all, even when they hold `.ana/`."""
-    if not path:
-        return False
-    canonical = _canonical_path(path)
-    home_projects = _canonical_path(_home_projects_path())
-    if canonical in {"/", home_projects, "/tmp", "/private/tmp"}:
-        return True
-    if canonical.startswith("/tmp/") or canonical.startswith("/private/tmp/"):
-        return True
-    return "/scratchpad" in canonical
-
-
 def project_root(cwd: str | None) -> str | None:
-    """The project stored on a new entry.
-
-    A registered project wins, including nested repos under an umbrella and folders
-    under `.ana/`. Otherwise a git checkout stores its main repository, a named
-    no-project folder keeps its cwd, a folder under `.ana/` stores that ancestor,
-    and anything else keeps the cwd.
-    """
-    if not cwd:
-        return None
-    registered = _registry_match(cwd)
-    if registered:
-        root = _registered_root(registered)
-        if root:
-            return root
-    roots = _git_project_roots(cwd)
-    if roots:
-        return roots[1]
-    if _is_named_no_project(cwd):
-        return cwd
-    ana = _ana_ancestor(cwd)
-    if ana:
-        return ana
-    return cwd
-
-
-def picker_key(stored: str | None) -> str | None:
-    """The picker option a stored project path belongs to."""
-    if not stored:
-        return None
-    if stored == OTHER_PROJECT:
-        return OTHER_PROJECT
-    registered = _registry_match(stored)
-    if registered:
-        return _registered_root(registered) or stored
-    roots = _git_project_roots(stored) if os.path.isabs(stored) else None
-    if roots:
-        return roots[1]
-    # Named no-project folders win over `.ana/`. `~/projects` holds `.ana/` and
-    # would otherwise list as its own Unregistered option.
-    if (os.path.isabs(stored) or stored.startswith("~")) and _is_named_no_project(stored):
-        return OTHER_PROJECT
-    ana = _ana_ancestor(stored) if os.path.isabs(stored) else None
-    if ana:
-        if _is_named_no_project(ana):
-            return OTHER_PROJECT
-        return ana
-    # A deleted scratch folder still collapses to Other. A missing fixture path
-    # such as /x/agent-tools stays its own option so existing tests keep listing it.
-    try:
-        exists = Path(stored).exists()
-    except OSError:
-        exists = False
-    if not exists:
-        if _is_named_no_project(stored):
-            return OTHER_PROJECT
-        return stored
-    return OTHER_PROJECT
-
-
-def picker_label(key: str, labels: dict[str, str] | None = None) -> str:
-    if key == OTHER_PROJECT:
-        return "Other"
-    registered = _registry_match(key)
-    if registered and registered.get("name"):
-        return str(registered["name"])
-    if labels and key in labels:
-        return labels[key]
-    return Path(key).name or key
-
-
-def picker_group(key: str) -> str:
-    """registered or unregistered, for the picker's two groups."""
-    if key != OTHER_PROJECT and _registry_match(key):
-        return "registered"
-    return "unregistered"
-
-
-def stored_projects_for(conn: psycopg.Connection, key: str) -> list[str]:
-    """Stored project values that the picker key covers."""
-    wanted = picker_key(key) or key
-    rows = conn.execute(
-        "SELECT DISTINCT project FROM entries WHERE project IS NOT NULL"
-    ).fetchall()
-    return [row["project"] for row in rows if picker_key(row["project"]) == wanted or row["project"] == key]
-
-
-def backfill_registry_projects(conn: psycopg.Connection, *, apply: bool = False) -> list[dict]:
-    """Preview or rewrite stored project paths onto the registered (or git/.ana) root."""
-    changes = []
-    with conn.transaction():
-        for row in conn.execute(
-            "SELECT project, count(*) AS entries FROM entries "
-            "WHERE project IS NOT NULL GROUP BY project ORDER BY project"
-        ).fetchall():
-            old = row["project"]
-            new = project_root(old) if os.path.isabs(old) else old
-            if not new or new == old:
-                continue
-            count = row["entries"]
-            if apply:
-                count = conn.execute(
-                    "UPDATE entries SET project = %s WHERE project = %s", (new, old),
-                ).rowcount
-            if count:
-                changes.append({"from": old, "to": new, "entries": count})
-    return changes
+    roots = _git_project_roots(cwd) if cwd else None
+    return roots[1] if roots else cwd
 
 
 def backfill_worktree_projects(
@@ -686,7 +516,6 @@ def _entries_where(
     kind: str | None = None,
     states: list[str] | tuple[str, ...] | None = None,
     project: str | None = None,
-    projects: list[str] | None = None,
     engine: str | None = None,
     session_id: str | None = None,
     intent: str | None = None,
@@ -697,19 +526,11 @@ def _entries_where(
     where: list[str] = []
     params: list[Any] = []
     for col, val in (
-        ("kind", kind), ("engine", engine), ("session_id", session_id), ("blocker", blocker),
+        ("kind", kind), ("project", project), ("engine", engine), ("session_id", session_id), ("blocker", blocker),
     ):
         if val is not None:
             where.append(f"{col} = %s")
             params.append(val)
-    if projects is not None:
-        if not projects:
-            return None
-        where.append("project = ANY(%s)")
-        params.append(list(projects))
-    elif project is not None:
-        where.append("project = %s")
-        params.append(project)
     if states is not None:
         if not states:
             return None
@@ -748,9 +569,8 @@ def list_entries(
     if order is not None and order not in ORDERS:
         raise ValidationError(f"order must be one of {', '.join(ORDERS)}")
     order_name = order if order is not None else ("newest" if newest else None)
-    scoped = stored_projects_for(conn, project) if project is not None else None
     built = _entries_where(
-        kind=kind, states=states, projects=scoped, engine=engine,
+        kind=kind, states=states, project=project, engine=engine,
         session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
         exclude_activity=exclude_activity, blocker=blocker,
     )
@@ -796,11 +616,8 @@ def backfill_activity(conn: psycopg.Connection, *, apply: bool = False) -> int:
 
 def activity_runs(conn: psycopg.Connection, project: str | None = None) -> list[dict]:
     """Run titles and timestamps for the Activity view."""
-    scoped = stored_projects_for(conn, project) if project is not None else None
-    if project is not None and not scoped:
-        return []
-    scope = " AND project = ANY(%s)" if scoped is not None else ""
-    params: tuple = (FAILED_RUN, scoped) if scoped is not None else (FAILED_RUN,)
+    scope = " AND project = %s" if project is not None else ""
+    params = (FAILED_RUN, project) if project is not None else (FAILED_RUN,)
     return conn.execute(
         f"""SELECT id, project, title, created_at, title ~ %s AS failed
             FROM entries WHERE post_class = 'activity'{scope}
@@ -826,9 +643,8 @@ def list_intents(
     if order is not None and order not in ORDERS:
         raise ValidationError(f"order must be one of {', '.join(ORDERS)}")
     order_name = order if order is not None else ("newest" if newest else None)
-    scoped = stored_projects_for(conn, project) if project is not None else None
     built = _entries_where(
-        kind=kind, states=states, projects=scoped, engine=engine,
+        kind=kind, states=states, project=project, engine=engine,
         session_id=session_id, exclude_dismissed=exclude_dismissed, exclude_activity=exclude_activity,
     )
     if built is None:
@@ -855,9 +671,8 @@ def entry_in_feed(
     exclude_activity: bool = False,
 ) -> bool:
     """Whether `entry_id` matches the given feed filters."""
-    scoped = stored_projects_for(conn, project) if project is not None else None
     built = _entries_where(
-        kind=kind, states=states, projects=scoped, engine=engine,
+        kind=kind, states=states, project=project, engine=engine,
         session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
         exclude_activity=exclude_activity,
     )
@@ -871,36 +686,11 @@ def entry_in_feed(
 
 
 def list_projects(conn: psycopg.Connection) -> list[str]:
-    """Every stored project path that has an entry, most recently active first."""
+    """Every project that has an entry, most recently active first."""
     rows = conn.execute(
         "SELECT project FROM entries WHERE project IS NOT NULL GROUP BY project ORDER BY max(created_at) DESC"
     ).fetchall()
     return [row["project"] for row in rows]
-
-
-def list_picker_projects(conn: psycopg.Connection) -> list[str]:
-    """Picker keys that have an entry, registered first, then unregistered, each by recency."""
-    rows = conn.execute(
-        "SELECT project, max(created_at) AS latest FROM entries "
-        "WHERE project IS NOT NULL GROUP BY project"
-    ).fetchall()
-    latest: dict[str, object] = {}
-    for row in rows:
-        key = picker_key(row["project"])
-        if not key:
-            continue
-        prev = latest.get(key)
-        if prev is None or row["latest"] > prev:
-            latest[key] = row["latest"]
-    registered = sorted(
-        (key for key in latest if picker_group(key) == "registered"),
-        key=lambda key: latest[key], reverse=True,
-    )
-    unregistered = sorted(
-        (key for key in latest if picker_group(key) != "registered"),
-        key=lambda key: latest[key], reverse=True,
-    )
-    return registered + unregistered
 
 
 def same_topic(conn: psycopg.Connection, entry: dict, limit: int = 10) -> list[dict]:
