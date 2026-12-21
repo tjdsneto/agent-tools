@@ -52,14 +52,14 @@ Tiago allowed this run on the normal Cursor CLI login, real home, `--model auto`
 
 Workspace: `/Users/tjdsneto/projects/agent-tools/.ana/tmp/worker/0079/live-20261221/workspace`. CLI `2026.12.15-99da7c2`. Times below are local UTC−03:00 unless marked Z.
 
-Local `cursor-agent --help` documents `--resume [chatId]`, `create-chat`, `ls`, and `resume`. Public write-ups still describe the same flags: [CLI flags](https://www.developersdigest.tech/reference/cursor-cli/cli-flags), [resume across workspaces](https://theloop.sh/blog/cursor-cli-resume-across-workspaces). Stop-hook `followup_message` remains the documented turn-boundary inject. Headless `--resume` is still a separate process, not a visible IDE inject.
+Local `cursor-agent --help` documents `--resume [chatId]`, `create-chat`, `ls`, and `resume`. Public write-ups still describe the same flags: [Cursor CLI terminal reference](https://theloop.sh/cursor-cli), [resume across workspaces](https://theloop.sh/blog/cursor-cli-resume-across-workspaces). The earlier [CLI flags](https://www.developersdigest.tech/reference/cursor-cli/cli-flags) URL returned HTTP 404 on 2026-12-21 and is kept only as a dead citation. Stop-hook `followup_message` remains the documented turn-boundary inject. Headless `--resume` is still a separate process, not a visible IDE inject.
 
 ### Ranking after the live rows
 
 | Rank and evidence | Exact identity | Visible result | Context | Cancellation | Cost | Maintenance | Safety |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1. Sequential `cursor-agent --resume <id> -p`. Documented flag, tested here. | Same CLI id and workspace cwd | CLI stdout. IDE store keys did not contain these ids | Seed markers recalled on later sequential resumes | Kill the resume process | One Auto turn per delivery | Low, recheck store after CLI upgrades | Serialize by id. Back up first |
-| 2. Stop-hook follow-up while a listener is alive. Documented hook. Not observed on this CLI print path | Same id only if Stop fires | Would land as another turn on that CLI chat | Same history if the hook runs | Deadline ends the wait | Listener itself is cheap; a follow-up is a turn | Medium | Print-mode Stop did not fire here, so this fallback did not start |
+| 2. Stop-hook follow-up while a listener is alive. Documented hook. Print mode did not fire Stop. A later interactive TUI round did fire Stop and expired a listener; `followup_message` inject was not tested | Same id only if Stop fires | Would land as another turn on that CLI chat | Same history if the hook runs | Deadline ends the wait | Listener itself is cheap; a follow-up is a turn | Medium | Print-mode Stop did not fire here. Interactive TUI later did fire Stop |
 | 3. Persisted queue plus turn-boundary check. Documented hook, untested live | Needs a later accepted turn | Originating CLI surface | Same while the chat remains | Withdraw before consume | Low idle | Medium | No idle wake |
 | 4. Read-only export. Community | Source id known; target is another chat | Paste | Export only | Before share | No model turn | Parser drift | Avoid secrets |
 | 5. History copy/import. Community | Same-id unproven | Unknown | Format risk | Restore backup | Local IO | High | Do not write foreign stores |
@@ -126,7 +126,38 @@ Original `~/.cursor/chats` names: 58 before, 58 still present after. After count
 - **Tested works in CLI:** sequential `--resume <id>` kept the CLI transcript and recalled the marker; B stayed distinct from A; `ls` showed three workspace chats.
 - **Tested in CLI, with a defect:** concurrent same-id resume completed twice and damaged the jsonl; print resume also succeeded while an interactive `--resume` of the same id was idle.
 - **Appears in app:** CLI ids were absent from IDE DB keys. **Resumes same visible session:** not claimed.
-- **After controlled expiry:** sequential resume worked after a wall-clock listener deadline. The Stop listener itself did not run on this print-mode path.
+- **After controlled expiry:** sequential resume worked after a wall-clock listener deadline. The Stop listener itself did not run on this print-mode path. The later interactive round below did run a real Stop listener and then resumed.
 - **Hours/days old:** deferred. C is preserved with its real creation time for a later resume.
+
+## Review follow-up — 2026-12-21 interactive Stop listener
+
+The first live round used print mode, which never fired Stop on CLI `2026.12.15-99da7c2`. This follow-up used the same login and the same backup rules. Before the first turn of this round, `~/.cursor/chats` (59 folders, including the kept age-check hash) was copied to `/Users/tjdsneto/cursor-chats-backup-0079-r2-20261221-123518`. After cleanup, all 59 names were still present, and the live names matched that list.
+
+A nested workspace under the agent-tools git tree, `/Users/tjdsneto/projects/agent-tools/.ana/tmp/worker/0079/live-r2/workspace`, loaded user hooks. Chat D `d90ff348-340b-45de-880b-cac2611106ab` recalled `DELTA-0079-D` there. The registry log recorded user `stop` for D at 15:35:52 UTC. The nested project `hooks.json` pointed at `live-r2/runtime/`, and that directory stayed empty, so those project hooks did not write. A standalone git workspace at `/Users/tjdsneto/cursor-0079-r2-ws` did load project hooks, including a dry `sessionStart`/`sessionEnd` abort with no model turn. That folder was removed after the run. Main checkout `.cursor/hooks.json` was not created.
+
+Chat E: `1b92d2cf-05da-4aa9-a404-36f03978ed25`, marker `EPSILON-0079-E`, workspace and `meta.json` cwd `/Users/tjdsneto/cursor-0079-r2-ws`. Transcript path `~/.cursor/projects/Users-tjdsneto-cursor-0079-r2-ws/agent-transcripts/1b92d2cf-05da-4aa9-a404-36f03978ed25/1b92d2cf-05da-4aa9-a404-36f03978ed25.jsonl`. Times below are UTC unless marked local.
+
+| Time (UTC) | Probe | Result |
+| --- | --- | --- |
+| 15:41:00–15:41:09 | Interactive TUI seed of E | Marker recorded. Project Stop `completed`. Listener inactive. |
+| 15:41:56–15:42:00 | Interactive resume of E with listener armed | Recalled `EPSILON-0079-E`. Listener `armed`, remaining 9.90 s. |
+| 15:42:10 | Listener deadline | `stop.ndjson` recorded `expired` for E. |
+| 15:42:35–15:42:39 | Interactive resume of E after that expiry | Recalled `EPSILON-0079-E`. A second armed wait found remaining already negative and expired at once. |
+| 15:42:50–15:42:58 | Print-mode `--resume` of E after expiry | stdout `EPSILON-0079-E`, same session id. Transcript appended that turn. |
+| 15:43:08–15:43:17 | Print resume of E while interactive `--resume E` stayed alive | Interactive pid 94769 stayed alive before and after. stdout `RUNNING-PROBE-0079`. PTY capture kept, 4689 bytes, at `.ana/tmp/worker/0079/live-r2/logs/interactive-E-running.pty`. That capture shows the loaded conversation and the earlier marker, not the print-mode reply. |
+
+The controlled expiry used for the resume-after-expiry claim is the 15:42:00 arm and 15:42:10 expire, not a wall-clock wait with no listener. Print mode still did not fire Stop: those two print resumes wrote user `sessionEnd` and no `stop`. Interactive TUI turns wrote user `stop`.
+
+After the seed, E's jsonl was the seed pair plus `turn_ended`. After the later resumes it held those turns, the post-expiry recall `EPSILON-0079-E`, and the still-running reply `RUNNING-PROBE-0079`. It was not empty. `store.db` sha256 changed from `89a2318c76452be80e1d743f163f3dd96623b2b05604aa06985c6b5501238362` after seed to `a4db120e8c4644c4c96552a523e653b78f360975d2edf1c5a30eb9ac202ee433` after the later resumes, and the store was not empty.
+
+This round did not recapture `cursor-agent ls` or IDE `state.vscdb` keys after E. The earlier live round already recorded picker counts for A/B/C. D and E chat folders and transcripts were cleaned. Age-check chat C was left in place.
+
+This round spent more than a few short turns: D's nested interactive seed, then E's standalone seed, armed resume, post-expiry interactive resume, print resume after expiry, and print resume while the interactive process stayed up. User `~/.cursor/hooks.json` fired `beforeSubmitPrompt` and `stop` on the interactive turns.
+
+### Reporting bar after the follow-up
+
+- **After controlled expiry:** Stop listener ran, waited about 10 seconds, logged expiry, then `--resume` of the same CLI id recalled `EPSILON-0079-E`. Tested works in CLI.
+- **Still-running process:** PTY transcript kept. Print resume succeeded while that interactive process was alive. Tested works in CLI.
+- **Hours/days old:** still deferred on C.
 
 IDE-origin ids remain item 0080.
