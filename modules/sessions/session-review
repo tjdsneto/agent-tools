@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""session-review — analyse a Claude Code session transcript for tool usage and context events."""
+"""session-review — analyse a Claude Code or Cursor session transcript for tool usage."""
 
 import argparse
 import json
@@ -23,7 +23,81 @@ def parse_transcript(path: Path) -> dict:
     return _extract(events)
 
 
+def _is_cursor(events: list) -> bool:
+    """Cursor transcripts use role/message and omit Claude's type field."""
+    for event in events[:8]:
+        if event.get("role") in ("user", "assistant") and "type" not in event:
+            return True
+    return False
+
+
+def _cursor_text(content) -> str | None:
+    if isinstance(content, str):
+        raw = content
+    elif isinstance(content, list):
+        texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
+        raw = next((txt for txt in texts if txt), None)
+    else:
+        return None
+    if not raw:
+        return None
+    if "<user_query>" in raw:
+        inner = raw.split("<user_query>", 1)[1].split("</user_query>", 1)[0].strip()
+        return inner or raw
+    if raw.startswith("<"):
+        return None
+    return raw
+
+
+def _normalize_input(name: str, inp: dict) -> dict:
+    out = dict(inp) if isinstance(inp, dict) else {}
+    if "path" in out and "file_path" not in out:
+        out["file_path"] = out.get("path")
+    if name == "Write" and "contents" in out and "content" not in out:
+        out["content"] = out.get("contents")
+    return out
+
+
+def _extract_cursor(events: list) -> dict:
+    tool_calls = []
+    timeline = []
+    turn = 0
+
+    for event in events:
+        role = event.get("role")
+        msg = event.get("message") or {}
+        content = msg.get("content")
+        ts = event.get("timestamp", "")
+
+        if role == "user":
+            user_text = _cursor_text(content)
+            if user_text is not None:
+                turn += 1
+                timeline.append({
+                    "turn": turn, "ts": ts, "kind": "user_message",
+                    "name": "user", "detail": user_text[:60].replace("\n", " "),
+                })
+        elif role == "assistant" and isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    name = block.get("name", "")
+                    inp = _normalize_input(name, block.get("input") or {})
+                    detail = _tool_detail(name, inp)
+                    tool_calls.append({"name": name, "input": inp, "turn": turn, "ts": ts, "detail": detail})
+                    timeline.append({"turn": turn, "ts": ts, "kind": "tool_use", "name": name, "detail": detail})
+
+    return {
+        "tool_calls": tool_calls,
+        "attachments": [],
+        "timeline": timeline,
+        "total_turns": turn,
+        "stop_hook_summaries": [],
+    }
+
+
 def _extract(events: list) -> dict:
+    if _is_cursor(events):
+        return _extract_cursor(events)
     tool_calls = []
     attachments = []
     timeline = []
@@ -83,14 +157,18 @@ def _extract(events: list) -> dict:
 
 
 def _tool_detail(name: str, inp: dict) -> str:
-    if name == "Bash":
+    if name in ("Bash", "Shell"):
         return (inp.get("description") or inp.get("command", ""))[:60]
     if name in ("Read", "Edit", "Write"):
-        return inp.get("file_path", "")
+        return inp.get("file_path") or inp.get("path") or ""
     if name == "Skill":
         return inp.get("skill", "")
     if name == "Agent":
         return inp.get("description", "")[:60]
+    if name == "Grep":
+        return (inp.get("pattern") or "")[:60]
+    if name == "Glob":
+        return (inp.get("glob_pattern") or inp.get("pattern") or "")[:60]
     return ""
 
 
@@ -149,7 +227,7 @@ def render_summary(data: dict, session_id: str) -> None:
         for name, n in counts.most_common():
             print(f"  {name:<14} {n:>3}  {_bar(n, max_c)}")
 
-    bash_calls = [c for c in tool_calls if c["name"] == "Bash"]
+    bash_calls = [c for c in tool_calls if c["name"] in ("Bash", "Shell")]
     if bash_calls:
         print("\nBASH COMMANDS")
         groups: dict[str, list[str]] = defaultdict(list)
@@ -222,7 +300,7 @@ def render_timeline(data: dict, session_id: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Analyse a Claude Code session transcript.")
+    parser = argparse.ArgumentParser(description="Analyse a Claude Code or Cursor session transcript.")
     parser.add_argument("transcript", type=Path, help="Path to the session .jsonl transcript")
     parser.add_argument("--timeline", action="store_true", help="Show full chronological event list")
     args = parser.parse_args()
