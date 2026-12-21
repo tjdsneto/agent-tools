@@ -48,13 +48,28 @@ class TestSessionSearch(unittest.TestCase):
         self.claude_dir.mkdir()
         self.cursor_dir.mkdir()
         self.codex_dir.mkdir()
+        self.agents_dir = self.base / "agents"
+        self.agents_dir.mkdir()
+        self.registry = self.base / "registry.json"
+        self.registry.write_text(json.dumps({"version": 1, "sessions": []}), encoding="utf-8")
+        self._old_registry = os.environ.get("AGENT_REGISTRY_PATH")
+        os.environ["AGENT_REGISTRY_PATH"] = str(self.registry)
+        os.environ["CURSOR_PROJECTS_DIR"] = str(self.cursor_dir)
+        os.environ["CURSOR_AGENTS_PROJECTS_DIR"] = str(self.agents_dir)
         self.dirs = {
             "claude": self.claude_dir,
             "cursor": self.cursor_dir,
+            "cursor_agents": self.agents_dir,
             "codex": self.codex_dir,
         }
 
     def tearDown(self):
+        if self._old_registry is None:
+            os.environ.pop("AGENT_REGISTRY_PATH", None)
+        else:
+            os.environ["AGENT_REGISTRY_PATH"] = self._old_registry
+        os.environ.pop("CURSOR_PROJECTS_DIR", None)
+        os.environ.pop("CURSOR_AGENTS_PROJECTS_DIR", None)
         self._tmp.cleanup()
 
     def test_keyword_match_and_non_match(self):
@@ -324,6 +339,8 @@ class TestSessionSearch(unittest.TestCase):
                 str(self.claude_dir),
                 "--cursor-dir",
                 str(self.cursor_dir),
+                "--cursor-agents-dir",
+                str(self.agents_dir),
                 "--codex-dir",
                 str(self.codex_dir),
                 "--json",
@@ -347,6 +364,8 @@ class TestSessionSearch(unittest.TestCase):
                 str(self.claude_dir),
                 "--cursor-dir",
                 str(self.cursor_dir),
+                "--cursor-agents-dir",
+                str(self.agents_dir),
                 "--codex-dir",
                 str(self.codex_dir),
             ],
@@ -401,6 +420,29 @@ class TestSessionSearch(unittest.TestCase):
         custom = ss.search_sessions(query="ErrorCode_99", custom_path=single)
         self.assertEqual([r["session_id"] for r in custom], ["s3"])
         self.assertEqual(custom[0]["source"], "cursor")
+
+    def test_agents_kind_ignores_later_classic_style_file(self):
+        sid = "0b8d0ee4-0712-4031-b302-9baee52bc02c"
+        agents = (
+            self.agents_dir / "Users-tjdsneto-cursor-0080-ws" / "agent-transcripts" / sid / f"{sid}.jsonl"
+        )
+        wrong = (
+            self.cursor_dir / "Users-tjdsneto-cursor-0080-ws" / "agent-transcripts" / sid / f"{sid}.jsonl"
+        )
+        _write_jsonl(agents, [{"role": "user", "message": {"content": "GLASS-0080 seed"}}])
+        _write_jsonl(wrong, [{"role": "user", "message": {"content": "resume-only GLASS-0080"}}])
+        self.registry.write_text(
+            json.dumps({
+                "version": 1,
+                "sessions": [{"session_id": sid, "agent_type": "cursor", "cursor_chat_kind": "agents"}],
+            }),
+            encoding="utf-8",
+        )
+        hits = ss.search_sessions(query="GLASS-0080", sources=["cursor"], dirs=self.dirs, use_rg=False)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["paths"], [str(agents)])
+        self.assertEqual(hits[0]["store"], "agents")
+        self.assertNotIn(str(wrong), hits[0]["paths"])
 
 
 if __name__ == "__main__":

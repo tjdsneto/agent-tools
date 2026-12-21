@@ -197,6 +197,9 @@ def _prepare_command(op: str, params: Any):
             "peer_status": params.get("peer_status"),
             "provider": params.get("provider"),
             "conversation_id": params.get("conversation_id"),
+            "cursor_chat_kind": params.get("cursor_chat_kind"),
+            "cursor_version": params.get("cursor_version"),
+            "transcript_path": params.get("transcript_path"),
             "record_launch": bool(params.get("record_launch")),
             "launch_pid": params.get("launch_pid"),
         }
@@ -250,6 +253,7 @@ def _prepare_command(op: str, params: Any):
                 peer_status=params.get("peer_status"),
                 provider=params.get("provider"),
                 conversation_id=params.get("conversation_id"),
+                cursor_chat_kind=params.get("cursor_chat_kind"),
                 replace=params.get("replace", False),
             )
             return EXIT_OK, session.to_dict(), None
@@ -271,6 +275,7 @@ def _prepare_command(op: str, params: Any):
                 "model",
                 "provider",
                 "conversation_id",
+                "cursor_chat_kind",
                 "goflow_timer_id",
                 "parent_session_id",
             )
@@ -303,6 +308,7 @@ def _prepare_command(op: str, params: Any):
                 title=params.get("title"),
                 provider=params.get("provider"),
                 conversation_id=params.get("conversation_id"),
+                cursor_chat_kind=params.get("cursor_chat_kind"),
             )
             return EXIT_OK, session.to_dict(), None
 
@@ -340,6 +346,9 @@ def _prepare_command(op: str, params: Any):
                 status=params.get("status"),
                 provider=params.get("provider"),
                 conversation_id=params.get("conversation_id"),
+                cursor_chat_kind=params.get("cursor_chat_kind"),
+                cursor_version=params.get("cursor_version"),
+                transcript_path=params.get("transcript_path"),
             ), None
 
         return run

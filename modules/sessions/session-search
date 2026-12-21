@@ -26,8 +26,12 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+REGISTRY_SRC = ROOT / "modules" / "registry" / "src"
+if str(REGISTRY_SRC) not in sys.path:
+    sys.path.insert(0, str(REGISTRY_SRC))
 
 from lib import transcripts  # noqa: E402
+from agent_registry import cursor_transcripts  # noqa: E402
 
 MAX_SNIPPETS = 3
 SNIPPET_RADIUS = 55
@@ -37,6 +41,9 @@ def _default_dirs() -> dict[str, pathlib.Path]:
     return {
         "claude": pathlib.Path(os.environ.get("CLAUDE_PROJECTS_DIR") or transcripts.CLAUDE_PROJECTS_DIR).expanduser(),
         "cursor": pathlib.Path(os.environ.get("CURSOR_PROJECTS_DIR") or transcripts.CURSOR_PROJECTS_DIR).expanduser(),
+        "cursor_agents": pathlib.Path(
+            os.environ.get("CURSOR_AGENTS_PROJECTS_DIR") or cursor_transcripts.agents_projects_dir()
+        ).expanduser(),
         "codex": pathlib.Path(os.environ.get("CODEX_SESSIONS_DIR") or transcripts.CODEX_SESSIONS_DIR).expanduser(),
     }
 
@@ -90,12 +97,17 @@ def _discover_source_files(
         "codex": "**/rollout-*.jsonl",
     }
     found: list[tuple[str, pathlib.Path]] = []
-    for src in sources:
-        root = dirs[src]
-        if not root.exists():
+    scan = list(sources)
+    if "cursor" in sources:
+        scan.append("cursor_agents")
+    for src in scan:
+        root = dirs.get(src)
+        if root is None or not root.exists():
             continue
+        file_src = "cursor" if src == "cursor_agents" else src
+        pattern = patterns["cursor"] if src == "cursor_agents" else patterns[src]
         rg_hits = _rg_matching_files(root, query, case_sensitive) if (use_rg and _can_rg_prefilter(query, is_regex)) else None
-        it = root.rglob("*.jsonl") if src == "claude" else root.glob(patterns[src])
+        it = root.rglob("*.jsonl") if src == "claude" else root.glob(pattern)
         for path in it:
             try:
                 st = path.stat()
@@ -107,7 +119,7 @@ def _discover_source_files(
                 resolved = path.resolve()
                 if resolved not in rg_hits:
                     continue
-            found.append((src, path))
+            found.append((file_src, path))
     return found
 
 
@@ -198,9 +210,14 @@ def search_sessions(
                     extras.append((src, parent_file))
         files.extend(extras)
 
-    merged: dict[tuple[str, str], dict] = {}
+    kinds = cursor_transcripts.registry_kinds()
+    merged: dict[tuple[str, str, str], dict] = {}
     for src, path in files:
         doc = transcripts.read_transcript(path, source=src)
+        if src == "cursor":
+            kind = kinds.get(doc["session_id"])
+            if kind and not cursor_transcripts.path_matches_kind(path, kind):
+                continue
         mt, mt_iso = _iso_mtime(path)
         ts_epoch = _parse_ts(doc["last_active"]) or mt
         last_active = doc["last_active"] or mt_iso
@@ -214,7 +231,8 @@ def search_sessions(
                     if len(snippets) < MAX_SNIPPETS:
                         snippets.append(_make_snippet(kind, text, m.start(), m.end()))
 
-        key = (doc["source"], doc["session_id"])
+        store = cursor_transcripts.store_of_path(path) if src == "cursor" else ""
+        key = (doc["source"], doc["session_id"], store or "")
         rec = merged.get(key)
         if rec is None:
             merged[key] = {
@@ -231,6 +249,8 @@ def search_sessions(
                 "_tool_aliases": set(doc["tool_aliases"]),
                 "snippets": snippets,
                 "paths": [doc["path"]],
+                "cursor_chat_kind": kinds.get(doc["session_id"]) if src == "cursor" else None,
+                "store": store or None,
             }
         else:
             rec["match_count"] += hit_count
@@ -338,6 +358,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--path", type=pathlib.Path, help="search a specific transcript file or directory directly")
     ap.add_argument("--claude-dir", type=pathlib.Path, help="override Claude transcripts root")
     ap.add_argument("--cursor-dir", type=pathlib.Path, help="override Cursor transcripts root")
+    ap.add_argument("--cursor-agents-dir", type=pathlib.Path, help="override Agents transcript root")
     ap.add_argument("--codex-dir", type=pathlib.Path, help="override Codex transcripts root")
     ap.add_argument("--no-rg", action="store_true", help="skip ripgrep prefilter and scan files directly")
     ap.add_argument("--json", action="store_true", help="emit JSON output")
@@ -363,6 +384,8 @@ def main(argv: list[str] | None = None) -> int:
         dirs["claude"] = args.claude_dir
     if args.cursor_dir:
         dirs["cursor"] = args.cursor_dir
+    if args.cursor_agents_dir:
+        dirs["cursor_agents"] = args.cursor_agents_dir
     if args.codex_dir:
         dirs["codex"] = args.codex_dir
 

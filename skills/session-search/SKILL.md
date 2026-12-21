@@ -36,4 +36,5 @@ The `session-search` shim on PATH runs the same thing.
 ## Related
 
 - `session-locate` (`agt sessions locate <path|branch|sha>`) — attributes a directory, branch, or commit SHA via each line's `cwd` field (prefer it over keyword-grepping paths or branch names).
+- `agt sessions transcript <id>` — opens the Cursor transcript store for that id's recorded kind and prints the path.
 - `glue-miner` (`agt glue scan`) — aggregates **recurring** glue code, retries, and hook/denial blocks across sessions. Ad-hoc transcript lookup is out of scope for `glue-miner` and belongs here.

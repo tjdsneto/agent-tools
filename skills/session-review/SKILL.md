@@ -24,19 +24,15 @@ In Claude Code, the current transcript path is in the `system-reminder` context 
 The transcript for this session is stored at: /Users/tjdsneto/.claude/projects/.../<session-id>.jsonl
 ```
 
-In Cursor, the current chat id is `CURSOR_CONVERSATION_ID`. The transcript is usually:
+In Cursor, the current chat id is `CURSOR_CONVERSATION_ID`. Resolve the path with the recorded chat kind, then review that file:
 
 ```
-~/.cursor/projects/<encoded-cwd>/agent-transcripts/<id>/<id>.jsonl
+agt sessions transcript <id>
 ```
 
-Cursor Agents / Grok Build chats use the same record shape under:
+That command prints the path it used. Classic chats live under `~/.cursor/projects/`, Agents chats under `~/.grok/agent-host-daemon/projects/`, and CLI chats under `~/.cursor/chats/` plus a project jsonl. A later same-id file in another store is not the original history.
 
-```
-~/.grok/agent-host-daemon/projects/<encoded-cwd>/agent-transcripts/<id>/<id>.jsonl
-```
-
-Extract the path and run:
+Then run:
 
 ```bash
 agt sessions review <transcript-path>

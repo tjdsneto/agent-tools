@@ -47,8 +47,9 @@ case "$cmd" in
       review) exec "$ROOT/modules/sessions/session-review" "$@" ;;
       locate) exec "$ROOT/modules/sessions/session-locate" "$@" ;;
       search) exec "$ROOT/modules/sessions/session-search" "$@" ;;
+      transcript) exec "$ROOT/modules/registry/bin/agent-registry" cursor-transcript "$@" ;;
       stop-sound) exec "$ROOT/modules/sessions/play-stop-sound" "$@" ;;
-      *) die "sessions: need report|active|rename|list|autorename|context|review|locate|search|stop-sound" ;;
+      *) die "sessions: need report|active|rename|list|autorename|context|review|locate|search|transcript|stop-sound" ;;
     esac
     ;;
   tools)
@@ -125,7 +126,7 @@ agt — agent-tools
   agt waker …             session-waker
   agt waker-deregister    SessionEnd hook: de-register from session-waker
   agt budget …            claude-budget
-  agt sessions report|active|rename|list|autorename|context|review|locate|search|stop-sound …
+  agt sessions report|active|rename|list|autorename|context|review|locate|search|transcript|stop-sound …
   agt tools …             tool-registry: what skills, agents, MCP, CLIs, models are usable here
   agt say …               agent-say
   agt read …              agent-read

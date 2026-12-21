@@ -10,7 +10,7 @@ from pathlib import Path
 # directory on sys.path[0], so the import needs `src/`, which contains the package.
 if __name__ == "__main__" and __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent_registry import applog, archive, claude_tasks, client, doctor, launch, origins, process_parent, topic_cli
+from agent_registry import applog, archive, claude_tasks, client, cursor_transcripts, doctor, launch, origins, process_parent, store, topic_cli
 from agent_registry.constants import (
     DASHBOARD_DEFAULT_PORT,
     EXIT_IO,
@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     p_reg.add_argument("--title", default=None)
     p_reg.add_argument("--provider", default=None)
     p_reg.add_argument("--conversation-id", default=None)
+    p_reg.add_argument("--cursor-chat-kind", default=None)
     _add_address_args(p_reg)
     p_reg.add_argument("--replace", action="store_true")
 
@@ -84,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     p_up.add_argument("--model")
     p_up.add_argument("--provider")
     p_up.add_argument("--conversation-id")
+    p_up.add_argument("--cursor-chat-kind")
     p_up.add_argument("--goflow-timer", dest="goflow_timer_id")
     p_up.add_argument("--parent-session", dest="parent_session_id")
     p_up.add_argument("--clear-issue", action="store_true")
@@ -124,6 +126,9 @@ def main(argv: list[str] | None = None) -> int:
     p_ens.add_argument("--title", default=None)
     p_ens.add_argument("--provider", default=None)
     p_ens.add_argument("--conversation-id", default=None)
+    p_ens.add_argument("--cursor-chat-kind", default=None)
+    p_ens.add_argument("--cursor-version", default=None)
+    p_ens.add_argument("--transcript-path", default=None)
     _add_address_args(p_ens)
     p_ens.add_argument("--no-replace", action="store_true")
 
@@ -134,6 +139,9 @@ def main(argv: list[str] | None = None) -> int:
     p_hb.add_argument("--title", default=None)
     p_hb.add_argument("--provider", default=None)
     p_hb.add_argument("--conversation-id", default=None)
+    p_hb.add_argument("--cursor-chat-kind", default=None)
+    p_hb.add_argument("--cursor-version", default=None)
+    p_hb.add_argument("--transcript-path", default=None)
     p_hb.add_argument("--status", default=None)
     _add_address_args(p_hb)
 
@@ -175,6 +183,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p_resolve = sub.add_parser("resolve")
     p_resolve.add_argument("session_id")
+
+    p_ct = sub.add_parser("cursor-transcript")
+    p_ct.add_argument("session_id")
+    p_ct.add_argument("--kind", default=None)
 
     p_origins = sub.add_parser("session-origins")
     p_origins.add_argument("session_ids", nargs="+")
@@ -234,6 +246,23 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "session-origins":
             print(json.dumps({"sessions": origins.lookup(set(args.session_ids))}))
+            return EXIT_OK
+
+        if args.cmd == "cursor-transcript":
+            kind = args.kind
+            directory = None
+            if kind is None:
+                try:
+                    for sess in store.load().sessions:
+                        if sess.session_id == args.session_id and sess.agent_type == "cursor":
+                            kind = sess.cursor_chat_kind
+                            directory = sess.directory
+                            break
+                except Exception:
+                    kind = None
+            print(json.dumps(cursor_transcripts.resolve_transcript(
+                args.session_id, kind=kind, directory=directory
+            )))
             return EXIT_OK
 
         if args.cmd == "background-check":
@@ -334,6 +363,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "title": args.title,
             "provider": args.provider,
             "conversation_id": args.conversation_id,
+            "cursor_chat_kind": args.cursor_chat_kind,
             "replace": args.replace,
             **_address(args),
         }
@@ -351,6 +381,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "model": args.model,
             "provider": args.provider,
             "conversation_id": args.conversation_id,
+            "cursor_chat_kind": args.cursor_chat_kind,
             "goflow_timer_id": args.goflow_timer_id,
             "parent_session_id": args.parent_session_id,
             "clear_issue": args.clear_issue,
@@ -396,6 +427,9 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "title": args.title,
             "provider": args.provider,
             "conversation_id": args.conversation_id,
+            "cursor_chat_kind": args.cursor_chat_kind,
+            "cursor_version": args.cursor_version,
+            "transcript_path": args.transcript_path,
             "no_replace": args.no_replace,
             "record_launch": record_launch,
             "launch_pid": _launch_pid(args.agent_type) if record_launch else None,
@@ -412,6 +446,9 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "title": args.title,
             "provider": args.provider,
             "conversation_id": args.conversation_id,
+            "cursor_chat_kind": args.cursor_chat_kind,
+            "cursor_version": args.cursor_version,
+            "transcript_path": args.transcript_path,
             "status": args.status,
             **addr,
         }

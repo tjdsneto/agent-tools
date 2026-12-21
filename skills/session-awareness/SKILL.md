@@ -92,4 +92,5 @@ agt sessions autorename --dry-run     # preview the all-sessions pass
 - `agt sessions review <transcript.jsonl>` — tool-usage and context-injection audit of one session; skill `session-review`
 - `agt sessions locate <path|branch|sha>` — which session(s) worked in a dir, branch or commit; skill `session-locate`
 - `agt sessions search --source cursor` — keyword or tool lookup across Cursor transcripts; skill `session-search`
+- `agt sessions transcript <id>` — Cursor transcript path for that id, using the recorded Agents, classic, or CLI kind
 - `agt registry list` / `agt registry dashboard` — live sessions across engines, including Cursor

@@ -21,6 +21,9 @@ def _line(s: dict, *, indent: str = "") -> str:
         bits.append(f"provider:{provider}")
     if s.get("model"):
         bits.append(s["model"])
+    kind = (s.get("cursor_chat_kind") or "").strip()
+    if kind:
+        bits.append(kind)
     if (s.get("title") or "").strip():
         bits.append(s["title"].strip())
     elif (s.get("summary") or "").strip():
