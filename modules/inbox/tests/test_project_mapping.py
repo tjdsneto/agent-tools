@@ -115,10 +115,14 @@ def test_picker_groups_registered_then_unregistered(conn, tmp_path, monkeypatch)
     (leftover / ".ana").mkdir()
     scratch = tmp_path / "scratch"
     scratch.mkdir()
+    projects_dir = tmp_path / "projects"
+    (projects_dir / ".ana").mkdir(parents=True)
+    monkeypatch.setattr(store, "_home_projects_path", lambda: str(projects_dir))
     _registry(tmp_path, monkeypatch, {"name": "agent-tools", "code": "at", "roots": [str(registered)]})
     here = _ask(conn, registered)
     side = _ask(conn, leftover)
     other = _ask(conn, scratch)
+    home_projects = _ask(conn, projects_dir)
 
     monkeypatch.setenv("INBOX_ALLOW_INSECURE", "1")
     server = web.make_server("127.0.0.1", 0)
@@ -135,7 +139,10 @@ def test_picker_groups_registered_then_unregistered(conn, tmp_path, monkeypatch)
         assert ">side-project</option>" in picker
         assert ">Other</option>" in picker
         assert ">scratch</option>" not in picker
+        assert ">projects</option>" not in picker
         assert here["id"] in page and side["id"] in page and other["id"] in page
+        assert home_projects["id"] in page
+        assert ">projects</" not in page
 
         client = HTTPConnection(host, port, timeout=5)
         client.request("GET", "/?project=other")
@@ -148,7 +155,7 @@ def test_picker_groups_registered_then_unregistered(conn, tmp_path, monkeypatch)
         client.request("GET", "/", headers={"Cookie": cookie})
         scoped = client.getresponse().read().decode()
         client.close()
-        assert other["id"] in scoped
+        assert other["id"] in scoped and home_projects["id"] in scoped
         assert here["id"] not in scoped and side["id"] not in scoped
     finally:
         server.shutdown()

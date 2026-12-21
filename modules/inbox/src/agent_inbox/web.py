@@ -1689,10 +1689,18 @@ def _suggested(row: dict) -> str:
     return f'<span class="sg">Suggested: <span>{_esc(label)}</span></span>'
 
 
+def _mapped_project_name(project: str | None) -> str:
+    """The name the picker uses for this stored path: registry name, Other, or folder name."""
+    if not project:
+        return ""
+    key = store.picker_key(project) or project
+    return store.picker_label(key)
+
+
 def _who(row: dict) -> str:
     asker = row.get("asker") or {}
     project = asker.get("project")
-    return Path(project).name if project else (asker.get("script") or "")
+    return _mapped_project_name(project) if project else (asker.get("script") or "")
 
 
 _ORIGIN_ICON = {
@@ -1730,7 +1738,7 @@ def _session_pill(entry: dict, *, detail: bool = False) -> str:
     if detail:
         project = session.get("project") or asker.get("agent_project")
         if not project and asker.get("project"):
-            project = Path(asker["project"]).name
+            project = _mapped_project_name(asker["project"])
         age = _ago(session.get("last_ping"))
         seen = f"Seen {age}" if age else "Last seen unknown"
         details = " · ".join([*(_esc(bit) for bit in (session.get("title"), project) if bit),
@@ -1960,7 +1968,7 @@ def _card(
     # The about line comes from the question's source; a post shows its project and topic path instead.
     source = row.get("source") if row["kind"] == "ask" else None
     project = (row.get("asker") or {}).get("project") if not source else None
-    meta = " · ".join(_esc(bit) for bit in (Path(project).name if project else "", said) if bit)
+    meta = " · ".join(_esc(bit) for bit in (_mapped_project_name(project), said) if bit)
     unread = " unread" if row["kind"] == "post" and row["state"] == "unread" else ""
     path = grouping.path_of(row)
     ctx = grouping.context(path) if (
@@ -2653,7 +2661,7 @@ def _entry_page(
     created = entry.get("created_at")
     # Each piece wraps as a unit, so a narrow screen never splits "3 min / ago".
     project = (entry.get("asker") or {}).get("project")
-    project_name = Path(project).name if project and not reach.origin_session_id(entry) else ""
+    project_name = _mapped_project_name(project) if project and not reach.origin_session_id(entry) else ""
     bits = (project_name, _clock(created), _ago(created))
     meta = " · ".join(f'<span class="nw">{_esc(bit)}</span>' for bit in bits if bit)
     # An urgent entry already carries the Urgent chip.
