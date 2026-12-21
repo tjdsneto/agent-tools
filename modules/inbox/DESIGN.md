@@ -508,13 +508,13 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 
 ### Entry header
 - Title, then the meta line (small avatar plus "project · engine · time · ago"), then a chip line (Urgent if any, the state chip, then "kind · id" in Grey Meta with the id as the same one-click copy control in mono, and, pushed to its right end and wrapping to its own line on a phone, the 36px secondary "Improve ▾" split button on open questions and active posts; Dismiss is in the bar's "…" menu), then the summary in a Cool Surface panel (12px radius, 14px 16px padding).
-- **Order of an open question:** header, summary, then the answer immediately (notices, the answer form or the unreachable Dismiss), then **Background**, then the conversation, Follow up and On this topic. At 390×844, with a long detail, the first option and Send are on the first screen (`tests/test_entry_order_browser.py`). Reports and closed questions keep the old order: summary, picture, detail, attachments, then the answered card.
+- **Order of an open question:** header, summary, then a closed “Remember the context” fold when the entry has context, then the answer (notices, the answer form or the unreachable Dismiss), then **Background**, then the conversation, Follow up and On this topic. At 390×844, with a long detail, the first option and Send are on the first screen (`tests/test_entry_order_browser.py`). Reports and closed questions keep the old order: summary, the context fold when present, picture, detail, attachments, then the answered card.
 
 - When the entry has a topic path, it shows first, above the title, as a 14px Grey Meta breadcrumb (root intent first, "›" between steps) that wraps on a phone.
 
 ### Entry folds
-- When an entry includes context, it appears directly under the summary in a closed “Remember the context” disclosure. The native triangle indicates whether it is open. Markdown links and artifact links work inside it.
-- Post detail starts closed under “Details”. Question detail stays visible through 600 characters and starts closed under “Details” above that length, measured on the submitted Markdown. Empty fields have no disclosure.
+- When an entry includes context, it appears directly under the summary in a closed “Remember the context” disclosure. The native triangle indicates whether it is open. Markdown links and artifact links work inside it. On an open question the fold sits between the summary and the answer.
+- Post detail starts closed under “Details”. Question detail stays visible through 600 characters and starts closed under “Details” above that length, measured on the submitted Markdown. On an open question that detail lives inside **Background**, which is closed on a phone and open from 760px, so short question detail is hidden on a phone until Background is opened. A long question’s closed “Details” fold sits inside open Background on desktop. Empty fields have no disclosure.
 
 ### Option rows
 - **Style:** 52px rows of a 20px radio or checkbox (Action Blue when checked), the label, an optional 14px description under it, and an optional "Recommended" tag right-aligned in Resumable Blue ink at 600. Hairline between rows, none after the last.
