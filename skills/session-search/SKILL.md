@@ -9,6 +9,8 @@ argument-hint: "[query] [--tool TOOL] [--host HOST] [--source claude,cursor,code
 
 Cross-session transcript lookup by **keyword**, **tool**, or **host** across Claude Code, Cursor, and Codex transcripts. Read-only.
 
+Cursor search walks both jsonl stores: classic and CLI under `~/.cursor/projects/`, Agents under `~/.grok/agent-host-daemon/projects/`. When the registry recorded a kind, a later same-id file in another store is skipped. Each hit prints the path it used. Grok session sqlite, CLI chats sqlite, and the composer database are not opened; the command says so.
+
 ```bash
 agt sessions search "keyword" [--tool Bash] [--host <host>] [--source claude,cursor,codex] [--project <name>] [--days 30] [--top 20] [--json]
 ```

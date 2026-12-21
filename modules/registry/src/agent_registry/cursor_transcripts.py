@@ -119,9 +119,82 @@ def _under(path: Path | str, root: Path) -> bool:
         return False
 
 
+def grok_sessions_dir() -> Path:
+    override = (os.environ.get("CURSOR_GROK_SESSIONS_DIR") or "").strip()
+    if override:
+        return Path(override)
+    return Path.home() / ".grok" / "agent-host-daemon" / "sessions"
+
+
+def grok_session_dir(session_id: str) -> Path | None:
+    sid = (session_id or "").strip()
+    if not sid:
+        return None
+    path = grok_sessions_dir() / sid
+    return path if path.is_dir() else None
+
+
+def store_map() -> list[dict[str, Any]]:
+    """Every store a Cursor window or CLI chat can write on this machine."""
+    return [
+        {
+            "id": "classic-jsonl",
+            "kind": "classic",
+            "path": str(cursor_projects_dir()),
+            "shape": "<workspace>/agent-transcripts/<id>/<id>.jsonl",
+            "opened_by_jsonl_tools": True,
+        },
+        {
+            "id": "agents-jsonl",
+            "kind": "agents",
+            "path": str(agents_projects_dir()),
+            "shape": "<workspace>/agent-transcripts/<id>/<id>.jsonl",
+            "opened_by_jsonl_tools": True,
+        },
+        {
+            "id": "cli-jsonl",
+            "kind": "cli",
+            "path": str(cursor_projects_dir()),
+            "shape": "<workspace>/agent-transcripts/<id>/<id>.jsonl",
+            "opened_by_jsonl_tools": True,
+        },
+        {
+            "id": "cli-chats",
+            "kind": "cli",
+            "path": str(chats_root()),
+            "shape": "<workspace-hash>/<id>/store.db",
+            "opened_by_jsonl_tools": False,
+        },
+        {
+            "id": "grok-sessions",
+            "kind": None,
+            "path": str(grok_sessions_dir()),
+            "shape": "<id>/session.sqlite",
+            "opened_by_jsonl_tools": False,
+        },
+        {
+            "id": "composer",
+            "kind": "classic",
+            "path": str(state_vscdb()),
+            "shape": "composerData:<id> (lookup by key, never scan values)",
+            "opened_by_jsonl_tools": False,
+        },
+    ]
+
+
+def unread_store_note() -> str:
+    return (
+        "Cursor jsonl tools open classic and CLI history under ~/.cursor/projects "
+        "and Agents history under ~/.grok/agent-host-daemon/projects. They do not "
+        "open Grok session sqlite, CLI chats sqlite, or the composer database."
+    )
+
+
 def store_of_path(path: Path | str) -> str | None:
     text = str(path).replace("\\", "/")
-    if "/.grok/agent-host-daemon/" in text or _under(path, agents_projects_dir()):
+    if "/.grok/agent-host-daemon/sessions/" in text or _under(path, grok_sessions_dir()):
+        return "grok-sessions"
+    if "/.grok/agent-host-daemon/projects/" in text or _under(path, agents_projects_dir()):
         return "agents"
     if "/.cursor/chats/" in text or _under(path, chats_root()):
         return "cli"
@@ -250,6 +323,10 @@ def resolve_transcript(
     }
     if not sid:
         return result
+    result["unread"] = unread_store_note()
+    grok = grok_session_dir(sid)
+    if grok is not None:
+        result["grok_session_dir"] = str(grok)
     if wanted is None:
         result["reason"] = "unknown_kind"
         return result

@@ -5,7 +5,7 @@ Scans three sources and reports three things, ranked by how many sessions and
 projects they recur in:
 
   - claude  ~/.claude/projects/**/*.jsonl              (calls + results + hooks)
-  - cursor  ~/.cursor/projects/**/agent-transcripts/**/*.jsonl  (calls only)
+  - cursor  ~/.cursor/projects and ~/.grok/agent-host-daemon/projects jsonl  (calls only)
   - codex   ~/.codex/sessions/**/rollout-*.jsonl        (JS-wrapped shell calls)
 
 Each source is read by its own adapter into one normalized shape
@@ -58,8 +58,12 @@ from collections import defaultdict
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
 	sys.path.insert(0, str(ROOT))
+REGISTRY_SRC = ROOT / "modules" / "registry" / "src"
+if str(REGISTRY_SRC) not in sys.path:
+	sys.path.insert(0, str(REGISTRY_SRC))
 
 from lib import transcripts  # noqa: E402
+from agent_registry import cursor_transcripts  # noqa: E402
 from lib.transcripts import (  # noqa: E402
 	ALL_SOURCES,
 	CODEX_SESSIONS_DIR,
@@ -502,7 +506,7 @@ def scan(projects_dir: pathlib.Path, days: int, exclude_session: str | None = No
 # Per-source file enumeration + adapter. Each adapter returns the normalized
 # (calls, results, hook_errors, project[, session_id]); downstream is identical.
 SOURCE_SPECS = {
-	"cursor": (CURSOR_PROJECTS_DIR, "**/agent-transcripts/**/*.jsonl", scan_cursor_file),
+	"cursor": (transcripts.CURSOR_PROJECTS_DIR, "**/agent-transcripts/**/*.jsonl", scan_cursor_file),
 	"codex": (CODEX_SESSIONS_DIR, "**/rollout-*.jsonl", scan_codex_file),
 }
 
@@ -513,9 +517,18 @@ def scan_source(source: str, days: int) -> tuple[dict, int]:
 	cutoff = dt.datetime.now().timestamp() - days * 86400
 	per_session: dict = {}
 	files = 0
-	if not root.exists():
-		return per_session, files
-	for path in root.glob(pattern):
+	if source == "cursor":
+		paths = []
+		for store_root in (transcripts.cursor_classic_root(), transcripts.cursor_agents_root()):
+			if store_root.exists():
+				paths.extend(store_root.glob(pattern))
+		kinds = cursor_transcripts.registry_kinds()
+	else:
+		if not root.exists():
+			return per_session, files
+		paths = list(root.glob(pattern))
+		kinds = {}
+	for path in paths:
 		try:
 			if path.stat().st_mtime < cutoff:
 				continue
@@ -524,6 +537,10 @@ def scan_source(source: str, days: int) -> tuple[dict, int]:
 		out = adapter(path)
 		calls, results, hook_errors, project = out[:4]
 		sid = out[4] if len(out) > 4 else path.stem
+		if source == "cursor":
+			kind = kinds.get(sid)
+			if kind and not cursor_transcripts.path_matches_kind(path, kind):
+				continue
 		files += 1
 		key = f"{source}:{sid}"
 		data = per_session.setdefault(key, {"project": project, "source": source, "glue": [], "retries": [], "blocks": [], "sequences": []})

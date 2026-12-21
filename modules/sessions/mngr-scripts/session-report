@@ -18,6 +18,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _sessions as s
 
+ROOT = Path(__file__).resolve().parents[3]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from lib import transcripts  # noqa: E402
+
 
 def _json_default(obj):
     if isinstance(obj, datetime):
@@ -29,6 +34,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Output as JSON")
     args = parser.parse_args()
+
+    print(transcripts.cursor_claude_only_note("agt sessions report"), file=sys.stderr)
 
     report = s.gather_report()
 

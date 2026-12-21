@@ -1048,7 +1048,14 @@ def inspect_session(
             "supported": False,
             "session_id": session_id,
             "agent_type": agent_type,
-            "reason": f"Inspection does not read {agent_type} transcripts yet. It reads Claude Code and Codex sessions.",
+            "reason": (
+                f"Inspection does not read {agent_type} transcripts yet. It reads Claude Code and Codex sessions. "
+                "Cursor chats write different stores by surface (classic jsonl, Agents jsonl, CLI jsonl/chats, "
+                "Grok session sqlite, composer database). Use agt sessions transcript <id> to open the store "
+                "the recorded kind wrote."
+                if agent_type == "cursor"
+                else f"Inspection does not read {agent_type} transcripts yet. It reads Claude Code and Codex sessions."
+            ),
         }
     for kind in kinds:
         files = transcript_files(kind, session_id, claude_root=claude_root, codex_root=codex_root)

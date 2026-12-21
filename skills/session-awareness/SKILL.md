@@ -11,7 +11,7 @@ Run **`agt sessions active`** to show currently running Claude Code sessions. Le
 
 ## In Cursor
 
-`agt sessions active`, `agt sessions list`, and `agt sessions report` read Claude Code processes and transcripts. They do not list Cursor chats.
+`agt sessions active`, `agt sessions list`, and `agt sessions report` read Claude Code processes and transcripts. They do not list Cursor chats, and they say which Cursor stores they cannot see.
 
 Live Cursor chats are on the registry board and in `agt registry list` (rows whose engine is `cursor`). Open the board with `agt registry dashboard` (localhost, port 8765 unless that port is taken).
 

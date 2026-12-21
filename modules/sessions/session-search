@@ -40,10 +40,8 @@ SNIPPET_RADIUS = 55
 def _default_dirs() -> dict[str, pathlib.Path]:
     return {
         "claude": pathlib.Path(os.environ.get("CLAUDE_PROJECTS_DIR") or transcripts.CLAUDE_PROJECTS_DIR).expanduser(),
-        "cursor": pathlib.Path(os.environ.get("CURSOR_PROJECTS_DIR") or transcripts.CURSOR_PROJECTS_DIR).expanduser(),
-        "cursor_agents": pathlib.Path(
-            os.environ.get("CURSOR_AGENTS_PROJECTS_DIR") or cursor_transcripts.agents_projects_dir()
-        ).expanduser(),
+        "cursor": transcripts.cursor_classic_root(),
+        "cursor_agents": transcripts.cursor_agents_root(),
         "codex": pathlib.Path(os.environ.get("CODEX_SESSIONS_DIR") or transcripts.CODEX_SESSIONS_DIR).expanduser(),
     }
 
@@ -331,6 +329,9 @@ def _render_table(results: list[dict]) -> str:
         )
         for snip in r["snippets"]:
             lines.append(f"    {snip}")
+        for path in r.get("paths") or []:
+            store = r.get("store") or r.get("source")
+            lines.append(f"    path ({store}): {path}")
     return "\n".join(lines)
 
 
@@ -403,6 +404,9 @@ def main(argv: list[str] | None = None) -> int:
         custom_path=args.path,
         use_rg=not args.no_rg,
     )
+
+    if "cursor" in sources and args.path is None:
+        print(transcripts.cursor_unread_store_note(), file=sys.stderr)
 
     if args.json:
         payload = {

@@ -8,14 +8,59 @@ format-level differences stay inside the adapters.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
 from typing import Iterator
 
 CLAUDE_PROJECTS_DIR = pathlib.Path.home() / ".claude" / "projects"
 CURSOR_PROJECTS_DIR = pathlib.Path.home() / ".cursor" / "projects"
+CURSOR_AGENTS_PROJECTS_DIR = pathlib.Path.home() / ".grok" / "agent-host-daemon" / "projects"
+CURSOR_CHATS_DIR = pathlib.Path.home() / ".cursor" / "chats"
+CURSOR_GROK_SESSIONS_DIR = pathlib.Path.home() / ".grok" / "agent-host-daemon" / "sessions"
 CODEX_SESSIONS_DIR = pathlib.Path.home() / ".codex" / "sessions"
 ALL_SOURCES = ("claude", "cursor", "codex")
+
+
+def cursor_classic_root() -> pathlib.Path:
+    override = (os.environ.get("CURSOR_PROJECTS_DIR") or "").strip()
+    return pathlib.Path(override).expanduser() if override else CURSOR_PROJECTS_DIR
+
+
+def cursor_agents_root() -> pathlib.Path:
+    override = (os.environ.get("CURSOR_AGENTS_PROJECTS_DIR") or "").strip()
+    return pathlib.Path(override).expanduser() if override else CURSOR_AGENTS_PROJECTS_DIR
+
+
+def cursor_jsonl_roots() -> list[tuple[str, pathlib.Path]]:
+    """Jsonl stores session tools can search. CLI jsonl lives under the classic root."""
+    return [("classic", cursor_classic_root()), ("agents", cursor_agents_root())]
+
+
+def iter_cursor_jsonl(roots: list[tuple[str, pathlib.Path]] | None = None):
+    """Yield (store, path) for Cursor jsonl files in every searchable store."""
+    for store, root in roots or cursor_jsonl_roots():
+        if not root.exists():
+            continue
+        for path in root.glob("**/agent-transcripts/**/*.jsonl"):
+            yield store, path
+
+
+def cursor_unread_store_note() -> str:
+    return (
+        "Cursor jsonl tools open classic and CLI history under ~/.cursor/projects "
+        "and Agents history under ~/.grok/agent-host-daemon/projects. They do not "
+        "open Grok session sqlite, CLI chats sqlite, or the composer database."
+    )
+
+
+def cursor_claude_only_note(tool: str) -> str:
+    return (
+        f"{tool} reads Claude Code transcripts only. It cannot see Cursor stores: "
+        "~/.cursor/projects, ~/.grok/agent-host-daemon/projects, "
+        "~/.grok/agent-host-daemon/sessions, ~/.cursor/chats, or the composer database. "
+        "Use `agt sessions search --source cursor` or `agt sessions transcript <id>`."
+    )
 
 HOME_PROJECTS = pathlib.Path.home() / "projects"
 _PROJECT_NAMES: list[str] | None = None
@@ -105,6 +150,10 @@ def project_of(entry: dict, path: pathlib.Path) -> str:
 def cursor_project(path: pathlib.Path) -> str:
     """Resolve project name from a Cursor agent-transcripts path."""
     parts = path.parts
+    if "agent-transcripts" in parts:
+        i = parts.index("agent-transcripts")
+        if i >= 1:
+            return project_from_marker(parts[i - 1], marker="projects-")
     if "projects" in parts:
         i = parts.index("projects")
         if i + 1 < len(parts):

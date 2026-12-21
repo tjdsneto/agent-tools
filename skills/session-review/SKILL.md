@@ -13,8 +13,11 @@ Analyse a transcript to spot excessive tool calls, redundant reads, and context 
 
 ```
 agt sessions review <transcript.jsonl>
+agt sessions review <cursor-session-id>
 agt sessions review <transcript.jsonl> --timeline
 ```
+
+A Cursor session id is resolved through the recorded chat kind. The command prints the path it opened. A path that belongs to a later same-id store is refused.
 
 ## Current session
 
@@ -42,9 +45,9 @@ agt sessions review <transcript-path>
 
 Claude Code: `agt sessions list | grep <keyword>`, then pass the `.jsonl` path.
 
-Cursor: `agt sessions search --source cursor <keyword>` prints matching session ids. The transcript path is the same shape as above.
+Cursor: `agt sessions search --source cursor <keyword>` prints matching session ids and the path it used. `agt sessions review <id>` opens that store.
 
-Then run the review script on that file.
+Then run the review script on that file or id.
 
 ## Interpreting output
 

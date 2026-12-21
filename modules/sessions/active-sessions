@@ -20,6 +20,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from lib import transcripts  # noqa: E402
+
 CLAUDE_DIR = Path.home() / ".claude" / "projects"
 HOME = str(Path.home())
 
@@ -155,6 +160,8 @@ RECENT_THRESHOLD = 30 * 60  # 30 minutes
 def main():
     as_json = "--json" in sys.argv
     show_all = "--all" in sys.argv
+
+    print(transcripts.cursor_claude_only_note("agt sessions active"), file=sys.stderr)
 
     processes = get_claude_processes()
     if not processes:

@@ -99,6 +99,19 @@ def test_resolve_opens_the_store_that_kind_wrote(tmp_path, monkeypatch):
     assert unknown["reason"] == "unknown_kind"
 
 
+def test_store_map_lists_every_cursor_store(tmp_path, monkeypatch):
+    _stores(tmp_path, monkeypatch)
+    ids = {row["id"] for row in cursor_transcripts.store_map()}
+    assert ids == {
+        "classic-jsonl",
+        "agents-jsonl",
+        "cli-jsonl",
+        "cli-chats",
+        "grok-sessions",
+        "composer",
+    }
+
+
 def test_old_row_without_kind_still_loads(tmp_registry):
     payload = {
         "registry_id": "r",

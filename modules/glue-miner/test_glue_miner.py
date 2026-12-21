@@ -94,6 +94,38 @@ def test_reviewed_group_resurfaces_only_after_doubling():
 	assert gm.aggregate(per, ledger, 2)["glue"][0]["reviewed"]["grew"] is False
 
 
+def test_cursor_scan_reads_agents_store_and_skips_wrong_same_id_file():
+	import os
+	with tempfile.TemporaryDirectory() as d:
+		base = pathlib.Path(d)
+		agents = base / "agents"
+		classic = base / "classic"
+		sid = "0b8d0ee4-0712-4031-b302-9baee52bc02c"
+		agents_path = agents / "ws" / "agent-transcripts" / sid / f"{sid}.jsonl"
+		wrong = classic / "ws" / "agent-transcripts" / sid / f"{sid}.jsonl"
+		agents_path.parent.mkdir(parents=True)
+		wrong.parent.mkdir(parents=True)
+		line = {"role": "assistant", "message": {"content": [{"type": "tool_use", "name": "Shell", "input": {"command": "python3 -c 'print(1)'", "description": "inline"}}]}}
+		agents_path.write_text(json.dumps(line) + "\n")
+		wrong.write_text(json.dumps(line) + "\n")
+		reg = base / "registry.json"
+		reg.write_text(json.dumps({"version": 1, "sessions": [{"session_id": sid, "agent_type": "cursor", "cursor_chat_kind": "agents"}]}))
+		old = {k: os.environ.get(k) for k in ("CURSOR_AGENTS_PROJECTS_DIR", "CURSOR_PROJECTS_DIR", "AGENT_REGISTRY_PATH")}
+		os.environ["CURSOR_AGENTS_PROJECTS_DIR"] = str(agents)
+		os.environ["CURSOR_PROJECTS_DIR"] = str(classic)
+		os.environ["AGENT_REGISTRY_PATH"] = str(reg)
+		try:
+			per, files = gm.scan_source("cursor", days=1)
+		finally:
+			for k, v in old.items():
+				if v is None:
+					os.environ.pop(k, None)
+				else:
+					os.environ[k] = v
+		assert files == 1
+		assert list(per) == [f"cursor:{sid}"]
+
+
 def test_cursor_adapter_maps_shell_and_write_keys():
 	with tempfile.TemporaryDirectory() as d:
 		# path must contain .../projects/<flattened-cwd>/... so the project resolves

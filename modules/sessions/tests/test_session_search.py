@@ -473,6 +473,34 @@ class TestSessionSearch(unittest.TestCase):
         self.assertEqual(hits[0]["paths"], [str(agents)])
         self.assertNotIn(str(wrong), hits[0]["paths"])
 
+    def test_untyped_row_still_finds_agents_jsonl(self):
+        sid = "0b8d0ee4-0712-4031-b302-9baee52bc02c"
+        agents = (
+            self.agents_dir / "Users-tjdsneto-cursor-0080-ws" / "agent-transcripts" / sid / f"{sid}.jsonl"
+        )
+        _write_jsonl(agents, [{"role": "user", "message": {"content": "GLASS-0080 seed"}}])
+        hits = ss.search_sessions(query="GLASS-0080", sources=["cursor"], dirs=self.dirs, use_rg=False)
+        self.assertEqual([h["session_id"] for h in hits], [sid])
+        self.assertEqual(hits[0]["paths"], [str(agents)])
+
+    def test_table_prints_the_path_used(self):
+        sid = "0b8d0ee4-0712-4031-b302-9baee52bc02c"
+        agents = (
+            self.agents_dir / "Users-tjdsneto-cursor-0080-ws" / "agent-transcripts" / sid / f"{sid}.jsonl"
+        )
+        _write_jsonl(agents, [{"role": "user", "message": {"content": "GLASS-0080 seed"}}])
+        self.registry.write_text(
+            json.dumps({
+                "version": 1,
+                "sessions": [{"session_id": sid, "agent_type": "cursor", "cursor_chat_kind": "agents"}],
+            }),
+            encoding="utf-8",
+        )
+        hits = ss.search_sessions(query="GLASS-0080", sources=["cursor"], dirs=self.dirs, use_rg=False)
+        table = ss._render_table(hits)
+        self.assertIn(str(agents), table)
+        self.assertIn("path (agents)", table)
+
 
 if __name__ == "__main__":
     unittest.main()

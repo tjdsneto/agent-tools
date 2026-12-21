@@ -38,6 +38,7 @@ class CursorReviewTest(unittest.TestCase):
         self.assertEqual(data["tool_calls"][0]["input"]["file_path"], "/tmp/item.md")
 
         out = subprocess.check_output([str(REVIEW), str(CURSOR_FIXTURE)], text=True)
+        self.assertIn(f"path: {CURSOR_FIXTURE}", out)
         self.assertIn("2 turns, 5 tool calls", out)
         self.assertIn("TOOL USAGE", out)
         self.assertIn("Read", out)
