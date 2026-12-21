@@ -26,6 +26,8 @@ A chat-recorded Inbox answer (`--via chat`) becomes `delivered` at once. The pro
 | classic | B | `e31b2b0d-546e-4d14-bb37-cb282512b843` | `BETA-0078-B` |
 | Glass | A | `96c17ec2-3fd1-4671-933e-e0098fad9396` | `ALPHA-0078-GLASS` |
 | Glass | B | `3c03d82c-da33-475c-8475-e73555cd7129` | `BETA-0078-GLASS` |
+| classic | near-simultaneous A | `1d4bcf2f-5c3e-40dd-9660-26925e62beb0` | `ALPHA-0078-SIM` |
+| classic | near-simultaneous B | `7153637f-a563-45bd-8132-f7700108ecde` | `BETA-0078-SIM` |
 
 ## Matrix
 
@@ -41,14 +43,14 @@ A chat-recorded Inbox answer (`--via chat`) becomes `delivered` at once. The pro
 | Closed session | classic B | observe | Close: no Stop, transcript unchanged, `ib-pxts` stayed `answered`. Reopen + wait turn delivered `ANSWER-CLOSED-B-0078` |
 | Two-chat targeting | Glass | A gets A, B gets B | A `ANSWER-A-GLASS-0078` (`ib-gaaz`); B `ANSWER-B-GLASS-0078` (`ib-vyqj`); no cross delivery. Follow-up Stop `duplicate` |
 | Busy / typing / closed / wait-window | Glass | separately | Not re-run. Glass applicability recorded: Stop and `followup_message` work; targeting works |
-| Near-simultaneous answers | both | observe | A then B were sequential, about 1–2 minutes apart. Not simultaneous |
+| Near-simultaneous answers | classic | observe | Review follow-up: answers `ANSWER-A-0078-SIM` (`at-q1`) and `ANSWER-B-0078-SIM` (`at-q2`) written 360ms apart at 19:26:33Z. Wait prompts landed 1.5s apart. A delivered only A; B delivered only B. Stops `delivered` then `duplicate`. B used tools while composing its reply and read A's transcript; the injected follow-up was still B's own answer. Two earlier wait attempts did not deliver because the answers had not been written yet. Glass near-simultaneous was not re-run |
 | Duplicate continuation | classic + Glass | no second inject | After each successful delivery, the follow-up turn Stop returned `duplicate` and injected nothing |
 
 Acknowledgement: the prototype writes a receipt before emitting `followup_message`. Observed once per armed entry. Not claimed as exactly-once beyond that receipt.
 
 ## Screenshots
 
-Under `ide-shots/`: classic A re-arm miss, B untouched, A4 delivery, B4 delivery, busy, local type, closed reopen; Glass A and Glass B deliveries; cleanup turn. WAITHOOK confirmation was shown in chat; classic transcript and Stop log record `ANSWER-WAIT-A-0078`. Hook logs: `ide-hooks.ndjson`, `ide-stop.ndjson`.
+Under `ide-shots/`: classic A re-arm miss, B untouched, A4 delivery, B4 delivery, busy, local type, closed reopen; Glass A and Glass B deliveries; cleanup turn; classic A and B near-simultaneous deliveries; second cleanup turn. WAITHOOK confirmation was shown in chat; classic transcript and Stop log record `ANSWER-WAIT-A-0078`. Hook logs: `ide-hooks.ndjson`, `ide-stop.ndjson`. Near-simultaneous rerun logs: `ide-hooks-sim.ndjson`, `ide-stop-sim.ndjson`. Account email is omitted from the committed hook logs.
 
 ## Production note
 
@@ -59,3 +61,9 @@ Nothing was installed globally. A production path would still need a project or 
 Removed the disposable workspace `.cursor/hooks.json` and listener markers. Dropped `agent_inbox_test_0078`. Left chat transcripts in place. Main checkout still has no project hooks. User hooks were not edited. No Cursor restart.
 
 After cleanup, a new Glass chat replied only `CLEANUP-0078` and stopped. The experiment hook log has no CLEANUP line, so the project Stop hook was no longer armed.
+
+## Review follow-up cleanup
+
+After the near-simultaneous rerun, the disposable `.cursor/hooks.json` and listener markers were removed again and `agent_inbox_test_0078` was dropped. Main checkout still has no project hooks. User hooks were not edited. No Cursor restart.
+
+A new classic chat `4bf6ab97-e688-4e14-9c7c-54f092080b50` replied only `CLEANUP2-0078` and stopped. The experiment hook log ends at the earlier duplicate Stop, with no CLEANUP2 line.
