@@ -1,6 +1,6 @@
 ---
 name: session-awareness
-description: List active Claude Code sessions — what's running, where, and what it's working on. CLI via `agt sessions …`.
+description: List active Claude Code sessions — what's running, where, and what it's working on. In Cursor, live chats are on the registry board; past chats are searchable. CLI via `agt sessions …` and `agt registry`.
 user-invocable: true
 argument-hint: "[--all]"
 ---
@@ -8,6 +8,14 @@ argument-hint: "[--all]"
 # Session Awareness
 
 Run **`agt sessions active`** to show currently running Claude Code sessions. Legacy shims (`active-sessions`, `list-sessions`, `rename-session`, `rename-claude-sessions`, `session-review`) still work.
+
+## In Cursor
+
+`agt sessions active`, `agt sessions list`, and `agt sessions report` read Claude Code processes and transcripts. They do not list Cursor chats.
+
+Live Cursor chats are on the registry board and in `agt registry list` (rows whose engine is `cursor`). Open the board with `agt registry dashboard` (localhost, port 8765 unless that port is taken).
+
+To find a past Cursor chat by keyword or tool, use `agt sessions search --source cursor`. `agt sessions locate` reads Claude Code transcripts.
 
 ## Default (recently active)
 
@@ -83,3 +91,5 @@ agt sessions autorename --dry-run     # preview the all-sessions pass
 - `agt sessions report` — today's session-report table (tokens / running / closed); skill `claude-session-mngr`
 - `agt sessions review <transcript.jsonl>` — tool-usage and context-injection audit of one session; skill `session-review`
 - `agt sessions locate <path|branch|sha>` — which session(s) worked in a dir, branch or commit; skill `session-locate`
+- `agt sessions search --source cursor` — keyword or tool lookup across Cursor transcripts; skill `session-search`
+- `agt registry list` / `agt registry dashboard` — live sessions across engines, including Cursor
