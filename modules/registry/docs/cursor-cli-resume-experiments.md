@@ -1,6 +1,6 @@
 # Cursor CLI resume experiments — 2026-12-07
 
-Scope is CLI-origin chats. [Earlier IDE delivery research](cursor-live-delivery.md) covers a different question. This run used Cursor Agent CLI 2026.12.04-3564be9. The live resume matrix is incomplete.
+Scope is CLI-origin chats. [Earlier IDE delivery research](cursor-live-delivery.md) covers a different question. The 2026-12-07 probes used Cursor Agent CLI 2026.12.04-3564be9 with an isolated home and no login. The 2026-12-21 live matrix below used CLI 2026.12.15-99da7c2 on the normal login, after Tiago allowed a few short Auto turns.
 
 ## Candidate methods
 
@@ -45,3 +45,88 @@ The backup guard checked for and would have copied the isolated conversation tre
 - **Tested in CLI:** UUIDs printed, auth refusal, one same-ID ownership diagnostic, empty picker. **Tested works in CLI:** no completed turn. **Appears in app / resumes same visible session:** untested.
 - **After controlled expiry:** untested. Process termination in the launch probe did not exercise a timed-out stop-hook listener. **Hours/days old:** deferred. The generated IDs had no stored history and cannot serve as old disposable conversations. Once a permitted authenticated setup is available, seed A and B, make stable pre-run copies, run a real bounded stop-hook timeout for A, recall its unique marker, compare ordered turns for both IDs and inspect the picker/app. Preserve one seeded chat with its real creation time for the later age check. Do not change clocks or mtimes.
 - The remaining tests require a disposable authenticated CLI configuration with a confirmed zero-spend path. A staff post described free-plan Auto in March 2026. Entitlement on this installed build remains untested. [Cursor staff reply](https://forum.cursor.com/t/cursor-cli-only-works-on-auto-mode/154524/4)
+
+## Live CLI matrix — 2026-12-21
+
+Tiago allowed this run on the normal Cursor CLI login, real home, `--model auto`, a few short turns. The worker did not read credentials. Before the first turn, `~/.cursor/chats` (58 folders) was copied, not moved, to `/Users/tjdsneto/cursor-chats-backup-0079-20261221-121610`. After cleanup, all 58 original folder names were still present. One new workspace hash remained, holding only the age-check chat.
+
+Workspace: `/Users/tjdsneto/projects/agent-tools/.ana/tmp/worker/0079/live-20261221/workspace`. CLI `2026.12.15-99da7c2`. Times below are local UTC−03:00 unless marked Z.
+
+Local `cursor-agent --help` documents `--resume [chatId]`, `create-chat`, `ls`, and `resume`. Public write-ups still describe the same flags: [CLI flags](https://www.developersdigest.tech/reference/cursor-cli/cli-flags), [resume across workspaces](https://theloop.sh/blog/cursor-cli-resume-across-workspaces). Stop-hook `followup_message` remains the documented turn-boundary inject. Headless `--resume` is still a separate process, not a visible IDE inject.
+
+### Ranking after the live rows
+
+| Rank and evidence | Exact identity | Visible result | Context | Cancellation | Cost | Maintenance | Safety |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1. Sequential `cursor-agent --resume <id> -p`. Documented flag, tested here. | Same CLI id and workspace cwd | CLI stdout. IDE store keys did not contain these ids | Seed markers recalled on later sequential resumes | Kill the resume process | One Auto turn per delivery | Low, recheck store after CLI upgrades | Serialize by id. Back up first |
+| 2. Stop-hook follow-up while a listener is alive. Documented hook. Not observed on this CLI print path | Same id only if Stop fires | Would land as another turn on that CLI chat | Same history if the hook runs | Deadline ends the wait | Listener itself is cheap; a follow-up is a turn | Medium | Print-mode Stop did not fire here, so this fallback did not start |
+| 3. Persisted queue plus turn-boundary check. Documented hook, untested live | Needs a later accepted turn | Originating CLI surface | Same while the chat remains | Withdraw before consume | Low idle | Medium | No idle wake |
+| 4. Read-only export. Community | Source id known; target is another chat | Paste | Export only | Before share | No model turn | Parser drift | Avoid secrets |
+| 5. History copy/import. Community | Same-id unproven | Unknown | Format risk | Restore backup | Local IO | High | Do not write foreign stores |
+
+Concurrent same-id resume is not a delivery method. Two print-mode resumes of A both exited 0 and both used session `802098ad-f68a-4109-bb34-4bbb5f755a09`, but the jsonl kept `CONCUR-TWO`'s user line, dropped `CONCUR-ONE`'s user line, then wrote assistant `CONCUR-ONE-0079` and assistant `CONCUR-TWO-0079`. That is a clobber risk.
+
+### Chat ids
+
+| Chat | Id | Marker | Role |
+| --- | --- | --- | --- |
+| A | `802098ad-f68a-4109-bb34-4bbb5f755a09` | `ALPHA-0079-A` | Resume, running, stopped, concurrent |
+| B | `52bd4764-20fc-4670-977a-72e97286f809` | `BETA-0079-B` | Second chat, exact-target check |
+| C | `88f0ca3f-d906-4918-a421-42152ad800aa` | `GAMMA-0079-C-AGE` | Kept for a later age resume |
+
+`create-chat` printed each id and created no folder yet. The first `-p --resume <id>` turn created `~/.cursor/chats/4091c7039b93e2da4c07b457a9e81df6/<id>/` (`meta.json`, `store.db`) and `~/.cursor/projects/Users-tjdsneto-projects-agent-tools-ana-tmp-worker-0079-live-20261221-workspace/agent-transcripts/<id>/<id>.jsonl`. `meta.json` cwd matched the disposable workspace.
+
+### Turns
+
+| Time | Probe | Result |
+| --- | --- | --- |
+| 12:16:28–12:16:42 | Seed A, ask mode | stdout `ALPHA-0079-A`, session A |
+| 12:16:42–12:16:55 | Seed B | stdout `BETA-0079-B`, session B |
+| 12:16:55–12:17:19 | Seed C | stdout `GAMMA-0079-C-AGE`, session C |
+| 12:18:15–12:18:26 | Sequential resume A while a 12s listener marker was armed | Recalled `ALPHA-0079-A`. Workspace Stop hook wrote no log |
+| 12:18:35–12:20:50 | Interactive `--resume A` in a PTY, no prompt submitted | Process stayed up. Stop log still absent. PTY helper hung until killed |
+| 12:20:50–12:21:01 | Print resume A while that interactive process was alive | Exit 0, stdout `RUNNING-PROBE-0079`, same session A. Transcript appended that turn |
+| 12:21:21–12:21:35 | Resume A after the listener deadline and after the interactive process was gone | Recalled original `ALPHA-0079-A` |
+| 12:21:35–12:21:44 | Resume B | Recalled `BETA-0079-B`, not A's marker |
+| 12:21:44–12:21:54 | Two concurrent print resumes of A | Both exit 0, same session id. Transcript lost one user line |
+
+Nine short ask-mode Auto turns ran. Stdout JSON `session_id` always matched the requested id.
+
+A sequential resume excerpt, after seed:
+
+```text
+user: What marker did I ask you to remember earlier?
+assistant: ALPHA-0079-A
+```
+
+B after its target resume still contained only B's two user turns and `BETA-0079-B`. C's jsonl stayed the seed pair.
+
+### Listener expiry
+
+A disposable workspace `.cursor/hooks.json` installed a Stop hook that would wait until a marker deadline, then return `{}`. User `~/.cursor/hooks.json` was not edited. The marker for A was armed twice. Neither the print-mode turns nor the interactive PTY process produced `runtime/stop.ndjson`. The later resume of A therefore happened after a wall-clock deadline, not after an observed Stop-listener process. That matches the earlier finding that this CLI build does not fire Stop in print mode.
+
+The real user hooks did fire `sessionEnd` for A, B, and C on the seed turns, and again for later A and B print resumes. Registry log lines named those session ids. `agt registry poll` after the runs did not list the three ids. No Stop or heartbeat line for these ids appeared in the searched log tail.
+
+### Picker and app
+
+`cursor-agent ls` in the disposable workspace listed This workspace as `1/3`, then `2/3`, then `3/3`, with truncated titles `N` and times Today 12:21 PM, 12:21 PM, and 12:17 PM. The three ids and markers did not appear in the captured picker text. After All chats loaded, the same picker showed `1/388`. Cursor IDE `state.vscdb` key search found none of the three CLI ids. These CLI chats appeared in the CLI picker for this workspace. They did not appear as IDE composer keys.
+
+### Backup, diff, cleanup
+
+Pre-resume copies of A, B, and C were taken after the seed turns. After later resumes, A and B `store.db` hashes changed and jsonl grew; neither store was empty. C's jsonl stayed three lines. C later gained `store.db-shm` / `store.db-wal` after `ls`, while `meta.json` `updatedAtMs` stayed at the seed time.
+
+A and B chat folders and transcripts were removed. C was left in place for a later age resume: id `88f0ca3f-d906-4918-a421-42152ad800aa`, created 2026-12-21 12:17 local, workspace path above, marker `GAMMA-0079-C-AGE`. Do not fake its timestamps. The dated chats backup was left on disk.
+
+Original `~/.cursor/chats` names: 58 before, 58 still present after. After count 59 because of the new workspace hash that still holds C.
+
+### Reporting bar
+
+- **Unsupported by docs found:** inject into an already-visible IDE chat from a CLI id.
+- **Community exists:** per-id headless resume, Stop long-poll, queues, exporters.
+- **Tested works in CLI:** sequential `--resume <id>` kept the CLI transcript and recalled the marker; B stayed distinct from A; `ls` showed three workspace chats.
+- **Tested in CLI, with a defect:** concurrent same-id resume completed twice and damaged the jsonl; print resume also succeeded while an interactive `--resume` of the same id was idle.
+- **Appears in app:** CLI ids were absent from IDE DB keys. **Resumes same visible session:** not claimed.
+- **After controlled expiry:** sequential resume worked after a wall-clock listener deadline. The Stop listener itself did not run on this print-mode path.
+- **Hours/days old:** deferred. C is preserved with its real creation time for a later resume.
+
+IDE-origin ids remain item 0080.
