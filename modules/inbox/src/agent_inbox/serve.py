@@ -159,9 +159,11 @@ def _serve_frame() -> None:
 
 
 def run(poll: float = 5.0) -> None:
+    from agent_inbox.migrate_ids import apply_on_start
+    conn = db.connect()
+    apply_on_start(conn)
     _serve_http()
     _serve_frame()
-    conn = db.connect()
     conn.execute(f"LISTEN {NOTIFY_CHANNEL}")
     try:
         while True:

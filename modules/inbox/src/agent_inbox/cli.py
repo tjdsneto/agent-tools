@@ -95,6 +95,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     registry_projects.add_argument("--apply", action="store_true", help="apply the project corrections")
 
+    migrate_ids = sub.add_parser(
+        "migrate-entry-ids",
+        help="preview renumbering every entry id to <project>-<kind><n>",
+    )
+    migrate_ids.add_argument("--apply", action="store_true", help="back up, then renumber in one transaction")
+
     get = sub.add_parser("get")
     get.add_argument("id")
 
@@ -322,6 +328,12 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         elif cmd == "backfill-registry-projects":
             changes = store.backfill_registry_projects(conn, apply=args.apply)
             return {"changes": changes, "applied": args.apply}, EXIT_OK
+        elif cmd == "migrate-entry-ids":
+            from agent_inbox import migrate_ids
+            if not args.apply:
+                return migrate_ids.run_preview(conn), EXIT_OK
+            result = migrate_ids.run_apply(conn, take_backup=True)
+            return {**result, "applied": True}, EXIT_OK
         elif cmd == "get":
             return store.get_entry(conn, args.id), EXIT_OK
         elif cmd == "list":
