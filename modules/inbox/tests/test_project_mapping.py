@@ -60,7 +60,8 @@ def test_each_folder_kind_stores_and_maps(conn, tmp_path, monkeypatch):
     hermes = tmp_path / "hermes-scratch"
     hermes.mkdir()
     projects_dir = tmp_path / "projects"
-    projects_dir.mkdir()
+    (projects_dir / ".ana" / "issues").mkdir(parents=True)
+    monkeypatch.setattr(store, "_home_projects_path", lambda: str(projects_dir))
     _registry(
         tmp_path, monkeypatch,
         {"name": "am-videos", "code": "av", "roots": [str(umbrella)]},
@@ -81,6 +82,7 @@ def test_each_folder_kind_stores_and_maps(conn, tmp_path, monkeypatch):
         diagrams: str(diagrams),
         hermes: str(hermes),
         projects_dir: str(projects_dir),
+        projects_dir / ".ana" / "issues": str(projects_dir),
         Path("/"): "/",
     }
     stored = {}
@@ -93,12 +95,16 @@ def test_each_folder_kind_stores_and_maps(conn, tmp_path, monkeypatch):
     assert store.picker_key(str(scratch)) == store.OTHER_PROJECT
     assert store.picker_key("/") == store.OTHER_PROJECT
     assert store.picker_key("/private/tmp/inbox-recipes-gone") == store.OTHER_PROJECT
+    assert store.picker_key(str(projects_dir)) == store.OTHER_PROJECT
+    assert store.picker_key(str(projects_dir / ".ana" / "issues")) == store.OTHER_PROJECT
     keys = store.list_picker_projects(conn)
     assert keys[0] in {str(git_project.resolve()), str(umbrella.resolve())}
     assert store.OTHER_PROJECT in keys
     assert str(scratch) not in keys
+    assert str(projects_dir) not in keys
     labels = [store.picker_label(key) for key in keys]
     assert len(labels) == len(set(labels))
+    assert "projects" not in labels
 
 
 def test_picker_groups_registered_then_unregistered(conn, tmp_path, monkeypatch):

@@ -116,12 +116,38 @@ def _ana_ancestor(cwd: str) -> str | None:
     return None
 
 
+def _canonical_path(path: str) -> str:
+    expanded = os.path.expanduser(path)
+    try:
+        return str(Path(expanded).resolve())
+    except OSError:
+        return os.path.abspath(expanded)
+
+
+def _home_projects_path() -> str:
+    return str(Path.home() / "projects")
+
+
+def _is_named_no_project(path: str) -> bool:
+    """Folders the picker rule names as no project at all, even when they hold `.ana/`."""
+    if not path:
+        return False
+    canonical = _canonical_path(path)
+    home_projects = _canonical_path(_home_projects_path())
+    if canonical in {"/", home_projects, "/tmp", "/private/tmp"}:
+        return True
+    if canonical.startswith("/tmp/") or canonical.startswith("/private/tmp/"):
+        return True
+    return "/scratchpad" in canonical
+
+
 def project_root(cwd: str | None) -> str | None:
     """The project stored on a new entry.
 
     A registered project wins, including nested repos under an umbrella and folders
-    under `.ana/`. Otherwise a git checkout stores its main repository, a folder
-    under `.ana/` stores that ancestor, and anything else keeps the cwd.
+    under `.ana/`. Otherwise a git checkout stores its main repository, a named
+    no-project folder keeps its cwd, a folder under `.ana/` stores that ancestor,
+    and anything else keeps the cwd.
     """
     if not cwd:
         return None
@@ -133,6 +159,8 @@ def project_root(cwd: str | None) -> str | None:
     roots = _git_project_roots(cwd)
     if roots:
         return roots[1]
+    if _is_named_no_project(cwd):
+        return cwd
     ana = _ana_ancestor(cwd)
     if ana:
         return ana
@@ -151,8 +179,14 @@ def picker_key(stored: str | None) -> str | None:
     roots = _git_project_roots(stored) if os.path.isabs(stored) else None
     if roots:
         return roots[1]
+    # Named no-project folders win over `.ana/`. `~/projects` holds `.ana/` and
+    # would otherwise list as its own Unregistered option.
+    if (os.path.isabs(stored) or stored.startswith("~")) and _is_named_no_project(stored):
+        return OTHER_PROJECT
     ana = _ana_ancestor(stored) if os.path.isabs(stored) else None
     if ana:
+        if _is_named_no_project(ana):
+            return OTHER_PROJECT
         return ana
     # A deleted scratch folder still collapses to Other. A missing fixture path
     # such as /x/agent-tools stays its own option so existing tests keep listing it.
@@ -161,13 +195,7 @@ def picker_key(stored: str | None) -> str | None:
     except OSError:
         exists = False
     if not exists:
-        home_projects = str(Path.home() / "projects")
-        if (
-            stored in {"/", home_projects}
-            or stored.startswith("/tmp/")
-            or stored.startswith("/private/tmp/")
-            or "/scratchpad" in stored
-        ):
+        if _is_named_no_project(stored):
             return OTHER_PROJECT
         return stored
     return OTHER_PROJECT
