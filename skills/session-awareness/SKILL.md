@@ -23,7 +23,7 @@ To find a past Cursor chat by keyword or tool, use `agt sessions search --source
 agt sessions active
 ```
 
-Shows sessions whose transcript was modified in the last 30 minutes — these are the sessions you're actually working in. Idle Cursor tabs are hidden.
+Shows Claude Code sessions whose transcript was modified in the last 30 minutes — these are the Claude Code sessions you're actually working in. Idle Claude Code sessions are hidden. Cursor chats are not listed here; see **In Cursor**.
 
 ## All processes
 
@@ -31,7 +31,7 @@ Shows sessions whose transcript was modified in the last 30 minutes — these ar
 agt sessions active --all
 ```
 
-Shows every running `claude` process — one per open Cursor tab, regardless of when it was last used.
+Shows every running `claude` process, including a Claude Code process launched from a Cursor extension, regardless of when it was last used. Native Cursor chats are not listed here; see **In Cursor**.
 
 ## Output columns
 
