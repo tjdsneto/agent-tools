@@ -198,9 +198,11 @@ print(str(t).strip())')
 # board title sticks even on re-registration. Autopilot puts the run's board
 # title in that variable for the engine process; children inherit it. Inside
 # an Ana run, apply it only to the run's own engine session. Same-host nested
-# sessions are split by pid while the run is live. A nested session keeps its
-# payload title, unless a helper overwrote AGENT_REGISTRY_TITLE with a
-# different name. No ANA_RUN_DIR keeps the previous rule.
+# sessions are split by pid while the run is live. A Cursor IDE hook has no
+# cursor-agent or agent ancestor: with a live run pid and a session id that
+# is not the run's, that chat is nested. A nested session keeps its payload
+# title, unless a helper overwrote AGENT_REGISTRY_TITLE with a different
+# name. No ANA_RUN_DIR keeps the previous rule.
 if [[ -z "$PARENT" && -n "${AGENT_REGISTRY_PARENT_SESSION:-}" ]]; then
   PARENT="$AGENT_REGISTRY_PARENT_SESSION"
 fi
@@ -349,6 +351,11 @@ if run_dir:
             own = engine_pid == run_pid or engine_parent == run_pid
         elif session_id and session_id in run_ids:
             own = True
+        elif run_pid and host == "cursor" and engine_pid is None:
+            # Cursor IDE hooks have no cursor-agent / agent ancestor. With a
+            # live run pid, a session that is not one of the run ids is a
+            # forked or nested IDE chat, not the run's own engine process.
+            own = False
         elif engine in ("cursor", "dsh", "codex", "agy", "antigravity"):
             # These engines register under an id they assign. Without a pid
             # split, keep the board title on the matching host (R-2 / tests).

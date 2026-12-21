@@ -11,13 +11,38 @@ from agent_registry import topics
 
 BACKENDS = ("cursor", "herdr", "none")
 HERDR_KINDS = ("claude", "codex")
+ANA_RUN_MARKERS = (
+    "AGENT_REGISTRY_TITLE",
+    "ANA_RUN_DIR",
+    "ANA_SESSION_ID",
+    "ANA_RUN_PID",
+)
 
-Runner = Callable[[Sequence[str]], subprocess.CompletedProcess]
+Runner = Callable[..., subprocess.CompletedProcess]
 
 
-def _run(cmd: Sequence[str]) -> subprocess.CompletedProcess:
+def launch_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Copy of the environment with Ana run markers removed.
+
+    A forked Cursor IDE chat or Herdr pane must not inherit the parent run's
+    board title or run folder. The markers stay in this process so the run
+    itself keeps registering under its own title.
+    """
+    env = dict(os.environ if base is None else base)
+    for key in ANA_RUN_MARKERS:
+        env.pop(key, None)
+    return env
+
+
+def _run(cmd: Sequence[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(list(cmd), capture_output=True, text=True, timeout=60)
+        return subprocess.run(
+            list(cmd),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=dict(env) if env is not None else launch_env(),
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         reason = f"{cmd[0]}: {exc.strerror or exc}" if isinstance(exc, OSError) else f"{cmd[0]}: timed out"
         return subprocess.CompletedProcess(list(cmd), 127, stdout="", stderr=reason)
@@ -65,8 +90,9 @@ def cursor_url(prompt: str) -> str:
 
 def launch_cursor(directory: str, prompt: str, run: Runner) -> dict:
     # Agents window first so the deeplink lands where Tiago expects forks now.
-    run(["cursor", "--glass", directory])
-    opened = run(["open", cursor_url(prompt)])
+    env = launch_env()
+    run(["cursor", "--glass", directory], env)
+    opened = run(["open", cursor_url(prompt)], env)
     return {"launched": opened.returncode == 0}
 
 
@@ -82,16 +108,20 @@ def _pane_id(stdout: str) -> str | None:
 
 
 def launch_herdr(directory: str, prompt: str, engine: str, name: str, run: Runner) -> dict:
-    split = run(["herdr", "pane", "split", "--current", "--direction", "right", "--cwd", directory, "--no-focus"])
+    env = launch_env()
+    split = run(
+        ["herdr", "pane", "split", "--current", "--direction", "right", "--cwd", directory, "--no-focus"],
+        env,
+    )
     if split.returncode != 0:
         return {"launched": False, "error": split.stderr.strip() or "herdr pane split failed"}
     pane = _pane_id(split.stdout)
     if not pane:
         return {"launched": False, "error": "herdr pane split returned no pane id"}
-    started = run(["herdr", "agent", "start", name, "--kind", engine, "--pane", pane])
+    started = run(["herdr", "agent", "start", name, "--kind", engine, "--pane", pane], env)
     if started.returncode != 0:
         return {"launched": False, "pane": pane, "error": started.stderr.strip() or "herdr agent start failed"}
-    sent = run(["herdr", "agent", "prompt", name, prompt])
+    sent = run(["herdr", "agent", "prompt", name, prompt], env)
     if sent.returncode != 0:
         return {
             "launched": False, "pane": pane, "agent": name,
