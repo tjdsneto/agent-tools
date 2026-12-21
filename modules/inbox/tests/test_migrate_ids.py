@@ -126,6 +126,88 @@ def test_apply_rewrites_every_stored_reference(conn, tmp_path, monkeypatch):
     assert got["id"] == "at-q2"
 
 
+def test_create_before_migration_keeps_old_id_and_oldest_gets_one(conn, tmp_path, monkeypatch):
+    root = _seed_linked(conn, tmp_path, monkeypatch)
+    created = store.create_entry(
+        conn, "ask", validate_request({"title": "during cutover", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-cut", cwd=str(root),
+    )
+    assert created["id"].startswith("ib-")
+    migrate_ids.apply_on_start(conn)
+    oldest = store.get_entry(conn, "ib-aaaa")
+    assert oldest["id"] == "at-q1"
+    moved = store.get_entry(conn, created["id"])
+    assert moved["id"] == "at-q4"
+    nxt = store.create_entry(
+        conn, "ask", validate_request({"title": "after", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-after", cwd=str(root),
+    )
+    assert nxt["id"] == "at-q5"
+
+
+def test_registry_rewrite_retries_on_later_start(conn, tmp_path, monkeypatch):
+    _seed_linked(conn, tmp_path, monkeypatch)
+    calls = {"n": 0}
+    real = migrate_ids._rewrite_registry
+
+    def boom(mapping):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("topic log write failed")
+        return real(mapping)
+
+    monkeypatch.setattr(migrate_ids, "_rewrite_registry", boom)
+    try:
+        migrate_ids.run_apply(conn, take_backup=False)
+        raise AssertionError("apply should fail when the topic log rewrite fails")
+    except OSError:
+        pass
+    assert conn.execute("SELECT id FROM entries WHERE id = 'at-q1'").fetchone()
+    log = (tmp_path / "topics" / "claude" / "s-1.jsonl").read_text()
+    assert "ib-bbbb" in log
+    pending = conn.execute(
+        "SELECT value FROM ops WHERE key = %s", (migrate_ids.REGISTRY_OPS_KEY,),
+    ).fetchone()["value"]
+    assert pending["pending"] is True
+    again = migrate_ids.apply_on_start(conn)
+    assert again["registry_files"] == 1
+    log = (tmp_path / "topics" / "claude" / "s-1.jsonl").read_text()
+    assert "at-q2" in log and "ib-bbbb" not in log
+    assert migrate_ids.apply_on_start(conn) is None
+
+
+def test_http_root_answers_while_ids_migrate(conn, tmp_path, monkeypatch):
+    import threading
+    from http.client import HTTPConnection
+    from agent_inbox.boot import ready
+    from agent_inbox.web import make_server
+
+    _seed_linked(conn, tmp_path, monkeypatch)
+    ready.clear()
+    server = make_server("127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        client = HTTPConnection(host, port, timeout=5)
+        client.request("GET", "/")
+        resp = client.getresponse()
+        body = resp.read()
+        assert resp.status == 200
+        assert b"Updating inbox entry ids." in body
+        client.close()
+        client = HTTPConnection(host, port, timeout=5)
+        client.request("GET", "/e/ib-aaaa")
+        resp = client.getresponse()
+        resp.read()
+        assert resp.status == 503
+        client.close()
+    finally:
+        ready.set()
+        server.shutdown()
+        server.server_close()
+
+
 def test_second_start_changes_nothing(conn, tmp_path, monkeypatch):
     _seed_linked(conn, tmp_path, monkeypatch)
     migrate_ids.apply_on_start(conn)

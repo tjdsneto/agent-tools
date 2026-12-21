@@ -16,6 +16,7 @@ from agent_inbox.errors import StoreError
 from agent_inbox.ids import NO_PROJECT_CODE, code_for_project, format_id, is_old_id
 
 OPS_KEY = "entry_ids_v1"
+REGISTRY_OPS_KEY = "entry_ids_v1_registry"
 PG_DUMP = "/opt/homebrew/opt/postgresql@17/bin/pg_dump"
 BACKUP_DIR = Path.home() / ".local/share/agent-inbox/backups"
 
@@ -293,9 +294,39 @@ def apply(conn: psycopg.Connection, mapping: list[dict[str, Any]] | None = None)
             """,
             (OPS_KEY, Jsonb({"applied": True, "count": len(mapping)})),
         )
+        # Same transaction as the id rewrite: a later start can retry the files.
+        if old_only:
+            conn.execute(
+                """
+                INSERT INTO ops (key, value) VALUES (%s, %s)
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+                """,
+                (REGISTRY_OPS_KEY, Jsonb({"pending": True, "map": old_only})),
+            )
 
-    registry_files = _rewrite_registry(old_only) if old_only else 0
+    registry_files = finish_registry(conn)
     return {"renumbered": len(old_only), "registry_files": registry_files}
+
+
+def finish_registry(conn: psycopg.Connection) -> int:
+    """Rewrite registry topic logs from the mapping stored with the migration.
+
+    Safe to call again: a finished rewrite is a no-op, and a leftover old id is replaced.
+    """
+    row = conn.execute("SELECT value FROM ops WHERE key = %s", (REGISTRY_OPS_KEY,)).fetchone()
+    value = (row["value"] if row else None) or {}
+    if not value.get("pending"):
+        return 0
+    mapping = value.get("map") or {}
+    changed = _rewrite_registry(mapping) if mapping else 0
+    conn.execute(
+        """
+        INSERT INTO ops (key, value) VALUES (%s, %s)
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+        """,
+        (REGISTRY_OPS_KEY, Jsonb({"pending": False, "files": changed, "map": mapping})),
+    )
+    return changed
 
 
 def run_preview(conn: psycopg.Connection) -> str:
@@ -304,7 +335,8 @@ def run_preview(conn: psycopg.Connection) -> str:
 
 def run_apply(conn: psycopg.Connection, *, take_backup: bool = True) -> dict[str, Any]:
     if already_applied(conn) and not needs_migration(conn):
-        return {"renumbered": 0, "already": True}
+        files = finish_registry(conn)
+        return {"renumbered": 0, "already": True, "registry_files": files}
     mapping = plan(conn)
     backup_path = None
     if take_backup and needs_migration(conn):
@@ -316,8 +348,9 @@ def run_apply(conn: psycopg.Connection, *, take_backup: bool = True) -> dict[str
 
 
 def apply_on_start(conn: psycopg.Connection) -> dict[str, Any] | None:
-    """Live inbox: backup, then migrate once. A later start changes nothing."""
+    """Live inbox: backup, then migrate once. A later start retries leftover topic logs."""
     if not needs_migration(conn):
+        files = finish_registry(conn)
         if not already_applied(conn):
             conn.execute(
                 """
@@ -326,6 +359,8 @@ def apply_on_start(conn: psycopg.Connection) -> dict[str, Any] | None:
                 """,
                 (OPS_KEY, Jsonb({"applied": True, "count": 0})),
             )
+        if files:
+            return {"renumbered": 0, "already": True, "registry_files": files}
         return None
     skip = os.environ.get("AGENT_INBOX_ID_MIGRATE_SKIP_BACKUP") == "1"
     return run_apply(conn, take_backup=not skip)

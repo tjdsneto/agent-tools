@@ -16,9 +16,10 @@ from psycopg.types.json import Jsonb
 from agent_inbox import artifacts, grouping, topics
 from agent_inbox.constants import ASK_LIVE_STATES, CLOSED_STATES, HTML_MAX_BYTES, VIAS
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
-from agent_inbox.ids import code_for_project, format_id
+from agent_inbox.ids import code_for_project, format_id, new_id
 from agent_inbox.validate import normalize_source, validate_answer, validate_control, validate_update
 
+ID_ATTEMPTS = 10
 LIST_HIDDEN = ("html", "summary", "detail", "improve")
 NEEDS_BUCKET = (
     "CASE WHEN kind = 'ask' AND state = 'open' THEN 0 "
@@ -462,6 +463,25 @@ def create_entry(
         "expires_at": req.get("expires_at"), "state": state, "topic_path": _jsonb(path),
         "blocker": req.get("blocker"),
     }
+    # Until the one-time renumber, keep old ids. After merge the CLI already loads this
+    # code, while live rows are still `ib-…` and the old service is still running.
+    # Taking a project number here would steal `1` from the oldest historical entry.
+    from agent_inbox.migrate_ids import needs_migration
+    if needs_migration(conn):
+        for _ in range(ID_ATTEMPTS):
+            params["id"] = new_id()
+            with conn.transaction():
+                row = _insert_entry(conn, params)
+                if row:
+                    artifacts.save(conn, row["id"], files or [])
+            if row:
+                entry = get_entry(conn, row["id"])
+                topics.note(
+                    "asked" if kind == "ask" else "posted", entry["id"], path,
+                    engine=engine, session_id=session_id, title=entry["title"],
+                )
+                return entry
+        raise StoreError("could not allocate an entry id")
     code = code_for_project(params["project"], cwd)
     with conn.transaction():
         params["id"] = allocate_id(conn, code, kind)
@@ -487,6 +507,7 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
         VALUES (%(id)s, %(kind)s, %(post_class)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
                 %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
                 %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s)
+        ON CONFLICT (id) DO NOTHING
         RETURNING id
         """,
         params,

@@ -3082,6 +3082,19 @@ class InboxHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
+        from agent_inbox.boot import ready
+        if not ready.is_set():
+            if method == "GET" and path == "/":
+                self._html(
+                    200,
+                    "<!doctype html>\n<meta charset=\"utf-8\">\n"
+                    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+                    "<title>Inbox</title>\n"
+                    "<p>Updating inbox entry ids.</p>\n",
+                )
+                return
+            self._bytes(503, b"inbox is updating entry ids", "text/plain; charset=utf-8")
+            return
         if method == "GET" and path in _ICONS:
             filename, content_type = _ICONS[path]
             self._bytes(200, (_ICON_DIR / filename).read_bytes(), content_type)

@@ -113,6 +113,10 @@ class FrameHandler(BaseHTTPRequestHandler):
         return
 
     def do_GET(self) -> None:
+        from agent_inbox.boot import ready
+        if not ready.is_set():
+            self._bytes(503, b"inbox is updating entry ids")
+            return
         path = self.path.split("?", 1)[0]
         file = re.fullmatch(r"/h/([^/]+)/a/([^/]+)", path)
         if file:

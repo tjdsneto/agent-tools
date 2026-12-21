@@ -45,7 +45,10 @@ if the entry later moves to another project. Lookup ignores case.
 The inbox used to give ids like `ib-7k3q`. Those old ids stay as aliases and still
 open the same entry. `agt inbox migrate-entry-ids` prints a preview of the one-time
 renumber. The live inbox applies it once when the service starts, after taking a
-database backup.
+database backup. Until that start-up apply finishes, a new entry still gets an
+`ib-` id, so a create between the code landing and the restart cannot take the
+oldest entry's number. The service answers HTTP while the apply runs. If rewriting
+the registry topic logs fails, the next start retries that rewrite.
 
 Ask and return at once (resume mode):
 

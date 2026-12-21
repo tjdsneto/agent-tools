@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 
 # No 0/1/i/l/o: old ids are read off a phone and typed into Telegram.
 ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
@@ -12,6 +13,12 @@ KIND_LETTER = {"ask": "q", "post": "i"}
 OLD_ID_RE = re.compile(rf"^{re.escape(ID_PREFIX)}[{ALPHABET}]{{{ID_LEN}}}$")
 # Project codes are 2–3 letters, or the reserved `x`. The number starts at 1 with no leading zero.
 NEW_ID_RE = re.compile(r"^(?:x|[a-z]{2,3})-[qi][1-9][0-9]*$")
+
+
+def new_id() -> str:
+    """Old random id. Used only while the store still has `ib-` rows waiting to migrate."""
+    return ID_PREFIX + "".join(secrets.choice(ALPHABET) for _ in range(ID_LEN))
+
 
 
 def format_id(code: str, kind: str, number: int) -> str:
