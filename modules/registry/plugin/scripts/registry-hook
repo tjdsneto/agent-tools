@@ -646,7 +646,10 @@ print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "addit
     SUM_ARGS=(summarize --type "$HOST" --session-id "$SESSION_ID")
     [[ -n "$TRANSCRIPT" ]] && SUM_ARGS+=(--transcript "$TRANSCRIPT")
     "$BIN" "${SUM_ARGS[@]}" >/dev/null 2>&1 || true
-    "$BIN" end --type "$HOST" --session-id "$SESSION_ID" >/dev/null 2>&1 || true
+    END_ARGS=(end --type "$HOST" --session-id "$SESSION_ID")
+    [[ -n "$CWD" ]] && END_ARGS+=(--directory "$CWD")
+    [[ -n "$MODEL" ]] && END_ARGS+=(--model "$MODEL")
+    "$BIN" "${END_ARGS[@]}" >/dev/null 2>&1 || true
     ;;
 esac
 exit 0

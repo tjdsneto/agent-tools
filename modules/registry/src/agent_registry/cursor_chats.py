@@ -19,6 +19,31 @@ def chats_root() -> Path:
     return Path.home() / ".cursor" / "chats"
 
 
+def chat_directory(session_id: str) -> str | None:
+    """Workspace path recorded in the chat's meta.json, or None."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return None
+    root = chats_root()
+    if not root.is_dir():
+        return None
+    try:
+        matches = list(root.glob(f"*/{sid}/meta.json"))
+    except OSError:
+        return None
+    for meta in matches:
+        try:
+            data = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        cwd = data.get("cwd")
+        if isinstance(cwd, str) and cwd.strip():
+            return cwd.strip()
+    return None
+
+
 def parent_agent_id(session_id: str) -> str | None:
     """Parent conversation id for a Cursor subagent chat, or None."""
     sid = (session_id or "").strip()
