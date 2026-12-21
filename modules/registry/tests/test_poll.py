@@ -148,3 +148,67 @@ def test_cli_poll_prints_one_line_for_rev_and_timeout(tmp_registry, daemon_port,
     assert seen["since"] == 3
     assert seen["timeout"] == 9
     assert json.loads(capsys.readouterr().out)["rev"] == 7
+
+
+def test_poll_backfills_and_updates_claude_model_without_live_request(
+    tmp_registry, tmp_path, monkeypatch
+):
+    import socket
+    from agent_registry import ops, store
+    from agent_registry.client import stop_if_ours
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    monkeypatch.setenv("AGENT_REGISTRY_DAEMON_PORT", str(port))
+    monkeypatch.setenv("AGENT_REGISTRY_DAEMON_START_TIMEOUT", "5")
+
+    projects = tmp_path / ".claude" / "projects" / "demo"
+    projects.mkdir(parents=True)
+    sid = "claude-poll-model"
+    jsonl = projects / f"{sid}.jsonl"
+
+    try:
+        ops.register(agent_type="claude", session_id=sid, directory="/proj")
+        before_ping = store.load().sessions[0].last_ping
+
+        jsonl.write_text(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-opus-5-5",
+                        "content": [{"type": "text", "text": "one"}],
+                    },
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        snap1 = poll_snapshot(port, since=None, timeout=1)
+        row1 = next(r for r in snap1["active"] if r["session_id"] == sid)
+        assert row1["model"] == "claude-opus-5-5"
+        assert store.load().sessions[0].last_ping == before_ping
+
+        with jsonl.open("a", encoding="utf-8") as fh:
+            fh.write(
+                json.dumps(
+                    {
+                        "type": "assistant",
+                        "message": {
+                            "role": "assistant",
+                            "model": "claude-fable-5",
+                            "content": [{"type": "text", "text": "two"}],
+                        },
+                    }
+                )
+                + "\n"
+            )
+        snap2 = poll_snapshot(port, since=None, timeout=1)
+        row2 = next(r for r in snap2["active"] if r["session_id"] == sid)
+        assert row2["model"] == "claude-fable-5"
+    finally:
+        stop_if_ours()

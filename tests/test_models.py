@@ -128,11 +128,74 @@ def test_agy_and_dsh_probe() -> None:
         check(models.probe_command("agy", "m", "hi", tmp)[-1] == "--print=hi", "agy probe prompt not attached")
 
 
+def _load_copy(path: Path, name: str):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _with_config(text: str, fn) -> None:
+    """Run fn with XDG_CONFIG_HOME pointing at a temp agent-tools config holding text."""
+    import os
+    with tempfile.TemporaryDirectory() as t:
+        config = Path(t) / "agent-tools" / "config.toml"
+        config.parent.mkdir()
+        config.write_text(text, encoding="utf-8")
+        saved = os.environ.get("XDG_CONFIG_HOME")
+        os.environ["XDG_CONFIG_HOME"] = t
+        try:
+            fn()
+        finally:
+            if saved is None:
+                os.environ.pop("XDG_CONFIG_HOME", None)
+            else:
+                os.environ["XDG_CONFIG_HOME"] = saved
+
+
+def test_user_config_harnesses() -> None:
+    def cursor_only() -> None:
+        routes = models._load_routes()
+        enabled = sorted(engine for engine, route in routes.items() if route["enabled"])
+        check(enabled == ["cursor"], f"cursor-only config enabled {enabled}")
+        check({route["harness"] for route in routes.values()} >= {"claude", "codex"},
+              "disabled harnesses dropped from the routes instead of marked disabled")
+        reloaded = _load_copy(Path(models.__file__), "models_cursor_only")
+        check(reloaded.ENABLED_ENGINES == ["cursor"], f"ENABLED_ENGINES {reloaded.ENABLED_ENGINES}")
+
+    _with_config('harnesses = ["cursor"]\n', cursor_only)
+
+
+def test_standalone_copy_falls_back_to_enabled() -> None:
+    import shutil
+    import tomllib
+
+    def standalone() -> None:
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            (root / "modules" / "models").mkdir(parents=True)
+            shutil.copy(models.ROOT / "manifest.toml", root / "manifest.toml")
+            copy = root / "modules" / "models" / "models.py"
+            shutil.copy(Path(models.__file__), copy)
+            check(not (root / "lib" / "user_config.py").exists(), "fixture still has lib/user_config.py")
+            module = _load_copy(copy, "models_standalone")
+        manifest = tomllib.loads((models.ROOT / "manifest.toml").read_text(encoding="utf-8"))
+        listed = set(manifest["harness"])
+        want = [engine for harness, spec in manifest["harness"].items() if harness in listed
+                for engine in spec.get("engines", {})]
+        check(module.ENABLED_ENGINES == want, f"standalone copy enabled {module.ENABLED_ENGINES}, want {want}")
+
+    _with_config('harnesses = ["cursor"]\n', standalone)
+
+
 def main() -> None:
     test_parsers()
     test_discovery_and_cache()
     test_probe()
     test_agy_and_dsh_probe()
+    test_user_config_harnesses()
+    test_standalone_copy_falls_back_to_enabled()
     print("ok: models")
 
 

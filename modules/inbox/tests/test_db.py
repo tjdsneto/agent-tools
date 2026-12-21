@@ -101,3 +101,15 @@ def test_existing_entry_reads_with_unknown_asker_identity(conn):
     asker = store.get_entry(conn, "ib-old")["asker"]
     for field in ("attended", "agent", "agent_project", "item", "run", "ana_session_id"):
         assert asker[field] is None
+
+
+def test_existing_database_gains_telegram_card_column(conn):
+    conn.execute("ALTER TABLE entries DROP COLUMN IF EXISTS telegram_card")
+    db.ensure_schema(conn)
+    row = conn.execute(
+        """
+        SELECT data_type FROM information_schema.columns
+        WHERE table_name = 'entries' AND column_name = 'telegram_card'
+        """
+    ).fetchone()
+    assert row is not None and row["data_type"] == "jsonb"

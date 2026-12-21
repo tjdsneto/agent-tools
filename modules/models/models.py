@@ -45,6 +45,29 @@ _FALLBACK_ROUTES = {
 }
 
 
+def _enabled_harnesses(manifest: dict, root: Path) -> set[str]:
+    """The harnesses the user config enables, read through ROOT/lib/user_config.py.
+
+    A standalone copy without that file, or a config it cannot read, falls back to
+    every harness manifest.toml defines."""
+    fallback = set(manifest.get("harness", {}))
+    lib = root / "lib" / "user_config.py"
+    if not lib.is_file():
+        return fallback
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("agent_tools_user_config", lib)
+        user_config = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(user_config)
+    except (OSError, ImportError, SyntaxError):
+        return fallback
+    try:
+        cfg = user_config.load(user_config.config_path())
+        return set(user_config.enabled_harnesses(manifest, cfg, Path.home()))
+    except (user_config.ConfigError, OSError, RuntimeError):
+        return fallback
+
+
 def _load_routes() -> dict[str, dict]:
     """engine -> route fields from manifest.toml [harness.*.engines], with the enabled flag."""
     try:
@@ -53,7 +76,7 @@ def _load_routes() -> dict[str, dict]:
     except (OSError, ValueError, ImportError):
         return {engine: {**route, "harness": None, "enabled": True}
                 for engine, route in _FALLBACK_ROUTES.items()}
-    enabled = set(manifest.get("enabled", {}).get("harnesses", []))
+    enabled = _enabled_harnesses(manifest, ROOT)
     routes: dict[str, dict] = {}
     for harness, spec in manifest.get("harness", {}).items():
         for engine, route in spec.get("engines", {}).items():
@@ -595,7 +618,7 @@ def cmd_list(args) -> int:
         return 1
     disabled = [e for e in engines if e not in ENABLED_ENGINES]
     if disabled:
-        print(f"agt models: {', '.join(disabled)} not enabled in manifest.toml [enabled]", file=sys.stderr)
+        print(f"agt models: {', '.join(disabled)} not enabled in the user config's harnesses (~/.config/agent-tools/config.toml)", file=sys.stderr)
     cache_path = Path(args.cache or os.environ.get("AGT_MODELS_CACHE") or DEFAULT_CACHE)
     catalogs = [catalog(e, cache_path, args.refresh) for e in engines]
     if args.json:

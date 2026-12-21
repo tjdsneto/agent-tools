@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# find-python — print the path of the first Python 3.11+ agent-tools can run on.
+#
+# Tries, in order: $AGT_PYTHON, Homebrew's python3, then python3.13, python3.12,
+# python3.11 and python3 on PATH. agent-tools needs 3.11 for tomllib; macOS ships 3.9.
+# None found: exit 1 with the fix on stderr. Uses only bash builtins, so it works with
+# any PATH. AGT_HOMEBREW_PYTHON overrides the Homebrew path (tests/test_find_python.sh).
+set -uo pipefail
+
+new_enough() {
+  local version major minor
+  version="$("$1" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" || return 1
+  major="${version%%.*}"
+  minor="${version#*.}"
+  [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || return 1
+  (( major > 3 || (major == 3 && minor >= 11) ))
+}
+
+candidates=()
+[ -n "${AGT_PYTHON:-}" ] && candidates+=("$AGT_PYTHON")
+candidates+=("${AGT_HOMEBREW_PYTHON-/opt/homebrew/bin/python3}")
+for name in python3.13 python3.12 python3.11 python3; do
+  found="$(command -v "$name" 2>/dev/null)" && candidates+=("$found")
+done
+
+for candidate in "${candidates[@]}"; do
+  if [ -x "$candidate" ] && new_enough "$candidate"; then
+    echo "$candidate"
+    exit 0
+  fi
+done
+
+echo "agent-tools needs Python 3.11+; install it with: brew install python" >&2
+exit 1

@@ -1,7 +1,8 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from agent_registry.models import (
     Session,
     accumulate_active_seconds,
+    is_expired,
     is_stale,
     public_view,
     now_iso,
@@ -160,4 +161,31 @@ def test_from_dict_missing_provider_stays_none():
         "updated_at": "2026-09-24T12:00:00+00:00",
     })
     assert s.provider is None
+    assert s.conversation_id is None
     assert public_view(s)["provider"] == "anthropic"
+    assert public_view(s)["conversation_id"] is None
+
+
+def test_from_dict_reads_and_normalizes_conversation_id():
+    s = Session.from_dict({
+        "registry_id": "r", "session_id": "ana-1", "agent_type": "agy",
+        "directory": "/p", "status": "idle",
+        "registered_at": "2026-09-24T12:00:00+00:00",
+        "last_ping": "2026-09-24T12:00:00+00:00",
+        "updated_at": "2026-09-24T12:00:00+00:00",
+        "conversation_id": "  agy-conv-1  ",
+    })
+    assert s.conversation_id == "agy-conv-1"
+    assert public_view(s)["conversation_id"] == "agy-conv-1"
+
+
+def test_is_expired_respects_live_pid(monkeypatch):
+    brt = timezone(timedelta(hours=-3))
+    after_midnight = datetime(2026, 9, 25, 0, 20, tzinfo=brt)
+    before_midnight = "2026-09-24T22:00:00-03:00"
+    alive = {1001: True, 1002: False}
+    monkeypatch.setattr("agent_registry.transport.pid_alive", lambda pid: alive.get(pid, False))
+
+    assert is_expired(_sess(pid=1001, last_ping=before_midnight), now=after_midnight) is False
+    assert is_expired(_sess(pid=1002, last_ping=before_midnight), now=after_midnight) is True
+    assert is_expired(_sess(pid=None, last_ping=before_midnight), now=after_midnight) is True

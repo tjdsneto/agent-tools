@@ -59,13 +59,15 @@ class Session:
     title: str | None = None
     active_seconds: float = 0.0
     # Harness address, harvested by the hook. Distinct from `title` (topic)
-    # and from `status` (work state: idle/working/reviewing/blocked).
+    # and from `status` (work state: idle/working/reviewing/blocked/waiting).
     peer_name: str | None = None
     socket: str | None = None
     pid: int | None = None
     peer_status: str | None = None
     # Billing provider (anthropic, deepseek, openai, …). None → resolve_provider.
     provider: str | None = None
+    # Harness-native conversation id when the row is keyed on a launcher id (e.g. agy under ANA_SESSION_ID).
+    conversation_id: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Session:
@@ -92,6 +94,7 @@ class Session:
             pid=parse_pid(d.get("pid")),
             peer_status=normalize_text(d.get("peer_status")),
             provider=normalize_text(d.get("provider")),
+            conversation_id=normalize_text(d.get("conversation_id")),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -125,6 +128,29 @@ def is_stale(session: Session, *, now: datetime | None = None) -> bool:
     if ping.tzinfo is None:
         ping = ping.replace(tzinfo=timezone.utc)
     return (now - ping).total_seconds() > STALE_SECONDS
+
+
+def is_expired(session: Session, *, now: datetime | None = None) -> bool:
+    """Stale, last pinged before the start of `now`'s day (local time by default), and not a live process.
+
+    A quiet row is a session waiting for its user, so it stays listed through the day it was used, and a
+    session whose recorded pid is still alive stays listed across midnight until it unregisters or exits
+    (`dead_pid`). Rows with no recorded pid (Cursor chats, older rows) still expire at day's end.
+    """
+    now = now or datetime.now().astimezone()
+    if not is_stale(session, now=now):
+        return False
+    ping = _parse_iso(session.last_ping)
+    if ping.tzinfo is None:
+        ping = ping.replace(tzinfo=timezone.utc)
+    if not (ping < now.replace(hour=0, minute=0, second=0, microsecond=0)):
+        return False
+    if session.pid is not None:
+        from agent_registry.transport import pid_alive
+
+        if pid_alive(session.pid):
+            return False
+    return True
 
 
 def accumulate_active_seconds(

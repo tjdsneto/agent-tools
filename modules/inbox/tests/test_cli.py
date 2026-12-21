@@ -55,6 +55,29 @@ def test_context_roundtrips(inbox_db, monkeypatch, capsys, verb):
     assert out(capsys)["context"] == context
 
 
+@pytest.mark.parametrize("kind, flags", [("ask", ASKER), ("post", ["--script", "nightly"])])
+def test_send_warns_about_bare_local_file_without_blocking(kind, flags, inbox_db, monkeypatch, capsys):
+    payload = {"title": "Rollout needs review", "detail": "Item: `/Users/example/projects/rollout.md`"}
+    if kind == "ask":
+        payload["control"] = CHOICE
+    stdin(monkeypatch, payload)
+    assert main([kind, *flags]) == EXIT_OK
+    result = capsys.readouterr()
+    assert json.loads(result.out)["entry"]
+    assert "warning: inbox clarity: file_pointer_only" in result.err
+    assert ("warning: inbox clarity: title_missing_question_mark" in result.err) == (kind == "ask")
+
+
+def test_text_attachment_counts_as_material(inbox_db, monkeypatch, capsys, tmp_path):
+    report = tmp_path / "rollout.md"
+    report.write_text("The rollout finished in staging. The error rate stayed flat.")
+    stdin(monkeypatch, {"title": "Rollout report", "detail": f"Item: `{report}`"})
+    assert main(["post", "--script", "nightly", "--attach", str(report)]) == EXIT_OK
+    result = capsys.readouterr()
+    assert json.loads(result.out)["entry"]
+    assert "file_pointer_only" not in result.err
+
+
 def test_multi_answer_repeats_value(inbox_db, monkeypatch, capsys):
     multi = {"type": "multi", "options": [{"id": "x", "label": "X"}, {"id": "y", "label": "Y"}]}
     stdin(monkeypatch, {"title": "Which ones?", "control": multi})
@@ -116,7 +139,7 @@ def test_thread_commands(inbox_db, monkeypatch, capsys, tmp_path):
 
 
 def test_get_returns_sequenced_followups_for_an_ana_question(inbox_db, monkeypatch, capsys):
-    stdin(monkeypatch, {"title": "Which split?", "control": CHOICE})
+    stdin(monkeypatch, {"title": "Which split?", "control": CHOICE, "topic": "tp-fixture"})
     assert main(["ask", "--script", "autopilot", "--agent", "worker", "--item", "0110"]) == EXIT_OK
     eid = out(capsys)["entry"]
     sent = []
@@ -202,19 +225,16 @@ def test_ask_and_post_print_the_entry_link(inbox_db, monkeypatch, capsys):
     assert posted["url"] == f"https://inbox.example:8444/e/{posted['entry']}"
 
 
-def test_the_link_falls_back_to_localhost_without_tailscale(monkeypatch):
+def test_the_link_falls_back_to_localhost_without_installed_origin(monkeypatch, tmp_path):
     from agent_inbox import links
+
     monkeypatch.delenv("INBOX_UI_ORIGIN", raising=False)
-
-    def no_tailscale(*args, **kwargs):
-        raise OSError("no tailscale")
-
-    monkeypatch.setattr(links.subprocess, "run", no_tailscale)
+    monkeypatch.setenv("HOME", str(tmp_path))
     assert links.entry_url("ib-abcd") == "http://127.0.0.1:8797/e/ib-abcd"
 
 
 def test_ask_with_a_script_needs_no_session(inbox_db, monkeypatch, capsys):
-    stdin(monkeypatch, {"title": "t", "control": CHOICE})
+    stdin(monkeypatch, {"title": "t", "control": CHOICE, "topic": "tp-fixture"})
     assert main(["ask", "--script", "autopilot"]) == EXIT_OK
     eid = out(capsys)["entry"]
     assert main(["get", eid]) == EXIT_OK and out(capsys)["asker"]["script"] == "autopilot"
@@ -245,7 +265,7 @@ def test_asker_attendance(inbox_db, monkeypatch, capsys, tmp_path, command, atte
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", attendance)
     if run:
         monkeypatch.setenv("ANA_RUN_DIR", str(tmp_path))
-    stdin(monkeypatch, {"title": "t", **({"control": CHOICE} if command == "ask" else {})})
+    stdin(monkeypatch, {"title": "t", **({"control": CHOICE, "topic": "tp-fixture"} if command == "ask" else {})})
     assert main([command, "--script", "autopilot"]) == EXIT_OK
     eid = out(capsys)["entry"]
     assert main(["get", eid]) == EXIT_OK
@@ -266,7 +286,7 @@ def test_ana_asker_identity(conn, monkeypatch, capsys, tmp_path, command, explic
     monkeypatch.setenv("ANA_SESSION_ID", "ana-session")
     monkeypatch.setenv("CODEX_THREAD_ID", "codex-thread")
     flags = ["--agent", "reviewer", "--item", "0043"] if explicit else []
-    stdin(monkeypatch, {"title": "t", **({"control": CHOICE} if command == "ask" else {})})
+    stdin(monkeypatch, {"title": "t", **({"control": CHOICE, "topic": "tp-fixture"} if command == "ask" else {})})
     assert main([command, "--script", "autopilot", *flags]) == EXIT_OK
     eid = out(capsys)["entry"]
     assert main(["get", eid]) == EXIT_OK
@@ -283,3 +303,34 @@ def test_ana_asker_identity(conn, monkeypatch, capsys, tmp_path, command, explic
         monkeypatch.setattr(dispatch, "start_wake", lambda *args: pytest.fail("unexpected wake"))
         assert main(["answer", eid, "--value", "a", "--via", "web"]) == EXIT_OK
         assert dispatch.dispatch_entry(conn, eid) is None
+
+
+def test_autopilot_derives_source_from_ana_issue(inbox_db, monkeypatch, capsys, tmp_path):
+    issues = tmp_path / ".ana" / "issues"
+    issues.mkdir(parents=True)
+    (issues / "0042-fixture.md").write_text('---\nid: "0042"\ntitle: "Review: options"\n---\n')
+    monkeypatch.setenv("ANA_ROOT", str(tmp_path))
+    monkeypatch.setenv("ANA_PROJECT", "source-fixture")
+    stdin(monkeypatch, {"title": "Which option?", "control": CHOICE})
+    assert main(["ask", "--script", "autopilot", "--item", "0042"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    assert main(["get", eid]) == EXIT_OK
+    assert out(capsys)["source"] == {
+        "kind": "ana-issue", "project": "source-fixture", "id": "0042", "title": "Review: options",
+    }
+
+
+@pytest.mark.parametrize("source, shown", [
+    ({"url": "https://example.com/report"}, {"kind": "legacy", "id": "https://example.com/report", "url": "https://example.com/report"}),
+    ({"kind": "report", "ref": "nightly", "url": "https://example.com/r"}, {"kind": "legacy", "id": "nightly", "url": "https://example.com/r"}),
+])
+def test_post_with_an_earlier_source_is_stored_and_shown(source, shown, inbox_db, monkeypatch, capsys):
+    stdin(monkeypatch, {"title": "Nightly run done", "source": source})
+    assert main(["post", "--script", "autopilot"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+    with db.connect() as conn:
+        stored = conn.execute("SELECT source FROM entries WHERE id = %s", (eid,)).fetchone()
+    assert stored["source"] == source
+    assert main(["get", eid]) == EXIT_OK
+    got = out(capsys)["source"]
+    assert {key: got.get(key) for key in shown} == shown

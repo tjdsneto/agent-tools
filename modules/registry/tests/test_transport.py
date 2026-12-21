@@ -119,13 +119,14 @@ def test_read_claude_address_matches_uuid(tmp_path):
 def test_resolve_prefers_registry_row(tmp_registry, tmp_path):
     lifecycle.ensure(
         "claude", "uuid-1", "/proj",
-        peer_name="from-row", socket="/row.sock", pid=4, peer_status="idle",
+        peer_name="from-row", socket="/row.sock", pid=4, peer_status="idle", title="Queue safety",
     )
     _write_session(tmp_path, 4, "uuid-1", name="from-file")
     view = resolve_session("uuid-1", sessions_dir=tmp_path, alive_check=lambda pid: pid == 4)
     assert view["peer_name"] == "from-row"
     assert view["alive"] is True
     assert view["source"] == "registry"
+    assert view["title"] == "Queue safety"
 
 
 def test_resolve_falls_back_when_row_has_no_address(tmp_registry, tmp_path):
@@ -618,6 +619,32 @@ def test_agy_wake_always_resumes(tmp_registry):
         "agy",
         "--conversation",
         "conv-1",
+        "--dangerously-skip-permissions",
+        "--print",
+        "continue",
+    ]
+    assert calls[0][1] == "/proj"
+
+
+def test_agy_wake_prefers_conversation_id_over_session_id(tmp_registry):
+    lifecycle.ensure("agy", "ana-run-1", "/proj", conversation_id="agy-conv-1")
+    view = resolve_session("ana-run-1", alive_check=lambda pid: True)
+    assert view["session_id"] == "ana-run-1"
+    assert view["conversation_id"] == "agy-conv-1"
+    calls = []
+
+    def runner(argv, cwd):
+        calls.append((argv, cwd))
+        return "ok", 0
+
+    out = wake("ana-run-1", "continue", runner=runner)
+    assert out["session_id"] == "ana-run-1"
+    assert out["mode"] == "resume"
+    assert out["result"] == "landed"
+    assert calls[0][0] == [
+        "agy",
+        "--conversation",
+        "agy-conv-1",
         "--dangerously-skip-permissions",
         "--print",
         "continue",

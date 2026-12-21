@@ -8,7 +8,7 @@ from typing import Callable
 import psycopg
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, db, reach, store
+from agent_inbox import artifacts, db, improve, reach, store
 from agent_inbox.constants import NOTIFY_CHANNEL
 from agent_inbox.dispatch import dispatch_entry
 
@@ -107,11 +107,13 @@ def sweep(conn: psycopg.Connection) -> None:
         after = ((after_row or {}).get("delivery") or {}).get("reachability")
         if before == "held" and after in ("live", "resumable"):
             freed.append(row["id"])
+    improve.sweep(conn)
     for row in refresh_reach(conn):
         freed.append(row["id"])
-    from agent_inbox.notify import push_answerable, push_pending
+    from agent_inbox.notify import push_answerable, push_pending, settle_cards
     push_answerable(conn, freed)
     push_pending(conn)
+    settle_cards(conn)
     purge_html(conn)
     artifacts.purge(conn)
 
@@ -119,11 +121,21 @@ def sweep(conn: psycopg.Connection) -> None:
 def purge_html(conn: psycopg.Connection) -> int:
     rows = conn.execute(
         """
-        UPDATE entries SET html = NULL
-        WHERE html IS NOT NULL
-          AND state IN ('delivered', 'expired', 'withdrawn', 'superseded', 'undelivered', 'archived')
-          AND updated_at < now() - interval '90 days'
-        RETURNING id
+        WITH eligible AS (
+            SELECT id FROM entries
+            WHERE state IN ('delivered', 'expired', 'withdrawn', 'superseded', 'undelivered', 'archived')
+              AND updated_at < now() - interval '90 days'
+        ), current_pages AS (
+            UPDATE entries SET html = NULL
+            WHERE id IN (SELECT id FROM eligible) AND html IS NOT NULL
+            RETURNING id
+        ), revisions AS (
+            UPDATE events SET body = body #- '{old,html}'
+            WHERE entry_id IN (SELECT id FROM eligible)
+              AND type = 'update' AND (body->'old') ? 'html'
+            RETURNING entry_id
+        )
+        SELECT id FROM current_pages UNION SELECT entry_id FROM revisions
         """
     ).fetchall()
     return len(rows)

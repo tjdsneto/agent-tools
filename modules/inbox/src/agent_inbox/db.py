@@ -21,14 +21,32 @@ MIGRATIONS = (
         "AND table_name = 'entries' AND column_name = 'context'",
     ),
     (
+        """
+        ALTER TABLE entries ADD COLUMN IF NOT EXISTS post_class text NOT NULL DEFAULT 'report'
+            CHECK (post_class = 'report' OR (post_class = 'activity' AND kind = 'post' AND state <> 'unread'))
+        """,
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'post_class'",
+    ),
+    (
         "ALTER TABLE entries ADD COLUMN IF NOT EXISTS asker_identity jsonb",
         "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
         "AND table_name = 'entries' AND column_name = 'asker_identity'",
     ),
     (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS telegram_card jsonb",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'telegram_card'",
+    ),
+    (
         "ALTER TABLE entries ADD COLUMN IF NOT EXISTS delivery jsonb NOT NULL DEFAULT '{}'::jsonb",
         "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
         "AND table_name = 'entries' AND column_name = 'delivery'",
+    ),
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS improve jsonb NOT NULL DEFAULT '{}'::jsonb",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'improve'",
     ),
     # The asking session's topic path, root intent first, as it was when the entry was created.
     (
@@ -59,6 +77,17 @@ MIGRATIONS = (
         """,
         "SELECT 1 FROM pg_constraint WHERE conrelid = 'events'::regclass AND contype = 'c' "
         "AND pg_get_constraintdef(oid) LIKE '%update%'",
+    ),
+    # A shared blocker (a dirty main checkout, a failing baseline) that several questions wait on.
+    # The feed shows open questions with the same key as one row.
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS blocker text",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'blocker'",
+    ),
+    (
+        "CREATE INDEX IF NOT EXISTS entries_blocker ON entries (blocker) WHERE blocker IS NOT NULL",
+        "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'entries_blocker'",
     ),
     (ARTIFACTS_TABLE, "SELECT 1 WHERE to_regclass('artifacts') IS NOT NULL"),
     (

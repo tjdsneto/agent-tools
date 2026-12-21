@@ -37,6 +37,35 @@ def test_claude_tokens_sum_usage(tmp_path, monkeypatch):
         "cache_creation_input_tokens": 4,
     }
 
+def test_claude_tokens_count_each_message_once(tmp_path):
+    # Claude Code writes one line per content block and repeats the message usage on each.
+    projects = tmp_path / "projects" / "abc"
+    projects.mkdir(parents=True)
+    other = tmp_path / "projects" / "resumed-elsewhere"
+    other.mkdir(parents=True)
+    sid = "sess-dup"
+    usage = {"input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 4}
+
+    def line(mid, block):
+        return json.dumps({"type": "assistant", "message": {"id": mid, "content": [block], "usage": usage}}) + "\n"
+
+    (projects / f"{sid}.jsonl").write_text(
+        line("msg_1", {"type": "text", "text": "a"})
+        + line("msg_1", {"type": "tool_use", "id": "t1"})
+        + line("msg_1", {"type": "tool_use", "id": "t2"})
+        + line("msg_2", {"type": "text", "text": "b"}),
+        encoding="utf-8",
+    )
+    # A resumed copy of the same message in another project folder is the same API call.
+    (other / f"{sid}.jsonl").write_text(line("msg_2", {"type": "text", "text": "b"}), encoding="utf-8")
+    from agent_registry.usage import claude_tokens
+    assert claude_tokens(sid, projects_root=tmp_path / "projects") == {
+        "input_tokens": 20,
+        "output_tokens": 4,
+        "cache_read_input_tokens": 200,
+        "cache_creation_input_tokens": 8,
+    }
+
 def test_codex_tokens_use_total(tmp_path):
     root = tmp_path / "sessions" / "2026" / "11" / "17"
     root.mkdir(parents=True)
@@ -432,6 +461,93 @@ def test_claude_session_model_reads_newest_assistant(tmp_path):
         encoding="utf-8",
     )
     assert claude_session_model(sid, projects_root=tmp_path / "projects") == "claude-fable-5"
+
+
+def test_claude_session_model_skips_synthetic(tmp_path):
+    from agent_registry.usage import claude_session_model
+
+    projects = tmp_path / "projects" / "demo"
+    projects.mkdir(parents=True)
+    sid = "claude-model-synth"
+    (projects / f"{sid}.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "assistant",
+                        "message": {
+                            "role": "assistant",
+                            "model": "claude-opus-5-5",
+                            "content": [{"type": "text", "text": "ok"}],
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "assistant",
+                        "message": {
+                            "role": "assistant",
+                            "model": "<synthetic>",
+                            "content": [{"type": "text", "text": "No response requested."}],
+                        },
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert claude_session_model(sid, projects_root=tmp_path / "projects") == "claude-opus-5-5"
+
+
+def test_claude_session_model_default_home_updates_on_new_turn(tmp_path, monkeypatch):
+    from agent_registry.usage import claude_session_model
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    projects = tmp_path / ".claude" / "projects" / "demo"
+    projects.mkdir(parents=True)
+    sid = "claude-model-live-home"
+    jsonl = projects / f"{sid}.jsonl"
+
+    assert claude_session_model(sid) is None
+
+    jsonl.write_text(
+        json.dumps({"type": "user", "message": {"role": "user", "content": "hi"}}) + "\n",
+        encoding="utf-8",
+    )
+    assert claude_session_model(sid) is None
+
+    with jsonl.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-opus-5-5",
+                        "content": [{"type": "text", "text": "hello"}],
+                    },
+                }
+            )
+            + "\n"
+        )
+    assert claude_session_model(sid) == "claude-opus-5-5"
+
+    with jsonl.open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "role": "assistant",
+                        "model": "claude-fable-5",
+                        "content": [{"type": "text", "text": "switched"}],
+                    },
+                }
+            )
+            + "\n"
+        )
+    assert claude_session_model(sid) == "claude-fable-5"
 
 
 def test_live_fills_null_claude_title_from_jsonl(tmp_registry, monkeypatch, tmp_path):

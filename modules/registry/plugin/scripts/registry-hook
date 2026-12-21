@@ -64,6 +64,116 @@ roots=d.get("workspace_roots") or []
 print(roots[0] if isinstance(roots, list) and roots and isinstance(roots[0], str) else "")')
   fi
 fi
+# Antigravity (`agy`) has no flag to start a new conversation under a caller's
+# session id, so Ana autopilot passes its run id in ANA_SESSION_ID. Keep
+# Antigravity's own conversation id in CONVERSATION_ID so resume/inspect can
+# still find it, and key the row on ANA_SESSION_ID only when this process is
+# the Ana run's own engine. Autopilot sets ANA_SESSION_ID for every engine, so
+# a nested `agy` started by a Cursor, Claude, or Codex run inherits it and
+# must keep its own conversation id. The run's engine is `$ANA_RUN_DIR/meta.json`.
+# A nested `agy` inside an `agy` run is split by pid: Ana records the wrapper
+# pid, and the run's own `agy` is its child. No ANA_RUN_DIR (interactive or a
+# caller that set ANA_SESSION_ID itself) keeps the previous re-key. Hosts whose
+# launcher sets the session id directly (claude, codex, cursor) are not re-keyed
+# even when they inherit ANA_SESSION_ID.
+CONVERSATION_ID=""
+if [[ "$HOST" == "agy" ]]; then
+  CONVERSATION_ID="$SESSION_ID"
+  ANA_ID="${ANA_SESSION_ID:-}"
+  ANA_ID="${ANA_ID#"${ANA_ID%%[![:space:]]*}"}"
+  ANA_ID="${ANA_ID%"${ANA_ID##*[![:space:]]}"}"
+  if [[ -n "$ANA_ID" ]]; then
+    REKEY=yes
+    RUN_DIR="${ANA_RUN_DIR:-}"
+    RUN_DIR="${RUN_DIR#"${RUN_DIR%%[![:space:]]*}"}"
+    RUN_DIR="${RUN_DIR%"${RUN_DIR##*[![:space:]]}"}"
+    if [[ -n "$RUN_DIR" ]]; then
+      REKEY=$(ANA_RUN_DIR="$RUN_DIR" python3 - <<'PY' 2>/dev/null || echo no
+import json, os, subprocess
+from pathlib import Path
+
+def trim(value):
+    return str(value or "").strip()
+
+def process_row(pid):
+    try:
+        line = subprocess.check_output(
+            ["ps", "-ww", "-p", str(pid), "-o", "ppid=,command="],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        return None, ""
+    if not line:
+        return None, ""
+    parts = line.split(None, 1)
+    if len(parts) < 2:
+        return None, ""
+    try:
+        parent = int(parts[0])
+    except ValueError:
+        return None, ""
+    return parent, parts[1].strip()
+
+def command_is_agy(command):
+    # Match the executable, or a bash/node wrapper's script. Do not scan later
+    # args: the hook itself is invoked as `registry-hook agy ensure`.
+    parts = command.split()
+    if not parts:
+        return False
+    names = {Path(parts[0]).name}
+    if Path(parts[0]).name in {"bash", "sh", "zsh", "node", "nodejs"} and len(parts) > 1:
+        names.add(Path(parts[1]).name)
+    return "agy" in names
+
+def ancestor_agy_pid(start):
+    pid = start
+    seen = set()
+    while pid and pid not in seen:
+        seen.add(pid)
+        parent, command = process_row(pid)
+        if parent is None:
+            return None
+        if command_is_agy(command):
+            return pid
+        pid = parent
+    return None
+
+try:
+    meta = json.loads((Path(os.environ["ANA_RUN_DIR"]) / "meta.json").read_text(encoding="utf-8"))
+    if not isinstance(meta, dict):
+        meta = {}
+except Exception:
+    meta = {}
+engine = trim(meta.get("engine")).lower()
+if engine not in ("agy", "antigravity"):
+    print("no")
+    raise SystemExit(0)
+try:
+    run_pid = int(meta.get("pid"))
+except (TypeError, ValueError):
+    run_pid = None
+agy_pid = ancestor_agy_pid(os.getpid()) if run_pid else None
+agy_parent = process_row(agy_pid)[0] if agy_pid else None
+# Ana records the wrapper pid; the engine is its child. A nested agy is neither.
+nested = bool(
+    run_pid
+    and agy_pid
+    and agy_pid != run_pid
+    and agy_parent != run_pid
+)
+print("no" if nested else "yes")
+PY
+      )
+      REKEY="${REKEY#"${REKEY%%[![:space:]]*}"}"
+      REKEY="${REKEY%"${REKEY##*[![:space:]]}"}"
+      [[ "$REKEY" == "yes" ]] || REKEY=no
+    fi
+    if [[ "$REKEY" == "yes" ]]; then
+      SESSION_ID="$ANA_ID"
+    fi
+  fi
+fi
 PARENT=$(read_field 'import sys,json
 d=json.load(sys.stdin)
 print(
@@ -81,14 +191,189 @@ TITLE=$(read_field 'import sys,json
 d=json.load(sys.stdin)
 t=d.get("session_title") or d.get("title") or d.get("conversation_title") or d.get("name") or ""
 print(str(t).strip())')
-# Headless Claude/Codex (ana autopilot, budget, rename helpers) often omit
-# parent and session_title in the payload. The spawner puts them in the
-# environment; a payload value wins.
+# Headless runs (ana autopilot, budget, rename helpers) often omit parent
+# in the payload and may emit a generated session_title after a turn rename.
+# For parent, a payload value wins over AGENT_REGISTRY_PARENT_SESSION. For
+# title, a non-empty AGENT_REGISTRY_TITLE wins over the payload so a spawner's
+# board title sticks even on re-registration. Autopilot puts the run's board
+# title in that variable for the engine process; children inherit it. Inside
+# an Ana run, apply it only to the run's own engine session. Same-host nested
+# sessions are split by pid while the run is live. A Cursor IDE hook has no
+# cursor-agent or agent ancestor: with a live run pid and a session id that
+# is not the run's, that chat is nested. A nested session keeps its payload
+# title, unless a helper overwrote AGENT_REGISTRY_TITLE with a different
+# name. No ANA_RUN_DIR keeps the previous rule.
 if [[ -z "$PARENT" && -n "${AGENT_REGISTRY_PARENT_SESSION:-}" ]]; then
   PARENT="$AGENT_REGISTRY_PARENT_SESSION"
 fi
-if [[ -z "$TITLE" && -n "${AGENT_REGISTRY_TITLE:-}" ]]; then
-  TITLE="$AGENT_REGISTRY_TITLE"
+ENV_TITLE="${AGENT_REGISTRY_TITLE:-}"
+ENV_TITLE="${ENV_TITLE#"${ENV_TITLE%%[![:space:]]*}"}"
+ENV_TITLE="${ENV_TITLE%"${ENV_TITLE##*[![:space:]]}"}"
+if [[ -n "$ENV_TITLE" ]]; then
+  APPLY_ENV_TITLE=yes
+  RUN_DIR="${ANA_RUN_DIR:-}"
+  RUN_DIR="${RUN_DIR#"${RUN_DIR%%[![:space:]]*}"}"
+  RUN_DIR="${RUN_DIR%"${RUN_DIR##*[![:space:]]}"}"
+  if [[ -n "$RUN_DIR" ]]; then
+    APPLY_ENV_TITLE=$(
+      HOST="$HOST" SESSION_ID="$SESSION_ID" ENV_TITLE="$ENV_TITLE" \
+      ANA_RUN_DIR="$RUN_DIR" ANA_SESSION_ID="${ANA_SESSION_ID:-}" \
+      python3 - <<'PY' 2>/dev/null || echo yes
+import json, os, subprocess
+from pathlib import Path
+
+def trim(value):
+    return str(value or "").strip()
+
+def host_matches(host, engine):
+    if not engine:
+        return False
+    if engine == host:
+        return True
+    if engine == "deepseek" and host == "claude":
+        return True
+    if engine in ("agy", "antigravity") and host == "agy":
+        return True
+    return False
+
+def run_board_title(meta):
+    agent = trim(meta.get("agent"))
+    if not agent:
+        return ""
+    raw_items = meta.get("items") or []
+    if isinstance(raw_items, str):
+        items = [part.strip() for part in raw_items.split(",") if part.strip()]
+    elif isinstance(raw_items, list):
+        items = [trim(item) for item in raw_items if trim(item)]
+    else:
+        items = []
+    goal = trim(meta.get("goal"))
+    if items:
+        title = f"{agent} · {', '.join(items)}"
+    elif goal:
+        title = f"{agent} · {goal}"
+    else:
+        title = agent
+    return title[:80]
+
+def process_row(pid):
+    try:
+        line = subprocess.check_output(
+            ["ps", "-ww", "-p", str(pid), "-o", "ppid=,command="],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        return None, ""
+    if not line:
+        return None, ""
+    parts = line.split(None, 1)
+    if len(parts) < 2:
+        return None, ""
+    try:
+        parent = int(parts[0])
+    except ValueError:
+        return None, ""
+    return parent, parts[1].strip()
+
+def engine_binaries(host):
+    if host == "cursor":
+        return {"cursor-agent", "agent"}
+    if host == "codex":
+        return {"codex"}
+    if host == "agy":
+        return {"agy"}
+    if host == "dsh":
+        return {"dsh"}
+    if host == "claude":
+        return {"claude", "claude.exe", "claude-deepseek"}
+    return set()
+
+def command_matches(command, binaries):
+    # Match the executable, or a bash/node wrapper's script. dsh shows as
+    # `node /path/dsh`. Do not scan later args: the hook is invoked as
+    # `registry-hook codex|agy|dsh|claude ensure`, and those host names
+    # would otherwise look like the engine process.
+    parts = command.split()
+    if not parts:
+        return False
+    names = {Path(parts[0]).name}
+    wrapper = Path(parts[0]).name in {"bash", "sh", "zsh", "node", "nodejs"}
+    if wrapper and len(parts) > 1:
+        names.add(Path(parts[1]).name)
+    return bool(names & binaries)
+
+def ancestor_engine_pid(start, host):
+    binaries = engine_binaries(host)
+    if not binaries:
+        return None
+    pid = start
+    seen = set()
+    while pid and pid not in seen:
+        seen.add(pid)
+        parent, command = process_row(pid)
+        if parent is None:
+            return None
+        if command_matches(command, binaries):
+            return pid
+        pid = parent
+    return None
+
+host = trim(os.environ.get("HOST")).lower()
+session_id = trim(os.environ.get("SESSION_ID"))
+env_title = trim(os.environ.get("ENV_TITLE"))
+ana_id = trim(os.environ.get("ANA_SESSION_ID"))
+run_dir = trim(os.environ.get("ANA_RUN_DIR"))
+apply = True
+if run_dir:
+    try:
+        meta = json.loads((Path(run_dir) / "meta.json").read_text(encoding="utf-8"))
+        if not isinstance(meta, dict):
+            meta = {}
+    except Exception:
+        meta = {}
+    engine = trim(meta.get("engine")).lower()
+    engine_sid = trim(meta.get("engineSessionId"))
+    run_ids = {ana_id, trim(meta.get("sessionId")), engine_sid}
+    run_ids.discard("")
+    own = False
+    if host_matches(host, engine):
+        try:
+            run_pid = int(meta.get("pid"))
+        except (TypeError, ValueError):
+            run_pid = None
+        engine_pid = ancestor_engine_pid(os.getpid(), host) if run_pid else None
+        engine_parent = process_row(engine_pid)[0] if engine_pid else None
+        # Ana records the wrapper pid; the engine is its child. A nested
+        # process of the same host is neither. `engineSessionId` is written
+        # only when the run ends, so it cannot split nested sessions while live.
+        if run_pid and engine_pid:
+            own = engine_pid == run_pid or engine_parent == run_pid
+        elif session_id and session_id in run_ids:
+            own = True
+        elif run_pid and host == "cursor" and engine_pid is None:
+            # Cursor IDE hooks have no cursor-agent / agent ancestor. With a
+            # live run pid, a session that is not one of the run ids is a
+            # forked or nested IDE chat, not the run's own engine process.
+            own = False
+        elif engine in ("cursor", "dsh", "codex", "agy", "antigravity"):
+            # These engines register under an id they assign. Without a pid
+            # split, keep the board title on the matching host (R-2 / tests).
+            own = True
+        else:
+            own = False
+    if not own:
+        board = run_board_title(meta)
+        apply = bool(board) and env_title != board
+print("yes" if apply else "no")
+PY
+    )
+    APPLY_ENV_TITLE="${APPLY_ENV_TITLE#"${APPLY_ENV_TITLE%%[![:space:]]*}"}"
+    APPLY_ENV_TITLE="${APPLY_ENV_TITLE%"${APPLY_ENV_TITLE##*[![:space:]]}"}"
+  fi
+  if [[ "$APPLY_ENV_TITLE" == "yes" ]]; then
+    TITLE="$ENV_TITLE"
+  fi
 fi
 # Billing provider (distinct from harness HOST). Explicit env wins; else
 # Claude-via-DeepSeek is detected from ANTHROPIC_BASE_URL.
@@ -227,6 +512,7 @@ beat() {
   [[ -n "$MODEL" ]] && HB_ARGS+=(--model "$MODEL")
   [[ -n "$TITLE" ]] && HB_ARGS+=(--title "$TITLE")
   [[ -n "$PROVIDER" ]] && HB_ARGS+=(--provider "$PROVIDER")
+  [[ -n "$CONVERSATION_ID" ]] && HB_ARGS+=(--conversation-id "$CONVERSATION_ID")
   HB_ARGS+=(${ADDRESS_ARGS[@]+"${ADDRESS_ARGS[@]}"})
   local out
   out=$("$BIN" "${HB_ARGS[@]}" 2>/dev/null || true)
@@ -242,6 +528,7 @@ raise SystemExit(0 if data.get("skipped") and data.get("reason") in ("no_sidecar
     [[ -n "$MODEL" ]] && ENSURE_ARGS+=(--model "$MODEL")
     [[ -n "$TITLE" ]] && ENSURE_ARGS+=(--title "$TITLE")
     [[ -n "$PROVIDER" ]] && ENSURE_ARGS+=(--provider "$PROVIDER")
+    [[ -n "$CONVERSATION_ID" ]] && ENSURE_ARGS+=(--conversation-id "$CONVERSATION_ID")
     ENSURE_ARGS+=(${ADDRESS_ARGS[@]+"${ADDRESS_ARGS[@]}"})
     "$BIN" "${ENSURE_ARGS[@]}" >/dev/null 2>&1 || true
   fi
@@ -309,6 +596,7 @@ case "$EVENT" in
     [[ -n "$MODEL" ]] && ENSURE_ARGS+=(--model "$MODEL")
     [[ -n "$TITLE" ]] && ENSURE_ARGS+=(--title "$TITLE")
     [[ -n "$PROVIDER" ]] && ENSURE_ARGS+=(--provider "$PROVIDER")
+    [[ -n "$CONVERSATION_ID" ]] && ENSURE_ARGS+=(--conversation-id "$CONVERSATION_ID")
     ENSURE_ARGS+=(${ADDRESS_ARGS[@]+"${ADDRESS_ARGS[@]}"})
     REGISTERED=yes
     if ! "$BIN" "${ENSURE_ARGS[@]}" >/dev/null 2>&1; then
@@ -339,7 +627,16 @@ print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "addit
     ;;
   heartbeat)
     [[ -z "$SESSION_ID" ]] && exit 0
-    beat idle
+    HB_STATUS="idle"
+    if [[ "$HOST" == "claude" ]]; then
+      BG_ARGS=(background-check --session-id "$SESSION_ID" --format status)
+      [[ -n "$TRANSCRIPT" ]] && BG_ARGS+=(--transcript "$TRANSCRIPT")
+      BG_OUT=$("$BIN" "${BG_ARGS[@]}" 2>/dev/null || true)
+      if [[ "$BG_OUT" == "waiting" ]]; then
+        HB_STATUS="waiting"
+      fi
+    fi
+    beat "$HB_STATUS"
     SUM_ARGS=(summarize --type "$HOST" --session-id "$SESSION_ID")
     [[ -n "$TRANSCRIPT" ]] && SUM_ARGS+=(--transcript "$TRANSCRIPT")
     ("$BIN" "${SUM_ARGS[@]}" >/dev/null 2>&1 &) || true

@@ -1,0 +1,31 @@
+<meta charset="utf-8" />
+<title>chrome-bridge</title>
+<style>
+	body {
+		font: 13px/1.5 -apple-system, system-ui, sans-serif;
+		margin: 0;
+		padding: 12px;
+		width: 250px;
+	}
+	h1 { font-size: 13px; margin: 0 0 8px; }
+	#state { font-weight: 600; }
+	.up { color: #0a7d33; }
+	.down { color: #b3261e; }
+	dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 8px 0 0; }
+	dt { color: #666; }
+	dd { margin: 0; font-variant-numeric: tabular-nums; }
+	button { width: 100%; margin-top: 10px; padding: 6px; }
+	#result { margin-top: 6px; color: #444; min-height: 1.5em; }
+	@media (prefers-color-scheme: dark) {
+		body { background: #1f1f1f; color: #e8e8e8; }
+		dt, #result { color: #a0a0a0; }
+		.up { color: #5fd07f; }
+		.down { color: #f2b8b5; }
+	}
+</style>
+<h1>chrome-bridge</h1>
+<div id="state">checking…</div>
+<dl id="detail"></dl>
+<button id="count">Count bookmarks</button>
+<div id="result"></div>
+<script type="module" src="popup.js"></script>

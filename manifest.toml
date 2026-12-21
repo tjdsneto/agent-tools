@@ -1,17 +1,14 @@
-# Every tool agent-tools offers, once.
-#   [enabled] + [harness.*] are the canonical registry of the harnesses this machine uses.
-#   install.sh links each [skill.*] into the enabled harnesses' skill dirs.
+# Every tool agent-tools offers, once. This is the catalog; the owner's choices are not here.
+#   [harness.*] defines every harness agent-tools supports. Which ones this machine uses,
+#   and the owner's own skill folders and instruction files, come from the user config
+#   (~/.config/agent-tools/config.toml, read by lib/user_config.py).
+#   agt skills install links each [skill.*] into the enabled harnesses' skill dirs.
 #   scripts/manifest readme writes the README's tool tables from [group.*] and [[tool]].
 #   scripts/manifest harnesses prints the enabled registry for tjdsneto-setup and ana.
 #   tests/test_manifest.sh fails when this drifts from skills/, agt/agt or the README.
 #
 # works_in uses the README legend: C Claude Code, Cu Cursor, Cx Codex, H Hermes,
 # Ag Antigravity (agy), Dsh DeepSeek Harness.
-
-[enabled]
-# The one switch. A harness not listed here gets no skills, instructions, hooks,
-# models, or ana agents; its engines disappear from `agt models` and ana's choices.
-harnesses = ["claude", "cursor", "codex", "agy", "dsh", "hermes"]
 
 # ---------------------------------------------------------------------------
 # Harness registry
@@ -23,7 +20,10 @@ harnesses = ["claude", "cursor", "codex", "agy", "dsh", "hermes"]
 #
 # A harness gets a surface from `capabilities` and from which keys it defines:
 #   skill_root + [skill.*].engines  → global skills
-#   instruction                     → global instruction file (setup repo)
+#   legacy_skill_roots              → folders agt skills cleans its old links out of
+#   user_sources = false            → a user skill folder reaches it only when it names it
+#   instruction                     → where the global instruction file goes; the file
+#                                     itself is the user config's [instructions] entry
 #   [harness.*.engines]             → agt models, registry providers, ana engines
 #   [harness.*.agents]              → ana project subagents
 # ---------------------------------------------------------------------------
@@ -32,7 +32,6 @@ harnesses = ["claude", "cursor", "codex", "agy", "dsh", "hermes"]
 label = "Claude Code"
 skill_root = "~/.claude/skills"
 instruction = "~/.claude/CLAUDE.md"
-instruction_source = "claude/CLAUDE.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.claude.agents]
@@ -62,9 +61,9 @@ family = "claude"
 [harness.cursor]
 label = "Cursor"
 skill_root = "~/.cursor/skills"
-personal_skill_root = "~/.cursor/skills-cursor"
+# Where old linkers put links; agt skills moves the ones it owns out of it, never writes into it.
+legacy_skill_roots = ["~/.cursor/skills-cursor"]
 instruction = "~/AGENTS.md"
-instruction_source = "cursor/user-rules.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.cursor.agents]
@@ -86,7 +85,6 @@ family = "cursor"
 label = "Codex"
 skill_root = "~/.codex/skills"
 instruction = "~/.codex/AGENTS.md"
-instruction_source = "codex/AGENTS.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.codex.agents]
@@ -108,7 +106,6 @@ family = "codex"
 label = "Antigravity"
 skill_root = "~/.gemini/config/skills"
 instruction = "~/.gemini/GEMINI.md"
-instruction_source = "antigravity/GEMINI.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.agy.agents]
@@ -130,7 +127,6 @@ family = "agy"
 label = "DeepSeek Harness"
 skill_root = "~/.dsh/skills"
 instruction = "~/.dsh/AGENTS.md"
-instruction_source = "deepseek/AGENTS.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.dsh.agents]
@@ -151,7 +147,8 @@ family = "dsh"
 [harness.hermes]
 label = "Hermes"
 skill_root = "~/.hermes/skills"
-personal_skills = false
+# Takes a user skill folder only when the folder names it in its engines.
+user_sources = false
 capabilities = ["skills"]
 
 [group.see]
@@ -165,6 +162,14 @@ tagline = "between the person and their sessions"
 [group.act]
 title = "Act"
 tagline = "as the person, in their own apps"
+
+[group.reach]
+title = "Reach"
+tagline = "a capability the agent lacks, handed to a script or CLI"
+
+[group.steer]
+title = "Steer"
+tagline = "what a session may run and what a skill adds"
 
 [group.keep-going]
 title = "Keep going"
@@ -201,6 +206,22 @@ name = "harnesses"
 group = "see"
 summary = "The enabled harness registry: roots, engines, providers, and ana project-agent targets."
 cli = ["agt harnesses"]
+skills = []
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "skills"
+group = "see"
+summary = "Links agent-tools' skills and the user's own skill folders into every enabled harness, and removes only links it made."
+cli = ["agt skills"]
+skills = []
+works_in = "C Cu Cx Ag Dsh H"
+
+[[tool]]
+name = "instructions"
+group = "see"
+summary = "Links each enabled harness's global instruction file (CLAUDE.md, AGENTS.md, GEMINI.md) to the copy the user config names, backing up a real file once."
+cli = ["agt instructions"]
 skills = []
 works_in = "C Cu Cx Ag Dsh"
 
@@ -270,11 +291,77 @@ skills = ["chrome-as-me"]
 works_in = "C Cu"
 
 [[tool]]
+name = "bookmarks"
+group = "act"
+summary = "Snapshots the person's Chrome bookmarks into a data folder they own, reports dead links and duplicates, and writes approved edits back with Chrome closed (backup first, mass-deletion guard). The `bookmarks` shim is the same command."
+cli = ["agt bookmarks", "bookmarks"]
+skills = ["bookmarks"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "chrome-bridge"
+group = "act"
+summary = "A local daemon plus an unpacked Chrome extension: sends commands into the running Chrome (bookmark tree, count, and single-bookmark create, remove and update) and journals every bookmark change. The `chrome-bridge` shim is the same command."
+cli = ["agt chrome-bridge", "chrome-bridge"]
+skills = ["chrome-bridge"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
 name = "whatsapp"
 group = "act"
 summary = "Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send."
 skills = ["whatsapp"]
 works_in = "C Cu Cx H"
+
+[[tool]]
+name = "opc"
+group = "act"
+summary = "Reads the person's 1Password through one long-lived tmux shell, so an agent's shells need one approval per cache window instead of a biometric prompt per call. An opt-in `op` shim routes plain `op` reads through it."
+cli = ["agt opc", "opc"]
+skills = ["opc"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "gmail"
+group = "act"
+summary = "Reviews, archives, labels and unsubscribes the person's Gmail over IMAP, each change a logged dry run until `--yes` (the `gmail` shim is the same command; config and data in `$AGT_GMAIL_HOME`)."
+cli = ["agt gmail", "gmail"]
+skills = ["gmail"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "gcal"
+group = "act"
+summary = "Reads a merged agenda across the person's Google Calendar accounts and creates, moves, answers or deletes events, each change a logged dry run until `--yes` (the `gcal` shim is the same command; config, token cache and data in `$AGT_GCAL_HOME`)."
+cli = ["agt gcal", "gcal"]
+skills = ["gcal"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "drive"
+group = "act"
+summary = "Inventories the person's locally mounted Google Drive accounts read-only (categories, biggest folders and files, duplicate and same-name candidates, native docs) into a report and a draft taxonomy (the `drive` shim is the same command; mounts and reports in `$AGT_DRIVE_HOME`)."
+cli = ["agt drive", "drive"]
+skills = ["drive"]
+works_in = "C Cu Cx Ag Dsh"
+
+# --- Steer
+
+[[tool]]
+name = "secret-guard"
+group = "steer"
+summary = "Blocks a shell command that would print a secret file's contents into the transcript (`cat .env`, `grep KEY .env`); value-stripping checks pass. A pre-shell hook in each harness, wired by `install.sh`."
+cli = ["agt secret-guard"]
+skills = []
+works_in = "C Ag Dsh"
+
+[[tool]]
+name = "skill-sauce"
+group = "steer"
+summary = "Layers your own prompt or script onto any skill when the Skill tool loads it, without editing the skill: one folder per skill in your sauce home. A Claude Code hook, wired by `install.sh`."
+cli = ["agt skill-sauce"]
+skills = []
+works_in = "C"
 
 # --- Keep going
 
@@ -320,9 +407,9 @@ works_in = "C Cu"
 [[tool]]
 name = "end-session"
 group = "wrap-up"
-summary = "Ends the Claude Code process, on an explicit request only."
+summary = "Ends the Claude Code process, on an explicit request only. In Cursor it says a chat cannot be closed that way."
 skills = ["end-session"]
-works_in = "C"
+works_in = "C Cu"
 
 [[tool]]
 name = "session hooks"
@@ -347,7 +434,7 @@ group = "learn"
 summary = "Finds redundant reads, excess tool calls and bloated context in a transcript."
 cli = ["agt sessions review"]
 skills = ["session-review"]
-works_in = "C"
+works_in = "C Cu"
 
 [[tool]]
 name = "tool-registry"
@@ -363,6 +450,77 @@ group = "act"
 summary = "Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only)."
 skills = ["skill-manager"]
 works_in = "C Cu Cx"
+
+[[tool]]
+name = "park"
+group = "wrap-up"
+summary = "Parks a session thread for later and recalls it by topic or time: a small parking lot plus a graveyard for stale ideas, in one JSON file in the park home folder."
+cli = ["agt park", "park"]
+skills = ["parked-ideas"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "projects"
+group = "steer"
+summary = "Machine-local registry of Tiago's projects: unique short code, roots, optional icon and colour; cwd lookup for other tools."
+cli = ["agt projects"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "grilling"
+group = "talk"
+summary = "Interviews the person about a plan or decision in rounds over a design tree, each question with a recommended answer, until nothing is left assumed. `grill-me` is its slash-command alias."
+skills = ["grilling", "grill-me"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "polish-prompt"
+group = "talk"
+summary = "Sharpens a raw prompt before it runs: restates the intent, asks one round about the gaps (a full grilling with `--deep`), and returns a prompt ready to copy."
+skills = ["polish-prompt"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "sentry"
+group = "act"
+summary = "Fetches a Sentry issue and its latest event (exception, app frames, breadcrumbs, request) through the Sentry API with the person's own token."
+skills = ["sentry"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "download-video"
+group = "reach"
+summary = "Downloads a video from YouTube, Instagram, Reddit, X or any other yt-dlp site to a file, with its metadata and a provenance note. Browser cookies only when asked; a Reddit CDN fallback."
+skills = ["download-video"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "transcribe-video"
+group = "reach"
+summary = "Turns a video into an LLM-ready package: timestamped transcript, keyframes from scene cuts plus a density floor, numbered contact sheets, and one timeline."
+skills = ["transcribe-video"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "browser-use"
+group = "reach"
+summary = "Headless, throwaway browsing through the upstream `browser-use` CLI: open, inspect, click, fill and screenshot pages that need no real login."
+skills = ["browser-use"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "vendor-inspector"
+group = "reach"
+summary = "Reads a dependency's real source in `vendor/` or `node_modules/` before code uses its API, so signatures are checked rather than guessed."
+skills = ["vendor-inspector"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "audit-skill"
+group = "learn"
+summary = "Audits one skill for drift (contradictions, duplicated rules, step-number scars, dangling references) and proposes a rewrite that accounts for every rule."
+skills = ["audit-skill"]
+works_in = "C Cu Cx Ag Dsh"
 
 # --- Skills: which engines' skill dirs install.sh links each into.
 
@@ -408,8 +566,26 @@ engines = ["claude"]
 [skill.chrome-as-me]
 engines = ["claude", "cursor", "agy", "dsh"]
 
+[skill.bookmarks]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.chrome-bridge]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
 [skill.whatsapp]
 engines = ["claude", "cursor", "codex", "hermes", "agy", "dsh"]
+
+[skill.gmail]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.gcal]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.drive]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.opc]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.session-waker]
 engines = ["claude", "cursor", "agy", "dsh"]
@@ -430,13 +606,13 @@ engines = ["claude", "cursor", "codex", "agy", "dsh"]   # ChatGPT on the Mac run
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.end-session]
-engines = ["claude"]
+engines = ["claude", "cursor"]
 
 [skill.glue-miner]
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.session-review]
-engines = ["claude"]
+engines = ["claude", "cursor"]
 
 [skill.tool-registry]
 engines = ["claude", "cursor", "agy", "dsh"]
@@ -445,4 +621,34 @@ engines = ["claude", "cursor", "agy", "dsh"]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.add-harness]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.parked-ideas]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.download-video]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.transcribe-video]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.browser-use]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.sentry]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.vendor-inspector]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.grilling]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.grill-me]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.audit-skill]
+engines = ["claude", "cursor", "codex", "agy", "dsh"]
+
+[skill.polish-prompt]
 engines = ["claude", "cursor", "codex", "agy", "dsh"]

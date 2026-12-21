@@ -1,6 +1,6 @@
 # agent-tools
 
-One person, many AI coding sessions at once: Claude Code, Cursor, Codex, on one Mac. These are the tools around the work itself, so that person can **see** what each session is doing, **talk** with it, **keep it going** when it runs out of tokens or context, **wrap it up** cleanly, and **learn** from how sessions went.
+One person, many AI agents at once: Claude Code, Cursor, Codex and others, on one Mac. These tools let those agents do more with fewer tokens. Some work around the sessions, so the person can **see** what each session is doing, **talk** with it, **keep it going** when it runs out of tokens or context, **wrap it up** cleanly, and **learn** from how sessions went. Others give an agent more reach: it can **act** as the person in their own apps, or hand a job to a script instead of spending tokens on it.
 
 CLI: **`agt`**. Shims keep the older command names (`agent-registry`, `session-waker`, …) working on `PATH`.
 
@@ -9,7 +9,9 @@ git clone https://github.com/tjdsneto/agent-tools.git ~/projects/agent-tools
 cd ~/projects/agent-tools && ./install.sh
 ```
 
-macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, builds the Python modules' virtualenvs, and loads the launchd agents.
+macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, wires the module hooks (registry presence, secret-guard, skill-sauce) into the enabled harnesses, builds the Python modules' virtualenvs, and loads the launchd agents. Claude Code presence needs the `claude` CLI on `PATH` during the install (it runs `claude plugin install agent-registry@agent-registry`); without it, the install prints that command to run later. What another person's Mac still needs, and how to check an install on a fresh account, is in `docs/install-acceptance.md`.
+
+To enable tailnet access to the inbox after installation, run `./install.sh --serve-inbox` from the checkout that installed the inbox, on a signed-in Tailscale node with HTTPS enabled. It configures HTTPS ports 8444 (inbox) and 8445 (sandboxed previews) and reloads the inbox LaunchAgent. The base installer uses loopback origins on a fresh install and retains existing tailnet origins on reinstall.
 
 ## The tools
 
@@ -24,6 +26,8 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | registry | Presence for every session: where it runs, its intent and topics, forks, and waking a session by id. Engine hooks keep it current. | `agt registry` | `session-awareness`, `add-harness` | C Cu Cx Ag Dsh |
 | models | Lists the models each enabled harness accepts, and probes one generation. | `agt models` | — | C Cu Cx Ag Dsh |
 | harnesses | The enabled harness registry: roots, engines, providers, and ana project-agent targets. | `agt harnesses` | — | C Cu Cx Ag Dsh |
+| skills | Links agent-tools' skills and the user's own skill folders into every enabled harness, and removes only links it made. | `agt skills` | — | C Cu Cx Ag Dsh H |
+| instructions | Links each enabled harness's global instruction file (CLAUDE.md, AGENTS.md, GEMINI.md) to the copy the user config names, backing up a real file once. | `agt instructions` | — | C Cu Cx Ag Dsh |
 | sessions | List, report on, rename and auto-title sessions; find which session worked on a path, branch or commit; search transcripts by keyword, tool, or host. | `agt sessions` | `session-awareness`, `claude-session-mngr`, `session-locate`, `session-search` | C |
 
 ### Talk — between the person and their sessions
@@ -36,14 +40,40 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | say | A macOS prompt for attention, a choice or short text; can speak. | `agt say` | `agent-say` | C Cu |
 | read | Reads text or a file aloud (Kokoro). | `agt read` | `agent-read` | C Cu |
 | recover-pasted-files | Saves an image or file pasted into the chat as a real file. | — | `recover-pasted-files` | C |
+| grilling | Interviews the person about a plan or decision in rounds over a design tree, each question with a recommended answer, until nothing is left assumed. `grill-me` is its slash-command alias. | — | `grilling`, `grill-me` | C Cu Cx Ag Dsh |
+| polish-prompt | Sharpens a raw prompt before it runs: restates the intent, asks one round about the gaps (a full grilling with `--deep`), and returns a prompt ready to copy. | — | `polish-prompt` | C Cu Cx Ag Dsh |
 
 ### Act — as the person, in their own apps
 
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | browser | Drives the already-running Chrome as the person, logged-in sessions included, over CDP. Installs the upstream browser-harness package; the `browser-harness` shim is the same command. | `agt browser` | `chrome-as-me` | C Cu |
+| bookmarks | Snapshots the person's Chrome bookmarks into a data folder they own, reports dead links and duplicates, and writes approved edits back with Chrome closed (backup first, mass-deletion guard). The `bookmarks` shim is the same command. | `agt bookmarks`, `bookmarks` | `bookmarks` | C Cu Cx Ag Dsh |
+| chrome-bridge | A local daemon plus an unpacked Chrome extension: sends commands into the running Chrome (bookmark tree, count, and single-bookmark create, remove and update) and journals every bookmark change. The `chrome-bridge` shim is the same command. | `agt chrome-bridge`, `chrome-bridge` | `chrome-bridge` | C Cu Cx Ag Dsh |
 | whatsapp | Reads the person's WhatsApp on the Mac: contacts, chats, message search and sync through the `wacli` CLI, and full history and media files from the WhatsApp Desktop data directory (needs Full Disk Access). Read only unless asked to send. | — | `whatsapp` | C Cu Cx H |
+| opc | Reads the person's 1Password through one long-lived tmux shell, so an agent's shells need one approval per cache window instead of a biometric prompt per call. An opt-in `op` shim routes plain `op` reads through it. | `agt opc`, `opc` | `opc` | C Cu Cx Ag Dsh |
+| gmail | Reviews, archives, labels and unsubscribes the person's Gmail over IMAP, each change a logged dry run until `--yes` (the `gmail` shim is the same command; config and data in `$AGT_GMAIL_HOME`). | `agt gmail`, `gmail` | `gmail` | C Cu Cx Ag Dsh |
+| gcal | Reads a merged agenda across the person's Google Calendar accounts and creates, moves, answers or deletes events, each change a logged dry run until `--yes` (the `gcal` shim is the same command; config, token cache and data in `$AGT_GCAL_HOME`). | `agt gcal`, `gcal` | `gcal` | C Cu Cx Ag Dsh |
+| drive | Inventories the person's locally mounted Google Drive accounts read-only (categories, biggest folders and files, duplicate and same-name candidates, native docs) into a report and a draft taxonomy (the `drive` shim is the same command; mounts and reports in `$AGT_DRIVE_HOME`). | `agt drive`, `drive` | `drive` | C Cu Cx Ag Dsh |
 | skill-manager | Multi-harness skill inventory, groupings, and dry-run uninstall via modules/skill-manager (UI is feedback only). | — | `skill-manager` | C Cu Cx |
+| sentry | Fetches a Sentry issue and its latest event (exception, app frames, breadcrumbs, request) through the Sentry API with the person's own token. | — | `sentry` | C Cu Cx Ag Dsh |
+
+### Reach — a capability the agent lacks, handed to a script or CLI
+
+| Tool | What it does | CLI | Skill | Works in |
+|---|---|---|---|---|
+| download-video | Downloads a video from YouTube, Instagram, Reddit, X or any other yt-dlp site to a file, with its metadata and a provenance note. Browser cookies only when asked; a Reddit CDN fallback. | — | `download-video` | C Cu Cx Ag Dsh |
+| transcribe-video | Turns a video into an LLM-ready package: timestamped transcript, keyframes from scene cuts plus a density floor, numbered contact sheets, and one timeline. | — | `transcribe-video` | C Cu Cx Ag Dsh |
+| browser-use | Headless, throwaway browsing through the upstream `browser-use` CLI: open, inspect, click, fill and screenshot pages that need no real login. | — | `browser-use` | C Cu Cx Ag Dsh |
+| vendor-inspector | Reads a dependency's real source in `vendor/` or `node_modules/` before code uses its API, so signatures are checked rather than guessed. | — | `vendor-inspector` | C Cu Cx Ag Dsh |
+
+### Steer — what a session may run and what a skill adds
+
+| Tool | What it does | CLI | Skill | Works in |
+|---|---|---|---|---|
+| secret-guard | Blocks a shell command that would print a secret file's contents into the transcript (`cat .env`, `grep KEY .env`); value-stripping checks pass. A pre-shell hook in each harness, wired by `install.sh`. | `agt secret-guard` | — | C Ag Dsh |
+| skill-sauce | Layers your own prompt or script onto any skill when the Skill tool loads it, without editing the skill: one folder per skill in your sauce home. A Claude Code hook, wired by `install.sh`. | `agt skill-sauce` | — | C |
+| projects | Machine-local registry of Tiago's projects: unique short code, roots, optional icon and colour; cwd lookup for other tools. | `agt projects` | — | C Cu Cx Ag Dsh |
 
 ### Keep going — across token limits, sleep and full context
 
@@ -59,33 +89,36 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | closing-session-sweep | Recaps the session (intent, topics, what finished) and lists loose ends before stopping. | — | `closing-session-sweep` | C Cu |
-| end-session | Ends the Claude Code process, on an explicit request only. | — | `end-session` | C |
+| end-session | Ends the Claude Code process, on an explicit request only. In Cursor it says a chat cannot be closed that way. | — | `end-session` | C Cu |
 | session hooks | Titles the session and plays a sound when a turn ends; deregisters from the waker on exit. | `agt sessions autorename`, `agt sessions stop-sound`, `agt waker-deregister` | — | C |
+| park | Parks a session thread for later and recalls it by topic or time: a small parking lot plus a graveyard for stale ideas, in one JSON file in the park home folder. | `agt park`, `park` | `parked-ideas` | C Cu Cx Ag Dsh |
 
 ### Learn — improve the tools from how sessions went
 
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | glue-miner | Mines transcripts for glue code that keeps being rewritten and commands that keep failing; weekly report. | `agt glue` | `glue-miner` | C Cu (reads Cx transcripts too) |
-| session-review | Finds redundant reads, excess tool calls and bloated context in a transcript. | `agt sessions review` | `session-review` | C |
+| session-review | Finds redundant reads, excess tool calls and bloated context in a transcript. | `agt sessions review` | `session-review` | C Cu |
 | tool-registry | What CLIs, models and skills are actually available in this environment. | `agt tools` | `tool-registry` | C Cu |
+| audit-skill | Audits one skill for drift (contradictions, duplicated rules, step-number scars, dangling references) and proposes a rewrite that accounts for every rule. | — | `audit-skill` | C Cu Cx Ag Dsh |
 
 <!-- tools:end -->
 
 ## How it fits together
 
-- **`manifest.toml`** is the canonical registry: `[enabled]` names the harnesses this machine uses, and `[harness.*]` defines each one's skill roots, instruction file, engines (binary, provider, session env, model adapter) and project-agent folder/format. `install.sh` links skills only for enabled harnesses, `agt models` lists only their engines, the registry/inbox read their providers, and ana reads the same registry through `agt harnesses`; the tables below are generated from the catalog part (`[group.*]`, `[[tool]]`, `[skill.*]`). `tests/test_manifest.sh` fails when it drifts from `skills/`, `agt/agt` or this README.
+- **`manifest.toml`** is the catalog of what agent-tools supports: `[harness.*]` defines each harness's skill root, instruction destination, engines (binary, provider, session env, model adapter) and project-agent folder/format, and the tables below are generated from `[group.*]`, `[[tool]]` and `[skill.*]`. It holds none of the owner's choices. `tests/test_manifest.sh` fails when it drifts from `skills/`, `agt/agt` or this README.
+- **The user config** (`~/.config/agent-tools/config.toml`, see [`modules/skills/README.md`](modules/skills/README.md#config)) holds them: `harnesses` names the harnesses this machine uses, `[[skills.source]]` the owner's own skill folders, and `[instructions]` their instruction files. `agt skills install` links skills only into enabled harnesses, `agt models` lists only their engines, the registry/inbox read their providers, and ana's autopilot reads the same list through `lib/user_config.py` (setup reads it through `agt harnesses`). With no config, `agt skills install` detects the harnesses and writes a starter.
 - **`agt/agt`** dispatches each subcommand to its module. **`shims/`** keep the old names on `PATH`.
 - **`modules/<name>/`** holds a tool's code, tests and design docs (`docs/`). The Python modules have their own `.venv`.
-- **`skills/<name>/SKILL.md`** is what an agent reads; `install.sh` links each into the `skill_root` of every enabled harness it works in (`manifest.toml [harness.*]`), keeping the `[skill.*].engines` list as the per-skill gate.
-- **Engine hooks:** the registry ships a plugin per harness (`modules/registry/plugin/`): Claude Code, Cursor and Codex keep presence current, Antigravity gets an `agy plugin install` plugin with the bundled skill, and DeepSeek Harness mounts a Cordis plugin into every profile including `desktop`. The conversation core is injected at session start where the harness supports it.
+- **`skills/<name>/SKILL.md`** is what an agent reads; `install.sh` runs `agt skills install`, which links each into the `skill_root` of every enabled harness it works in (`manifest.toml [harness.*]`), keeping the `[skill.*].engines` list as the per-skill gate. `install.sh` needs Python 3.11+ and finds it with `scripts/find-python` (`AGT_PYTHON` overrides).
+- **Engine hooks:** the registry ships a plugin per harness (`modules/registry/plugin/`), wired by `install.sh` through `modules/registry/plugin/install`: Claude Code, Cursor and Codex keep presence current, Antigravity gets an `agy plugin install` plugin with the bundled skill, and DeepSeek Harness mounts a Cordis plugin into every profile including `desktop`. The conversation core is injected at session start where the harness supports it.
 - **launchd agents:** inbox delivery and backup, the weekly glue-miner, and the waker's monitor (loaded only while a session is registered).
 
 Architecture: [`docs/superpowers/specs/2026-11-19-agent-tools-design.md`](docs/superpowers/specs/2026-11-19-agent-tools-design.md).
 
 ## Not here
 
-- Machine setup, dotfiles and personal workflow skills live in a private setup repo.
+- Machine setup, dotfiles, and anything that works for only one person (their accounts, their projects, the text of their instructions) live in a private setup repo. The rule for what belongs here: another person could use the tool by changing only a config file they own. Not every tool meets it yet.
 - Assistant personas live in a separate repo.
 - Orchestration rules come from the upstream [maestro](https://github.com/jtsternberg/claude-plugins/tree/main/plugins/maestro) plugin. `conversation` overrides only its parts about talking to the person.
 

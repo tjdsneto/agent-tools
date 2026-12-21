@@ -1,13 +1,13 @@
 ---
 name: session-review
-description: Analyse a Claude Code session transcript for tool usage and context injection events. Surfaces redundant reads, excessive tool calls, and bloated context injections. Works on the current session or any archived session.
+description: Analyse a Claude Code or Cursor session transcript for tool usage. Surfaces redundant reads, excessive tool calls, and, on Claude, context injection events. Works on the current session or any archived session.
 user-invocable: true
 argument-hint: "[--timeline] [session-id-or-keyword]"
 ---
 
 # Session Review
 
-Analyse a transcript to spot excessive tool calls, redundant reads, and context injection bloat.
+Analyse a transcript to spot excessive tool calls, redundant reads, and context injection bloat. Cursor transcripts contribute tool calls and repeated reads. Claude transcripts also contribute hook and context-injection events.
 
 ## Script
 
@@ -18,13 +18,25 @@ agt sessions review <transcript.jsonl> --timeline
 
 ## Current session
 
-The current transcript path is always available in the `system-reminder` context injected at the top of each turn:
+In Claude Code, the current transcript path is in the `system-reminder` context injected at the top of each turn:
 
 ```
 The transcript for this session is stored at: /Users/tjdsneto/.claude/projects/.../<session-id>.jsonl
 ```
 
-Extract that path and run:
+In Cursor, the current chat id is `CURSOR_CONVERSATION_ID`. The transcript is usually:
+
+```
+~/.cursor/projects/<encoded-cwd>/agent-transcripts/<id>/<id>.jsonl
+```
+
+Cursor Agents / Grok Build chats use the same record shape under:
+
+```
+~/.grok/agent-host-daemon/projects/<encoded-cwd>/agent-transcripts/<id>/<id>.jsonl
+```
+
+Extract the path and run:
 
 ```bash
 agt sessions review <transcript-path>
@@ -32,13 +44,11 @@ agt sessions review <transcript-path>
 
 ## Past session
 
-Use `list-sessions` to find the path by date or title keyword:
+Claude Code: `agt sessions list | grep <keyword>`, then pass the `.jsonl` path.
 
-```bash
-agt sessions list | grep <keyword>
-```
+Cursor: `agt sessions search --source cursor <keyword>` prints matching session ids. The transcript path is the same shape as above.
 
-Then pass the `.jsonl` path to the script.
+Then run the review script on that file.
 
 ## Interpreting output
 

@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import urllib.parse
 
@@ -12,11 +13,13 @@ class FakeRun:
 
     def __init__(self, outputs=None, codes=None):
         self.calls = []
+        self.envs = []
         self.outputs = outputs or {}
         self.codes = codes or {}
 
-    def __call__(self, cmd):
+    def __call__(self, cmd, env=None):
         self.calls.append(list(cmd))
+        self.envs.append(env)
         key = tuple(cmd[:3])
         return subprocess.CompletedProcess(cmd, self.codes.get(key, 0), stdout=self.outputs.get(key, ""), stderr="")
 
@@ -95,6 +98,51 @@ def test_run_missing_binary_returns_127():
     res = forking._run(["definitely-not-a-binary-xyz"])
     assert res.returncode == 127
     assert res.stderr
+
+
+ANA_RUN_MARKERS = (
+    "AGENT_REGISTRY_TITLE",
+    "ANA_RUN_DIR",
+    "ANA_SESSION_ID",
+    "ANA_RUN_PID",
+)
+
+
+def _set_ana_run_markers(monkeypatch):
+    monkeypatch.setenv("AGENT_REGISTRY_TITLE", "worker · 0171")
+    monkeypatch.setenv("ANA_RUN_DIR", "/tmp/ana-run-0171")
+    monkeypatch.setenv("ANA_SESSION_ID", "ana-session-0171")
+    monkeypatch.setenv("ANA_RUN_PID", "4242")
+
+
+def _assert_runner_env_stripped(run):
+    assert run.envs, "launcher was not called"
+    for env in run.envs:
+        assert env is not None
+        for key in ANA_RUN_MARKERS:
+            assert key not in env
+
+
+def test_cursor_fork_strips_ana_run_markers_from_launcher_env(tmp_registry, monkeypatch):
+    _set_ana_run_markers(monkeypatch)
+    topics.set_intent("claude", "p", "A")
+    run = FakeRun()
+    forking.fork("claude", "p", "Side", mode="side", brief_text="b", backend="cursor", directory="/proj", run=run)
+    _assert_runner_env_stripped(run)
+    assert os_environ_still_has_markers()
+
+
+def test_herdr_fork_strips_ana_run_markers_from_launcher_env(tmp_registry, monkeypatch):
+    _set_ana_run_markers(monkeypatch)
+    topics.set_intent("codex", "p", "A")
+    run = FakeRun({("herdr", "pane", "split"): json.dumps({"result": {"pane": {"id": "p-9"}}})})
+    forking.fork("codex", "p", "Side", mode="side", brief_text="b", backend="herdr", directory="/proj", run=run)
+    _assert_runner_env_stripped(run)
+    assert os_environ_still_has_markers()
+
+
+def os_environ_still_has_markers():
+    return all(os.environ.get(key) for key in ANA_RUN_MARKERS)
 
 
 def test_herdr_failed_prompt_reports_error(tmp_registry):

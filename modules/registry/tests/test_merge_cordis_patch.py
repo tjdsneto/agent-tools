@@ -127,3 +127,23 @@ def test_entry_point_accepts_a_file_without_appending_index_js(merge_mod, tmp_pa
     entry.parent.mkdir()
     entry.write_text("")
     assert merge_mod.entry_point(entry) == entry.resolve().as_posix()
+
+
+def test_another_modules_insert_survives_both_merges(merge_mod, tmp_path):
+    """Two managed inserts share a profile: each merge replaces only its own."""
+    registry = tmp_path / "registry" / "index.js"
+    guard = tmp_path / "guard" / "index.js"
+    for entry in (registry, guard):
+        entry.parent.mkdir()
+        entry.write_text("")
+    other = {"plugin_id": "secret-guard", "marker": "secret-guard Cordis plugin"}
+    out = merge_mod.merge_cordis_patch(STOCK + "\n" + OTHER_ENTRY, registry)
+    out = merge_mod.merge_cordis_patch(out, guard, **other)
+    out = merge_mod.merge_cordis_patch(out, registry)
+    out = merge_mod.merge_cordis_patch(out, guard, **other)
+    assert "some-stock-plugin" in out
+    assert out.count("id: agent-registry") == 1
+    assert out.count("id: secret-guard") == 1
+    assert out.count("- insert:") == 2
+    assert str(registry.resolve()) in out and str(guard.resolve()) in out
+    assert merge_mod.merge_cordis_patch(out, guard, **other) == out

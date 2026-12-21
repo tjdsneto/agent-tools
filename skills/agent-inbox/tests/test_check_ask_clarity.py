@@ -137,16 +137,135 @@ def test_policy_ask_mentioning_visual_explainer_needs_no_picture():
     assert "visual_without_picture" not in over(r)
 
 
-def test_cold_reader_bad_specimen_misses_context():
+def test_cold_reader_bad_specimen_flags_context_picture_and_jargon():
     # ib-ahep as it was sent: Tiago answered "I don't understand the question and proposal."
     r = run(fixture("ask-cold-reader-bad.json"))
     assert r.returncode == 1, r.stdout
-    assert "context_missing" in over(r)
+    assert {"context_missing", "visual_without_picture", "unexplained_jargon"} <= over(r)
 
 
 def test_cold_reader_good_specimen_passes():
     r = run(fixture("ask-cold-reader-good.json"))
     assert r.returncode == 0, r.stdout
+
+
+def test_diagram_requirement_survives_plain_language_rewrite():
+    data = json.loads(fixture("ask-cold-reader-good.json"))
+    del data["html"]
+    assert over(run(data)) == {"visual_without_picture"}
+    assert run(data, "--attached").returncode == 0
+
+
+def test_design_proposals_without_ui_words_need_a_picture():
+    titles = (
+        "Add a separate schema for video jobs?",
+        "Introduce a thumbnail service?",
+        "Approve a new recovery flow?",
+        "Change who owns retries?",
+    )
+    for title in titles:
+        assert over(run({"title": title, "context": CONTEXT})) == {"visual_without_picture"}, title
+
+
+def test_design_proposal_in_detail_needs_a_picture():
+    data = {
+        "title": "Should the scheduler keep failed jobs?",
+        "detail": "I propose adding a table to keep failed jobs.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+
+
+def test_ownership_transfer_needs_a_picture():
+    data = {
+        "title": "Move retry ownership from the scheduler to the worker?",
+        "detail": "The worker would decide when to retry failed jobs.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+
+
+def test_existing_service_approval_needs_no_picture():
+    data = {
+        "title": "Approve restarting the existing service?",
+        "detail": "The service reads failed jobs from the existing retry table.",
+        "context": CONTEXT,
+    }
+    assert run(data).returncode == 0
+
+
+def test_plain_language_ownership_transfer_needs_a_picture():
+    data = {
+        "title": "Should the worker take over retries from the scheduler?",
+        "detail": "Today the scheduler decides when to retry a job. Under the proposal the worker would make that decision.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+
+
+def test_negated_design_change_needs_no_picture():
+    data = {
+        "title": "Approve restarting the existing service?",
+        "detail": "We do not need to add a table for this restart.",
+        "context": CONTEXT,
+    }
+    assert run(data).returncode == 0
+    data["detail"] += " I propose adding a new service."
+    assert over(run(data)) == {"visual_without_picture"}
+
+
+def test_incidental_parenthetical_does_not_explain_jargon():
+    data = {
+        "title": "Use disposable Postgres for the test run?",
+        "detail": "We tested disposable Postgres (on Friday) and would like to repeat the run.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"unexplained_jargon"}
+    data["detail"] = "We tested disposable Postgres (a temporary database for tests)."
+    assert run(data).returncode == 0
+
+
+def test_jargon_can_be_explained_in_context():
+    data = {
+        "title": "Use disposable Postgres for the test run?",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"unexplained_jargon"}
+    data["context"] += " Disposable Postgres is a temporary test database we can delete afterwards."
+    assert run(data).returncode == 0
+
+
+def test_use_a_new_schema_needs_a_picture():
+    data = {
+        "title": "Should we use a new schema for failed jobs?",
+        "detail": "The proposed schema would store failed jobs in one place.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+    assert run(data, "--attached").returncode == 0
+
+
+def test_before_after_ownership_sentences_need_a_picture():
+    data = {
+        "title": "Can the worker own retries?",
+        "detail": "Today the scheduler owns retries. Under the proposal the worker would own them.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"visual_without_picture"}
+    # Describing today alone, with no proposal sentence, is not a design change.
+    data["detail"] = "Today the scheduler owns retries. It has done so since March."
+    assert run(data).returncode == 0
+
+
+def test_frequency_parenthetical_does_not_explain_jargon():
+    data = {
+        "title": "Use disposable Postgres for the test run?",
+        "detail": "We tested disposable Postgres (twice already) and would like to repeat the run.",
+        "context": CONTEXT,
+    }
+    assert over(run(data)) == {"unexplained_jargon"}
+    data["detail"] = "We tested disposable Postgres, which is a temporary database we delete after the run."
+    assert run(data).returncode == 0
 
 
 def test_autopilot_handover_ask_misses_context():
@@ -159,7 +278,38 @@ def test_autopilot_handover_ask_misses_context():
         "detail": "Item: `/Users/tjdsneto/projects/am-videos/.ana/issues/0391-kokoro-outside-image.md`",
         "control": {"type": "text"},
     }
-    assert "context_missing" in over(run(data))
+    assert {"context_missing", "file_pointer_only"} <= over(run(data))
+
+
+def test_local_file_pointers():
+    for detail in (
+        "Read `~/projects/inbox/report.md`.",
+        "/var/tmp/report.md",
+        "Item: .ana/issues/0001-example.md",
+    ):
+        assert "file_pointer_only" in over(run({"detail": detail})), detail
+
+
+def test_web_links_are_not_local_file_pointers():
+    for detail in (
+        "[Report](https://example.org/docs/report.md)",
+        "[Report](https://example.org/tmp/report.md)",
+        "Item: https://example.org/tmp/report.md",
+    ):
+        assert "file_pointer_only" not in over(run({"detail": detail})), detail
+
+
+def test_prose_compare_summaries_from_reviewed_entry_fail():
+    data = json.loads(fixture("ask-prose-compare-summaries.json"))
+    assert "prose_compare_missing_arms" in over(run(data))
+    # Labelled short arms are acceptable when the entry contains the full wording.
+    data["detail"] = data["detail"].split("Texto completo das quatro respostas:")[0]
+    assert "prose_compare_missing_arms" not in over(run(data))
+
+
+def test_same_comparison_with_full_replies_passes():
+    result = run(fixture("ask-prose-compare-full.json"))
+    assert result.returncode == 0, result.stdout
 
 
 def test_context_field_counts_as_the_layer():
