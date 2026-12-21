@@ -28,10 +28,10 @@ You are the worst judge of what he is missing, because you have the context. So 
 The page is in three layers. He decides from the first. He opens the others only when he wants to remember more or check how.
 
 1. **Visible: what he needs to decide.** The title, summary, and answer choices follow the [Title](#title) rules below.
-2. **Context: what he needs to remember.** The goal of the work. What was tried or decided before, earlier answers included, said again in plain words, never "after B" or "as discussed". The terms he needs, each explained. A diagram when the topic has parts that relate. The inbox shows it folded once it has the `context` field. It is the reintroduction, so it is never empty on a question.
+2. **Context: what he needs to remember.** The goal of the work. What was tried or decided before, earlier answers included, said again in plain words, never "after B" or "as discussed". The terms he needs, each explained. A diagram when the topic has parts that relate. The inbox shows it folded under "Remember the context", right below the summary. It is the reintroduction, so it is never empty on a question.
 3. **Technical: how, for when he wants to check.** Paths, logs, commands, deploy order, rollback. This layer stays short and goes last. Frontmatter dumps and scratchpad never belong here or anywhere.
 
-Where the context layer goes: in the entry's `context` field once the inbox accepts it (agent-tools issue 0111). Until then, open `detail` with it under a `## Context` heading, in the entry's language (`## Contexto` in Portuguese). Put the rest of `detail` after it, under its own heading.
+Where the context layer goes: send the background in the entry's Markdown `context` field. Put the material the decision turns on in `summary` or `detail`. Do not open `detail` with a `## Context` heading. Older entries did that, and the clarity checker still accepts it, but the page folds only the `context` field.
 
 ### Title
 
@@ -140,7 +140,8 @@ cat <<'JSON' | agt inbox ask --engine claude --session-id "$CLAUDE_CODE_SESSION_
 {
   "title": "Merge the registry refactor before the inbox restart?",
   "summary": "The inbox cannot show the updated list of live sessions until it restarts. The agent-tools registry refactor has passed CI and is ready to merge.",
-  "detail": "## Context\n\nThe inbox reads the registry once, when it starts. So after the merge it keeps showing the old list of sessions until it restarts. Restarting before the merge means a second restart later.",
+  "context": "The inbox reads the registry once, when it starts. So after the merge it keeps showing the old list of sessions until it restarts.",
+  "detail": "Restarting before the merge means a second restart later, once the merge lands.",
   "control": {"type": "choice", "options": [
     {"id": "merge", "label": "Merge now, then restart", "recommended": true, "description": "One restart picks up both changes."},
     {"id": "restart", "label": "Restart first, merge after"}
@@ -160,7 +161,8 @@ Controls:
 
 Optional fields:
 
-- `summary` and `detail` render as Markdown. Raw HTML in them is shown as text.
+- `summary`, `context` and `detail` render as Markdown. Raw HTML in them is shown as text.
+- `context` is the context layer. The page shows it folded under "Remember the context", below the summary. The Telegram card does not quote it; it links to the page. On a post, `detail` starts folded under "Details". On a question, `detail` stays open up to 600 characters and folds when longer. `update` accepts `context` too.
 - `html` is a picture shown in a sandboxed frame above the answer (see "Pictures"). Pass a file with `--html-file`.
 - `--attach [NAME=]PATH` (CLI flag, not JSON): store an image, video or audio with the entry; the page shows it. Prefer this for a real screenshot of a UI.
 - `priority`: `normal` (default) waits in the inbox with no push. `urgent` pushes a Telegram card at once, day or night: Telegram is for emergencies, so use it only when something is broken or blocked and cannot wait for him to look. `low` is for posts nobody needs to see soon.
