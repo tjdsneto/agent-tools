@@ -89,6 +89,12 @@ def build_parser() -> argparse.ArgumentParser:
     projects.add_argument("--map", action="append", nargs=2, default=[], metavar=("OLD", "REPO"),
                           help="map an exact removed worktree path to its main repository path")
 
+    registry_projects = sub.add_parser(
+        "backfill-registry-projects",
+        help="preview stored project paths rewritten onto the registered project root",
+    )
+    registry_projects.add_argument("--apply", action="store_true", help="apply the project corrections")
+
     get = sub.add_parser("get")
     get.add_argument("id")
 
@@ -312,6 +318,9 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             return {"matched": store.backfill_activity(conn, apply=args.apply), "applied": args.apply}, EXIT_OK
         elif cmd == "backfill-worktree-projects":
             changes = store.backfill_worktree_projects(conn, dict(args.map), apply=args.apply)
+            return {"changes": changes, "applied": args.apply}, EXIT_OK
+        elif cmd == "backfill-registry-projects":
+            changes = store.backfill_registry_projects(conn, apply=args.apply)
             return {"changes": changes, "applied": args.apply}, EXIT_OK
         elif cmd == "get":
             return store.get_entry(conn, args.id), EXIT_OK

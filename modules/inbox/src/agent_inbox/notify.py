@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 from psycopg.types.json import Jsonb
 
+from agent_inbox import store
+
 LOCAL = ZoneInfo("America/Sao_Paulo")
 
 # Telegram is for emergencies: only urgent entries push. Everything else waits in the inbox.
@@ -321,15 +323,18 @@ def note_answered(entry_id: str, via: str, value, priority: str = "normal") -> N
 
 def urgent_counts(conn, project: str | None = None) -> str:
     """The feed's banner: urgent entries still waiting on Tiago, per engine. project narrows it to one project."""
+    scoped = None if project is None else store.stored_projects_for(conn, project)
+    if project is not None and not scoped:
+        return ""
     rows = conn.execute(
         """
         SELECT engine, count(*) AS n FROM entries
         WHERE priority = 'urgent' AND engine IS NOT NULL
           AND ((kind = 'ask' AND state = 'open') OR (kind = 'post' AND state = 'unread'))
-          AND (%(project)s::text IS NULL OR project = %(project)s)
+          AND (%(projects)s::text[] IS NULL OR project = ANY(%(projects)s))
         GROUP BY engine
         """,
-        {"project": project},
+        {"projects": scoped},
     ).fetchall()
     counts = {row["engine"]: row["n"] for row in rows}
     parts = [f"{counts[name]} from {name}" for name in ("claude", "codex", "cursor") if counts.get(name)]
