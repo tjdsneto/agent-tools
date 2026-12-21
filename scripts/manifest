@@ -74,6 +74,17 @@ def registry(m, all_harnesses=False):
     return {"enabled": enabled, "harnesses": harnesses, "engines": engines}
 
 
+def instruction_sources():
+    """The user config's instruction files, or {} when it names none or they do not parse.
+
+    Shell installers read the TSV only for its harness names; `config check` reports a bad entry."""
+    config_file = user_config.config_path()
+    try:
+        return user_config.instruction_files(user_config.load(config_file), config_file)
+    except (user_config.ConfigError, AttributeError, TypeError, ValueError, OSError, RuntimeError):
+        return {}
+
+
 def cmd_harnesses(m, args):
     if "--json" in args or "--tsv" not in args:
         import json
@@ -82,8 +93,7 @@ def cmd_harnesses(m, args):
     # TSV for shell installers: harness, enabled, personal root (the skill root again),
     # skill root, instruction, instruction source (from the user config), capabilities.
     enabled = set(enabled_harness_names(m))
-    config_file = user_config.config_path()
-    sources = user_config.instruction_files(user_config.load(config_file), config_file)
+    sources = instruction_sources()
     for harness, spec in m.get("harness", {}).items():
         if "--all" not in args and harness not in enabled:
             continue

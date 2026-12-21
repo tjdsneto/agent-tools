@@ -116,4 +116,9 @@ printf 'harnesses = ["cursor", "unknown-harness"]\n' > "$CONFIG"
 "$ROOT/scripts/manifest" harnesses --json | python3 -c \
   'import json, sys; assert json.load(sys.stdin)["enabled"] == ["cursor"]'
 
+# A bad [instructions] entry must not cost the hook installers their harness list.
+printf 'harnesses = ["cursor"]\ninstructions = "not-a-table"\n' > "$CONFIG"
+[ "$("$ROOT/scripts/manifest" harnesses --tsv | cut -f1)" = cursor ] \
+  || { echo "FAIL harnesses --tsv broke on a bad [instructions]"; exit 1; }
+
 echo "OK test_manifest"
