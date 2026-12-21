@@ -5,8 +5,17 @@ import os
 import psycopg
 import pytest
 
-from agent_inbox import db, topics
+from agent_inbox import db, store as inbox_store, topics
 from agent_inbox.reach import Reach
+
+
+@pytest.fixture(autouse=True)
+def isolated_project_registry(monkeypatch, tmp_path_factory):
+    """Tests do not read the machine's live project registry."""
+    store = tmp_path_factory.mktemp("projects") / "registry.json"
+    store.write_text('{"version": 1, "projects": []}\n')
+    monkeypatch.setenv("AGT_PROJECTS_STORE", str(store))
+    inbox_store.clear_mapping_caches()
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +71,9 @@ def inbox_db(monkeypatch):
         conn = psycopg.connect(TEST_DSN, autocommit=True)
     except psycopg.OperationalError as e:
         pytest.fail(f"test store unreachable ({TEST_DSN}): {e}. Run Task 0 of the plan.")
-    conn.execute("DROP TABLE IF EXISTS reviews, artifacts, events, entries, ops CASCADE")
+    conn.execute(
+        "DROP TABLE IF EXISTS reviews, artifacts, events, entry_aliases, id_counters, entries, ops CASCADE"
+    )
     conn.close()
     return TEST_DSN
 

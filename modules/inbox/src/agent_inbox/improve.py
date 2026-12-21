@@ -515,6 +515,7 @@ def _launch_and_attach(
 
 def request_improve(conn: psycopg.Connection, entry_id: str, feedback: str | None = None) -> dict[str, Any]:
     """Record a new improve round and start a detached crafter run."""
+    entry_id = store.canonical_id(conn, entry_id)
     advance_entry(conn, entry_id)
     clean_feedback = (feedback or "").strip() or None
     launch_token = uuid.uuid4().hex
@@ -556,6 +557,7 @@ def advance_entry(conn: psycopg.Connection, entry_id: str) -> str | None:
     restart: tuple[int, str | None, str] | None = None
     with conn.transaction():
         row = store._row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         imp = copy.deepcopy(row.get("improve") or {})
         status = imp.get("status")
         rounds = list(imp.get("rounds") or [])

@@ -56,7 +56,7 @@ def run(payload, runtime, poll=poll_inbox, clock=time.time, window=WINDOW_SECOND
 		if config.get("active") is not True:
 			return "inactive", {}
 		entry_id = config["entry_id"]
-		if not re.fullmatch(r"ib-[A-Za-z0-9-]{1,128}", entry_id):
+		if not re.fullmatch(r"(?:ib-[A-Za-z0-9]{4}|(?:x|[a-z]{2,3})-[qi][1-9][0-9]*)", entry_id, flags=re.I):
 			return "invalid-marker", {}
 		armed_at = float(config["armed_at"])
 		deadline = float(config["deadline"])

@@ -159,9 +159,16 @@ def _serve_frame() -> None:
 
 
 def run(poll: float = 5.0) -> None:
+    from agent_inbox.boot import ready
+    from agent_inbox.migrate_ids import apply_on_start
+    # Bind HTTP first so the shipper's 30-second check can pass while ids migrate.
+    # `/` answers 200; other routes wait until the store is consistent.
+    ready.clear()
+    conn = db.connect()
     _serve_http()
     _serve_frame()
-    conn = db.connect()
+    apply_on_start(conn)
+    ready.set()
     conn.execute(f"LISTEN {NOTIFY_CHANNEL}")
     try:
         while True:

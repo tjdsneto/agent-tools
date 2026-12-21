@@ -3,9 +3,11 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 
-from agent_registry import cursor_chats, launch, ops, session_state, store, usage
+import uuid
+
+from agent_registry import archive, cursor_chats, launch, ops, session_state, store, usage
 from agent_registry.constants import END_TOMBSTONE_SECONDS, HEARTBEAT_SECONDS
-from agent_registry.models import normalize_text, now_iso
+from agent_registry.models import Session, normalize_text, now_iso, resolve_provider
 
 
 def _heartbeat_seconds() -> int:
@@ -430,7 +432,88 @@ def _child_session_ids(parent_session_id: str) -> list[tuple[str, str]]:
     ]
 
 
-def end(agent_type: str, session_id: str, *, cascade: bool = True) -> dict:
+def _cursor_archive_has(session_id: str) -> bool:
+    try:
+        for event in archive.read_events():
+            sess = event.get("session") or {}
+            if sess.get("agent_type") == "cursor" and sess.get("session_id") == session_id:
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _live_registry_id(agent_type: str, session_id: str) -> str | None:
+    try:
+        for sess in store.load().sessions:
+            if sess.agent_type == agent_type and sess.session_id == session_id:
+                return sess.registry_id
+    except Exception:
+        return None
+    return None
+
+
+def _archive_unregistered_cursor(
+    session_id: str,
+    *,
+    directory: str | None = None,
+    model: str | None = None,
+) -> dict:
+    """Record a Cursor chat that ended before any hook registered it.
+
+    Print-mode `--resume` can deliver `sessionEnd` with no earlier `sessionStart`.
+    The live board stays empty; the archive still gets the chat.
+    """
+    live_id = _live_registry_id("cursor", session_id)
+    if live_id:
+        try:
+            ops.unregister(live_id)
+        except ops.UnknownRegistryIdError:
+            pass
+        except Exception:
+            return {"ok": False, "reason": "unregister_failed"}
+        return {"ok": True, "reason": "archived_live"}
+    folder = (
+        normalize_text(directory)
+        or cursor_chats.chat_directory(session_id)
+        or "unknown"
+    )
+    title = _resolve_title("cursor", session_id, None)
+    ts = now_iso()
+    sess = Session(
+        registry_id=str(uuid.uuid4()),
+        session_id=session_id,
+        agent_type="cursor",
+        directory=folder,
+        parent_session_id=cursor_chats.parent_agent_id(session_id),
+        status="idle",
+        summary="",
+        issue=None,
+        pr=None,
+        branch=None,
+        goflow_timer_id=None,
+        registered_at=ts,
+        last_ping=ts,
+        updated_at=ts,
+        model=normalize_text(model),
+        title=title,
+        provider=resolve_provider("cursor", None),
+    )
+    with store.hold_lock():
+        if _cursor_archive_has(session_id):
+            return {"ok": True, "reason": "already_archived"}
+        archive.append_session(sess, reason="unregister")
+    return {"ok": True, "reason": "archived_unregistered"}
+
+
+def end(
+    agent_type: str,
+    session_id: str,
+    *,
+    cascade: bool = True,
+    directory: str | None = None,
+    model: str | None = None,
+) -> dict:
     if cascade:
         for child_type, child_id in _child_session_ids(session_id):
             end(child_type, child_id, cascade=True)
@@ -438,6 +521,10 @@ def end(agent_type: str, session_id: str, *, cascade: bool = True) -> dict:
         session_state.write_tombstone(agent_type, session_id, ended_at=now_iso())
     st = session_state.read_state(agent_type, session_id)
     if not st:
+        if agent_type == "cursor":
+            return _archive_unregistered_cursor(
+                session_id, directory=directory, model=model
+            )
         return {"ok": True, "reason": "no_sidecar"}
     registry_id = st.get("registry_id")
     if registry_id:

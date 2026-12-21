@@ -1403,9 +1403,11 @@ def _project_choice(qs: dict, cookie_header: str | None, projects: list[str] = (
     if asked == ALL_PROJECTS:
         return None, f"{PROJECT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax"
     if asked:
+        asked = store.picker_key(asked) or asked
         # Quoted: a path may hold a space or a semicolon, which would end the cookie.
         return asked, f"{PROJECT_COOKIE}={quote(asked, safe='')}; Path=/; Max-Age={GROUP_MAX_AGE}; SameSite=Lax"
     value = unquote(_cookie(cookie_header, PROJECT_COOKIE) or "")
+    value = store.picker_key(value) or value
     return (value if value in projects else None), None
 
 
@@ -1691,10 +1693,18 @@ def _suggested(row: dict) -> str:
     return f'<span class="sg">Suggested: <span>{_esc(label)}</span></span>'
 
 
+def _mapped_project_name(project: str | None) -> str:
+    """The name the picker uses for this stored path: registry name, Other, or folder name."""
+    if not project:
+        return ""
+    key = store.picker_key(project) or project
+    return store.picker_label(key)
+
+
 def _who(row: dict) -> str:
     asker = row.get("asker") or {}
     project = asker.get("project")
-    return Path(project).name if project else (asker.get("script") or "")
+    return _mapped_project_name(project) if project else (asker.get("script") or "")
 
 
 _ORIGIN_ICON = {
@@ -1732,7 +1742,7 @@ def _session_pill(entry: dict, *, detail: bool = False) -> str:
     if detail:
         project = session.get("project") or asker.get("agent_project")
         if not project and asker.get("project"):
-            project = Path(asker["project"]).name
+            project = _mapped_project_name(asker["project"])
         age = _ago(session.get("last_ping"))
         seen = f"Seen {age}" if age else "Last seen unknown"
         details = " · ".join([*(_esc(bit) for bit in (session.get("title"), project) if bit),
@@ -1776,12 +1786,8 @@ def _avatar_project_path(row: dict) -> str | None:
 
 def _registry_icon(row: dict) -> tuple[str | None, str | None]:
 	"""Optional (icon, colour) from the agent-tools project registry."""
-	try:
-		from agent_projects import project_for_path
-	except ImportError:
-		return None, None
 	path = _avatar_project_path(row) or _avatar_name(row)
-	project = project_for_path(path)
+	project = store._registry_match(path)
 	if not project:
 		return None, None
 	icon = project.get("icon")
@@ -1880,28 +1886,41 @@ def _bar(
 
 
 def _project_labels(projects: list[str]) -> dict[str, str]:
-    """Each project's name in the picker: the folder name, or parent/name when two projects share it."""
-    names = [Path(path).name or path for path in projects]
-    return {
-        path: (f"{Path(path).parent.name}/{name}" if names.count(name) > 1 else name)
+    """Each picker key's name: the registry name, Other, or the folder name (parent/name on a clash)."""
+    names = [store.picker_label(path) for path in projects]
+    folder = {
+        path: (f"{Path(path).parent.name}/{name}" if names.count(name) > 1 and path != store.OTHER_PROJECT else name)
         for path, name in zip(projects, names)
     }
+    return folder
 
 
 def _project_picker(qs: dict, projects: list[str], base: str = "/") -> str:
-    """The bar's project picker: All projects, then every project with an entry, most recently active first.
+    """The bar's project picker: All projects, registered projects, then unregistered ones.
 
     It submits to base, the feed or an entry page, and keeps the tab's filters. The server remembers the
     pick and drops it from the address, so every tab and page after it lists that project."""
     project = _query_value(qs, "project")
+    if project:
+        project = store.picker_key(project) or project
     if project and project not in projects:
         projects = [project, *projects]
     labels = _project_labels(list(projects))
     hidden = "".join(f'<input type="hidden" name="{key}" value="{_esc(value)}">' for key, value in _view(qs).items())
-    opts = f'<option value="{ALL_PROJECTS}"{"" if project else " selected"}>All projects</option>' + "".join(
-        f'<option value="{_esc(path)}"{" selected" if path == project else ""}>{_esc(labels[path])}</option>'
-        for path in projects
-    )
+    registered = [path for path in projects if store.picker_group(path) == "registered"]
+    unregistered = [path for path in projects if store.picker_group(path) != "registered"]
+
+    def options(paths: list[str]) -> str:
+        return "".join(
+            f'<option value="{_esc(path)}"{" selected" if path == project else ""}>{_esc(labels[path])}</option>'
+            for path in paths
+        )
+
+    opts = f'<option value="{ALL_PROJECTS}"{"" if project else " selected"}>All projects</option>'
+    if registered:
+        opts += f'<optgroup label="Registered">{options(registered)}</optgroup>'
+    if unregistered:
+        opts += f'<optgroup label="Unregistered">{options(unregistered)}</optgroup>'
     on = " on" if project else ""
     return (
         f'<form class="proj{on}" method="get" action="{_esc(base)}">{hidden}'
@@ -1949,7 +1968,7 @@ def _card(
     # The about line comes from the question's source; a post shows its project and topic path instead.
     source = row.get("source") if row["kind"] == "ask" else None
     project = (row.get("asker") or {}).get("project") if not source else None
-    meta = " · ".join(_esc(bit) for bit in (Path(project).name if project else "", said) if bit)
+    meta = " · ".join(_esc(bit) for bit in (_mapped_project_name(project), said) if bit)
     unread = " unread" if row["kind"] == "post" and row["state"] == "unread" else ""
     path = grouping.path_of(row)
     ctx = grouping.context(path) if (
@@ -2160,14 +2179,15 @@ def _activity_page(rows: list[dict], qs: dict, counts: tuple[int, int], projects
     for row in rows:
         when = _local(row["created_at"])
         groups = days.setdefault(when.date(), {})
-        groups.setdefault(row["project"], []).append(row)
+        groups.setdefault(store.picker_key(row["project"]) or row["project"], []).append(row)
     labels = _project_labels(projects)
     sections = []
     for groups in days.values():
         first = next(iter(groups.values()))[0]
         sections.append(f'<section class="day"><h2>{_esc(_day(first["created_at"]))}</h2>')
         for project, runs in groups.items():
-            label = labels.get(project, "Unknown project")
+            key = store.picker_key(project) or project
+            label = labels.get(key, labels.get(project, "Unknown project"))
             failed = sum(run["failed"] for run in runs)
             count = f'{len(runs)} {"run" if len(runs) == 1 else "runs"} · {failed} failed'
             links = "".join(
@@ -2641,7 +2661,7 @@ def _entry_page(
     created = entry.get("created_at")
     # Each piece wraps as a unit, so a narrow screen never splits "3 min / ago".
     project = (entry.get("asker") or {}).get("project")
-    project_name = Path(project).name if project and not reach.origin_session_id(entry) else ""
+    project_name = _mapped_project_name(project) if project and not reach.origin_session_id(entry) else ""
     bits = (project_name, _clock(created), _ago(created))
     meta = " · ".join(f'<span class="nw">{_esc(bit)}</span>' for bit in bits if bit)
     # An urgent entry already carries the Urgent chip.
@@ -2966,8 +2986,11 @@ def _topics_page(
 
 def tab_counts(conn, project: str | None = None) -> tuple[int, int]:
     """Counts for To answer (open questions answerable now) and Updates (unread posts)."""
-    where_proj = " AND project = %s" if project else ""
-    params = (project,) if project else ()
+    scoped = store.stored_projects_for(conn, project) if project else None
+    if project and not scoped:
+        return (0, 0)
+    where_proj = " AND project = ANY(%s)" if scoped else ""
+    params = (scoped,) if scoped else ()
     row = conn.execute(
         f"""
         SELECT
@@ -2988,10 +3011,13 @@ def new_since_count(conn, since: datetime | None, project: str | None = None) ->
     """Active entries created after `since`, scoped to `project` when picked."""
     if since is None:
         return 0
-    where_proj = " AND project = %s" if project else ""
+    scoped = store.stored_projects_for(conn, project) if project else None
+    if project and not scoped:
+        return 0
+    where_proj = " AND project = ANY(%s)" if scoped else ""
     params: list = [since, list(ACTIVE_STATES)]
-    if project:
-        params.append(project)
+    if scoped:
+        params.append(scoped)
     row = conn.execute(
         f"""
         SELECT count(*) AS n FROM entries
@@ -3008,6 +3034,10 @@ def dismiss(conn, entry_id: str) -> None:
     """Clear an entry from the feed. A report is archived. An open question is withdrawn, so its waiter
     and the waiting count clear (hiding it alone would leave it open). Any other question is marked
     dismissed: it leaves the feed and stays in History."""
+    try:
+        entry_id = store.canonical_id(conn, entry_id)
+    except NotFoundError:
+        raise NotFoundError(f"no entry {entry_id}")
     row = conn.execute("SELECT id, kind, state, delivery FROM entries WHERE id = %s", (entry_id,)).fetchone()
     if row is None:
         raise NotFoundError(f"no entry {entry_id}")
@@ -3059,6 +3089,19 @@ class InboxHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
+        from agent_inbox.boot import ready
+        if not ready.is_set():
+            if method == "GET" and path == "/":
+                self._html(
+                    200,
+                    "<!doctype html>\n<meta charset=\"utf-8\">\n"
+                    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+                    "<title>Inbox</title>\n"
+                    "<p>Updating inbox entry ids.</p>\n",
+                )
+                return
+            self._bytes(503, b"inbox is updating entry ids", "text/plain; charset=utf-8")
+            return
         if method == "GET" and path in _ICONS:
             filename, content_type = _ICONS[path]
             self._bytes(200, (_ICON_DIR / filename).read_bytes(), content_type)
@@ -3080,7 +3123,7 @@ class InboxHandler(BaseHTTPRequestHandler):
             since, seen_cookie = _seen_choice(self.headers.get("Cookie"))
             with db.connect() as conn:
                 from agent_inbox.notify import urgent_counts
-                projects = store.list_projects(conn)
+                projects = store.list_picker_projects(conn)
                 project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
                 qs = _scoped(qs, project)
                 if _query_value(qs, "activity") == "1":
@@ -3109,7 +3152,7 @@ class InboxHandler(BaseHTTPRequestHandler):
                 if tree is not None:
                     views = topic_graph.build(tree, store.entry_states(conn, topic_graph.asked_entries(tree)))
                 # The outline is every project's; the counts, like every tab's, are the picked project's.
-                project, _ = _project_choice({}, self.headers.get("Cookie"), store.list_projects(conn))
+                project, _ = _project_choice({}, self.headers.get("Cookie"), store.list_picker_projects(conn))
                 new_n = new_since_count(conn, since, project)
                 since_info = (new_n, _hour(since)) if (since and new_n > 0) else None
                 self._html(200, _topics_page(views, finished, counts=tab_counts(conn, project), since=since_info), cookie=cookie)
@@ -3134,6 +3177,11 @@ class InboxHandler(BaseHTTPRequestHandler):
     def _artifact_text(self, entry_id: str, name: str) -> None:
         """Bounded UTF-8 text from the entry's stored artifacts only; never reads disk."""
         with db.connect() as conn:
+            try:
+                entry_id = store.canonical_id(conn, entry_id)
+            except NotFoundError:
+                self._bytes(404, b"not found", "text/plain; charset=utf-8")
+                return
             result = artifacts.read_text_preview(conn, entry_id, name)
         if result is None:
             self._bytes(404, b"not found", "text/plain; charset=utf-8")
@@ -3157,10 +3205,16 @@ class InboxHandler(BaseHTTPRequestHandler):
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         sort, cookie = _sort_choice(qs or {}, self.headers.get("Cookie"))
         with db.connect() as conn:
-            projects = store.list_projects(conn)
+            projects = store.list_picker_projects(conn)
             project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
             view = _scoped(view, project)
             spec = _feed_spec(view, sort)
+            canonical = store.canonical_id(conn, entry_id)
+            if canonical != entry_id:
+                query = urlencode([(k, v) for k, values in (qs or {}).items() for v in values], doseq=True)
+                self._redirect(f"/e/{quote(canonical)}" + (f"?{query}" if query else ""))
+                return
+            entry_id = canonical
             # Check the feed before opening marks a report read, so the entry keeps its place in it.
             pre_entry = store.get_entry(conn, entry_id)
             if pre_entry.get("class") == "activity":
@@ -3216,6 +3270,7 @@ class InboxHandler(BaseHTTPRequestHandler):
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         try:
             with db.connect() as conn:
+                entry_id = store.canonical_id(conn, entry_id)
                 if action == "answer":
                     entry = store.get_entry(conn, entry_id)
                     values = form.get("value") or []
@@ -3289,7 +3344,7 @@ class InboxHandler(BaseHTTPRequestHandler):
                 from agent_inbox.notify import urgent_counts
                 group, _ = _group_choice(view, self.headers.get("Cookie"))
                 sort, _ = _sort_choice(view, self.headers.get("Cookie"))
-                projects = store.list_projects(conn)
+                projects = store.list_picker_projects(conn)
                 project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
                 view = _scoped(view, project)
                 rows, next_cursor = load_feed_page(conn, view, sort)

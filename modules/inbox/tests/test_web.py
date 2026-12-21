@@ -2087,7 +2087,7 @@ def test_every_feed_row_and_entry_page_shows_copyable_id_outside_row_anchor(conn
     _, feed = _get(http, "/")
     items = re.findall(r'<li class="item">.*?</li>', feed, flags=re.S)
     cluster_item = next(item for item in items if b1["id"] in item)
-    assert re.findall(r'class="copy-id" data-copy="(ib-[^"]+)"', cluster_item) == [b1["id"], b2["id"]]
+    assert re.findall(r'class="copy-id" data-copy="([^"]+)"', cluster_item) == [b1["id"], b2["id"]]
 
     # Entry page header meta line uses the same copy control and includes the clipboard fallback.
     _, entry_page = _get(http, f"/e/{ask['id']}")

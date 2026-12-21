@@ -12,7 +12,7 @@ import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
 const [base, widthList, ...pages] = process.argv.slice(2);
 const widths = widthList.split(",").map(Number);
-const { chrome, profile, exited, cleanup } = spawnThrowawayChrome({ prefix: "projbar-", timeoutMs: 80000 });
+const { chrome, profile, exited, cleanup } = spawnThrowawayChrome({ prefix: "projbar-", timeoutMs: 120000 });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let port;

@@ -140,6 +140,8 @@ def main(argv: list[str] | None = None) -> int:
     p_end = sub.add_parser("end")
     p_end.add_argument("--type", required=True, dest="agent_type")
     p_end.add_argument("--session-id", required=True)
+    p_end.add_argument("--directory", default=None)
+    p_end.add_argument("--model", default=None)
 
     p_self = sub.add_parser("self")
     p_self.add_argument("--type", required=True, dest="agent_type")
@@ -414,7 +416,12 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             **addr,
         }
     if cmd == "end":
-        return "end", {"agent_type": args.agent_type, "session_id": args.session_id}
+        return "end", {
+            "agent_type": args.agent_type,
+            "session_id": args.session_id,
+            "directory": args.directory,
+            "model": args.model,
+        }
     if cmd == "self":
         return "self", {"agent_type": args.agent_type, "session_id": args.session_id}
     if cmd == "summarize":
