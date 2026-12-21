@@ -160,4 +160,4 @@ This round spent more than a few short turns: D's nested interactive seed, then 
 - **Still-running process:** PTY transcript kept. Print resume succeeded while that interactive process was alive. Tested works in CLI.
 - **Hours/days old:** still deferred on C.
 
-IDE-origin ids remain item 0080.
+IDE-origin ids are recorded in [cursor-ide-resume-experiments.md](cursor-ide-resume-experiments.md).

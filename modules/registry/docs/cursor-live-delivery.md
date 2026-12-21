@@ -2,7 +2,7 @@
 
 **Question:** Can inbox (or another agent) deliver a message into an already-open Cursor IDE chat, keyed by that chat's real conversation id?
 
-**Finding (bounded search on this machine):** No supported inbound path into an existing IDE/Agents chat was found. Wake stays a headless `cursor-agent --resume <id> --force -p <msg>`. That is not delivery into the visible transcript. Do not claim impossibility forever — only that the surfaces below do not offer it on the versions tested.
+**Finding (bounded search on this machine):** No supported inbound path into an existing IDE/Agents chat was found. Wake stays a headless `cursor-agent --resume <id> --force -p <msg>`. That is not delivery into the visible transcript. Do not claim impossibility forever — only that the surfaces below do not offer it on the versions tested. The 2026-12-21 live IDE resume matrix is in [cursor-ide-resume-experiments.md](cursor-ide-resume-experiments.md).
 
 ## Versions probed
 
