@@ -19,6 +19,9 @@ OPS_KEY = "entry_ids_v1"
 REGISTRY_OPS_KEY = "entry_ids_v1_registry"
 PG_DUMP = "/opt/homebrew/opt/postgresql@17/bin/pg_dump"
 BACKUP_DIR = Path.home() / ".local/share/agent-inbox/backups"
+# Held for the whole apply, and by each create while it chooses an id.
+# A create during backup or rewrite then waits, and cannot leave a leftover `ib-` row.
+ID_LOCK = 7_204_167
 
 
 def needs_migration(conn: psycopg.Connection) -> bool:
@@ -31,6 +34,18 @@ def needs_migration(conn: psycopg.Connection) -> bool:
 def already_applied(conn: psycopg.Connection) -> bool:
     row = conn.execute("SELECT value FROM ops WHERE key = %s", (OPS_KEY,)).fetchone()
     return bool(row and (row["value"] or {}).get("applied"))
+
+
+def lock_ids(conn: psycopg.Connection) -> None:
+    conn.execute("SELECT pg_advisory_lock(%s)", (ID_LOCK,))
+
+
+def unlock_ids(conn: psycopg.Connection) -> None:
+    conn.execute("SELECT pg_advisory_unlock(%s)", (ID_LOCK,))
+
+
+def lock_ids_xact(conn: psycopg.Connection) -> None:
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (ID_LOCK,))
 
 
 def _parse_new(entry_id: str) -> tuple[str, int] | None:
@@ -334,17 +349,38 @@ def run_preview(conn: psycopg.Connection) -> str:
 
 
 def run_apply(conn: psycopg.Connection, *, take_backup: bool = True) -> dict[str, Any]:
-    if already_applied(conn) and not needs_migration(conn):
-        files = finish_registry(conn)
-        return {"renumbered": 0, "already": True, "registry_files": files}
-    mapping = plan(conn)
-    backup_path = None
-    if take_backup and needs_migration(conn):
-        backup_path = backup(conn)
-    result = apply(conn, mapping)
-    if backup_path is not None:
-        result["backup"] = str(backup_path)
-    return result
+    lock_ids(conn)
+    try:
+        if already_applied(conn) and not needs_migration(conn):
+            files = finish_registry(conn)
+            return {"renumbered": 0, "already": True, "registry_files": files}
+        backup_path = None
+        if take_backup and needs_migration(conn):
+            # Backup first, then plan: a create that waited on the lock is not in the dump,
+            # and is not missed by a plan taken before the dump.
+            backup_path = backup(conn)
+        renumbered = 0
+        registry_files = 0
+        # A create that did not take the lock can still insert `ib-` during apply.
+        # Keep planning until none remain, so start-up does not mark the store ready
+        # with old ids and a second start is not required.
+        for _ in range(8):
+            if not needs_migration(conn):
+                break
+            result = apply(conn, plan(conn))
+            renumbered += result["renumbered"]
+            registry_files += result["registry_files"]
+        else:
+            if needs_migration(conn):
+                raise StoreError("id migration left old ids after repeated apply")
+        if needs_migration(conn):
+            raise StoreError("id migration left old ids")
+        result = {"renumbered": renumbered, "registry_files": registry_files}
+        if backup_path is not None:
+            result["backup"] = str(backup_path)
+        return result
+    finally:
+        unlock_ids(conn)
 
 
 def apply_on_start(conn: psycopg.Connection) -> dict[str, Any] | None:

@@ -208,6 +208,68 @@ def test_http_root_answers_while_ids_migrate(conn, tmp_path, monkeypatch):
         server.server_close()
 
 
+def test_create_during_apply_waits_then_gets_new_id(conn, tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from agent_inbox import db
+
+    root = _seed_linked(conn, tmp_path, monkeypatch)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_backup(c):
+        entered.set()
+        assert release.wait(10)
+        return Path("/tmp/agent-inbox-0167-fake-backup.sql")
+
+    monkeypatch.setattr(migrate_ids, "backup", slow_backup)
+    applied = {}
+
+    def run():
+        other = db.connect()
+        try:
+            applied["result"] = migrate_ids.run_apply(other, take_backup=True)
+        finally:
+            other.close()
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    assert entered.wait(10)
+    created = {}
+
+    def create():
+        other = db.connect()
+        try:
+            created["entry"] = store.create_entry(
+                other, "ask", validate_request({"title": "during apply", "control": CHOICE}, "ask"),
+                engine="claude", session_id="s-during", cwd=str(root),
+            )
+        finally:
+            other.close()
+
+    creator = threading.Thread(target=create)
+    creator.start()
+    time.sleep(0.3)
+    assert creator.is_alive()
+    assert "entry" not in created
+    release.set()
+    worker.join(15)
+    creator.join(15)
+    assert not worker.is_alive() and not creator.is_alive()
+    assert applied["result"]["renumbered"] == 4
+    assert created["entry"]["id"] == "at-q4"
+    leftover = conn.execute("SELECT count(*) AS n FROM entries WHERE id LIKE 'ib-%'").fetchone()["n"]
+    assert leftover == 0
+    assert migrate_ids.needs_migration(conn) is False
+    nxt = store.create_entry(
+        conn, "ask", validate_request({"title": "after apply", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-after", cwd=str(root),
+    )
+    assert nxt["id"] == "at-q5"
+    assert migrate_ids.apply_on_start(conn) is None
+
+
 def test_second_start_changes_nothing(conn, tmp_path, monkeypatch):
     _seed_linked(conn, tmp_path, monkeypatch)
     migrate_ids.apply_on_start(conn)

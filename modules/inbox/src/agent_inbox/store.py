@@ -466,36 +466,27 @@ def create_entry(
     # Until the one-time renumber, keep old ids. After merge the CLI already loads this
     # code, while live rows are still `ib-…` and the old service is still running.
     # Taking a project number here would steal `1` from the oldest historical entry.
-    from agent_inbox.migrate_ids import needs_migration
-    if needs_migration(conn):
-        for _ in range(ID_ATTEMPTS):
-            params["id"] = new_id()
-            with conn.transaction():
-                row = _insert_entry(conn, params)
-                if row:
-                    artifacts.save(conn, row["id"], files or [])
+    # The lock is shared with apply: a create during start-up waits, then sees a
+    # migrated store and takes a new id, so apply cannot leave that row as `ib-`.
+    from agent_inbox.migrate_ids import lock_ids_xact, needs_migration
+    for _ in range(ID_ATTEMPTS):
+        with conn.transaction():
+            lock_ids_xact(conn)
+            if needs_migration(conn):
+                params["id"] = new_id()
+            else:
+                params["id"] = allocate_id(conn, code_for_project(params["project"], cwd), kind)
+            row = _insert_entry(conn, params)
             if row:
-                entry = get_entry(conn, row["id"])
-                topics.note(
-                    "asked" if kind == "ask" else "posted", entry["id"], path,
-                    engine=engine, session_id=session_id, title=entry["title"],
-                )
-                return entry
-        raise StoreError("could not allocate an entry id")
-    code = code_for_project(params["project"], cwd)
-    with conn.transaction():
-        params["id"] = allocate_id(conn, code, kind)
-        row = _insert_entry(conn, params)
-        if not row:
-            raise StoreError("could not allocate an entry id")
-        artifacts.save(conn, row["id"], files or [])
-    entry = get_entry(conn, row["id"])
-    # The connection autocommits, so the insert is committed before the note names it.
-    topics.note(
-        "asked" if kind == "ask" else "posted", entry["id"], path,
-        engine=engine, session_id=session_id, title=entry["title"],
-    )
-    return entry
+                artifacts.save(conn, row["id"], files or [])
+        if row:
+            entry = get_entry(conn, row["id"])
+            topics.note(
+                "asked" if kind == "ask" else "posted", entry["id"], path,
+                engine=engine, session_id=session_id, title=entry["title"],
+            )
+            return entry
+    raise StoreError("could not allocate an entry id")
 
 
 def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
