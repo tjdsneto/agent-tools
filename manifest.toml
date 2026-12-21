@@ -413,7 +413,7 @@ works_in = "C Cu"
 [[tool]]
 name = "end-session"
 group = "wrap-up"
-summary = "Ends the Claude Code process, on an explicit request only. In Cursor it says a chat cannot be closed that way."
+summary = "Ends the Claude Code process, on an explicit request only. In a Cursor CLI chat it ends that chat's agent process; in the Cursor IDE it says the chat cannot be closed that way."
 skills = ["end-session"]
 works_in = "C Cu"
 
