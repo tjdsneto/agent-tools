@@ -89,7 +89,7 @@ To enable tailnet access to the inbox after installation, run `./install.sh --se
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | closing-session-sweep | Recaps the session (intent, topics, what finished) and lists loose ends before stopping. | — | `closing-session-sweep` | C Cu |
-| end-session | Ends the Claude Code process, on an explicit request only. | — | `end-session` | C |
+| end-session | Ends the Claude Code process, on an explicit request only. In Cursor it says a chat cannot be closed that way. | — | `end-session` | C Cu |
 | session hooks | Titles the session and plays a sound when a turn ends; deregisters from the waker on exit. | `agt sessions autorename`, `agt sessions stop-sound`, `agt waker-deregister` | — | C |
 | park | Parks a session thread for later and recalls it by topic or time: a small parking lot plus a graveyard for stale ideas, in one JSON file in the park home folder. | `agt park`, `park` | `parked-ideas` | C Cu Cx Ag Dsh |
 
