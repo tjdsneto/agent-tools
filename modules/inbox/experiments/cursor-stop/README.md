@@ -56,5 +56,6 @@ It uses the existing `agt inbox poll` command and requires macOS or Linux with P
 ## Experiment result
 
 See [CLI evidence](cli-evidence.md) for the installed versions, the offline CLI attempt, and the
-remaining live proof. The test suite includes the hook-to-Inbox CLI integration against the test
+remaining live proof. See [IDE evidence](ide-evidence.md) for the attended classic and Agents/Glass
+two-chat matrix. The test suite includes the hook-to-Inbox CLI integration against the test
 store.
