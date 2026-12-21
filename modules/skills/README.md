@@ -14,7 +14,7 @@ Each line is `<kind> <name> <dest> -> <target>  (<reason>)`, where kind is `crea
 `$XDG_CONFIG_HOME/agent-tools/config.toml`, default `~/.config/agent-tools/config.toml`, read by `lib/user_config.py`. With no config, `install` detects the harnesses (a binary on `PATH`, or the parent of a skill root exists) and writes a starter. It never rewrites an existing config, file or symlink.
 
 ```toml
-harnesses = ["claude", "cursor"]       # names from manifest.toml [harness.*]
+harnesses = ["claude", "cursor"]       # names from manifest.toml [harness.*]; leave it out and none is enabled
 
 [harness.claude]                       # optional: a different skill root on this machine
 skill_root = "~/elsewhere/skills"
@@ -25,6 +25,7 @@ engines = ["claude"]                   # optional; omitted = every enabled harne
 ```
 
 - agent-tools' own skills go where `[skill.<name>].engines` in `manifest.toml` says.
+- A config without `harnesses` enables no harness, so `install` would remove every link it made; `scripts/manifest config check` and `agt skills install` warn about it. The starter always writes the key.
 - A harness with `user_sources = false` in the manifest (Hermes) takes a source only when the source's `engines` names it. Hermes is linked only when its skill root exists.
 - In a source, only `<name>/SKILL.md` folders count; names starting with `.` and folders without a `SKILL.md` are ignored.
 - The first provider of a name wins at each destination; the later one is skipped with a warning naming both paths.

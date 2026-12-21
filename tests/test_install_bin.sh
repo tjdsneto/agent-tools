@@ -4,6 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FIXTURE="$(mktemp -d)"
 trap 'rm -rf "$FIXTURE"' EXIT
+# The fixture PATH below has no Python 3.11; hand find-python this machine's.
+AGT_PYTHON="$("$ROOT/scripts/find-python")"
+export AGT_PYTHON
 export HOME="$FIXTURE/home"
 export XDG_CONFIG_HOME="$HOME/.config"
 unset AGT_OPC_HOME
@@ -12,10 +15,12 @@ export PATH="$FIXTURE/stubs:/usr/bin:/bin"
 REPO="$FIXTURE/repo"
 BIN="$AGENT_TOOLS_BIN_DIR"
 
-mkdir -p "$REPO/scripts" "$REPO/modules" "$BIN" "$FIXTURE/stubs"
+mkdir -p "$REPO/scripts" "$REPO/modules/skills" "$BIN" "$FIXTURE/stubs"
 cp -R "$ROOT/install.sh" "$ROOT/agt" "$ROOT/shims" "$REPO/"
 cp -R "$ROOT/modules/opc" "$REPO/modules/"
+cp "$ROOT/scripts/find-python" "$REPO/scripts/"
 printf '#!/usr/bin/env bash\nprintf "unused\\n"\n' > "$REPO/scripts/manifest"
+printf 'print("skills linker stub")\n' > "$REPO/modules/skills/skills.py"
 for command in launchctl tailscale session-waker; do
   printf '#!/usr/bin/env bash\nexit 99\n' > "$FIXTURE/stubs/$command"
 done

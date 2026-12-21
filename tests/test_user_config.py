@@ -116,6 +116,7 @@ def test_unresolvable_or_relative_root_is_rejected_by_both(home):
 
 def test_unexpandable_instruction_and_source_paths_are_errors(home):
     cfg = {
+        "harnesses": ["claude"],
         "instructions": {"claude": "~nonexistent_agt_review_user/CLAUDE.md"},
         "skills": {"source": [{"path": "~nonexistent_agt_review_user/skills"}]},
     }
@@ -123,6 +124,15 @@ def test_unexpandable_instruction_and_source_paths_are_errors(home):
     assert len(errors) == 2 and warnings == [], (errors, warnings)
     assert errors[0].startswith("[instructions].claude: ")
     assert errors[1].startswith("skills.source #1.path: ")
+
+
+def test_missing_harnesses_key_warns(home):
+    # An omitted key enables nothing (agent-tools 0121 review); say so instead of going quiet.
+    errors, warnings = config.validate(MANIFEST, {"skills": {"source": []}}, home / "config.toml", home)
+    assert errors == [] and len(warnings) == 1 and warnings[0].startswith("harnesses: missing"), warnings
+    assert config.enabled_harnesses(MANIFEST, {}, home) == []
+    assert config.validate(MANIFEST, {"harnesses": []}, home / "config.toml", home) == ([], [])
+    assert config.missing_harnesses(None) is None
 
 
 def test_write_starter_never_overwrites(home):

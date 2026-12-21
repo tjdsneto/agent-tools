@@ -18,7 +18,7 @@ ENABLED="$("$ROOT/scripts/manifest" harnesses --tsv | cut -f1 | tr '\n' ' ')"
 
 chmod +x "$HOOK"
 if [[ " $ENABLED " != *" claude "* ]]; then
-  echo "skill-sauce: Claude Code not enabled in manifest.toml; nothing to wire"
+  echo "skill-sauce: Claude Code not enabled in the agent-tools user config; nothing to wire"
   exit 0
 fi
 # skill-extra-sauce-hook is this hook's earlier name; an install that still runs it gets this one instead.

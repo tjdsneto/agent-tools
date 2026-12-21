@@ -15,9 +15,9 @@ def _enabled_harnesses(manifest: dict, root) -> set[str]:
     """The harnesses the user config enables, read through ROOT/lib/user_config.py.
 
     A standalone copy without that file, or a config it cannot read, falls back to
-    manifest.toml [enabled]."""
+    every harness manifest.toml defines."""
     from pathlib import Path
-    fallback = set(manifest.get("enabled", {}).get("harnesses", []))
+    fallback = set(manifest.get("harness", {}))
     lib = Path(root) / "lib" / "user_config.py"
     if not lib.is_file():
         return fallback

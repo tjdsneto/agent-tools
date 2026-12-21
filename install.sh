@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh — link agt + shims into ~/.local/bin; symlink skills; refresh launchd templates.
+# install.sh — link agt + shims into ~/.local/bin; link skills (agt skills); refresh launchd templates.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BIN_DIR="${AGENT_TOOLS_BIN_DIR:-$HOME/.local/bin}"
@@ -130,6 +130,9 @@ case "${1:-}" in
     ;;
 esac
 
+# agt skills and the manifest need Python 3.11+ (tomllib); stop before linking anything without it.
+PY="$("$ROOT/scripts/find-python")" || exit 1
+
 mkdir -p "$BIN_DIR"
 link_bin "$ROOT/agt/agt"
 for s in agent-registry session-waker claude-budget session-report active-sessions \
@@ -143,28 +146,11 @@ done
 . "$ROOT/modules/opc/lib/install-shim.sh"
 opc_install_shim "$ROOT" "$BIN_DIR"
 
-# link_skill <name> <dest roots...>
-link_skill() {
-  local name="$1"; shift
-  local src="$ROOT/skills/$name"
-  [ -d "$src" ] || return 0
-  for dest_root in "$@"; do
-    mkdir -p "$dest_root/$name"
-    ln -sfn "$src/SKILL.md" "$dest_root/$name/SKILL.md"
-    # Bundle refs/scripts if present
-    for bundled in references scripts CORE.md; do
-      [ -e "$src/$bundled" ] && ln -sfn "$src/$bundled" "$dest_root/$name/$bundled"
-    done
-    echo "skill $name -> $dest_root/$name"
-  done
-}
-
-# Skills: manifest.toml [enabled] + [harness.*] say which enabled skill roots get each one
-# (Hermes only when installed).
-skill_lines="$("$ROOT/scripts/manifest" skills)"
-while IFS=$'\t' read -r -a fields; do
-  link_skill "${fields[@]}"
-done <<< "$skill_lines"
+# Skills: agt skills links agent-tools' own skills where [skill.*].engines says, and the
+# user's own folders (the user config's [[skills.source]]), into each enabled harness. It
+# removes only links it made or an old linker left, and never touches a real file. A
+# failed link is reported but does not stop the rest of the install.
+"$PY" "$ROOT/modules/skills/skills.py" install || echo "warning: agt skills install reported a problem (see above)" >&2
 # maestro is Justin Sternberg's plugin (maestro@jtsternberg). Claude gets it as a plugin;
 # Cursor links its skills straight from the marketplace clone, so there is no copy to drift.
 MAESTRO="$HOME/.claude/plugins/marketplaces/jtsternberg/plugins/maestro/skills"
@@ -187,23 +173,6 @@ case $maestro_rc in
   1) echo "warning: maestro's conduct changed the parts conversation overrides; run skills/conversation/scripts/check-maestro" ;;
   2) echo "warning: maestro's conduct not found; conversation's override has nothing to check" ;;
 esac
-# Retired skills: drop their old links, but only ones that point into this repo.
-for pair in topic-awareness:conversation visual-ask:agent-inbox; do
-  old="${pair%%:*}"; new="${pair##*:}"
-  for root in "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.codex/skills"; do
-    removed=0
-    for link in "$root/$old"/*; do
-      if [ -L "$link" ] && [ "$(readlink "$link")" = "$ROOT/skills/$old/$(basename "$link")" ]; then
-        rm -f "$link"
-        removed=1
-      fi
-    done
-    if [ "$removed" = 1 ]; then
-      rmdir "$root/$old" 2>/dev/null || true
-      echo "removed $root/$old (replaced by $new)"
-    fi
-  done
-done
 
 # Hooks that live in their modules: each installer wires the enabled harnesses it serves and
 # keeps every other hook in those harnesses' settings. registry/plugin gives sessions their

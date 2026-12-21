@@ -50,8 +50,7 @@ class Action(NamedTuple):
 
 
 def _accepts_user_sources(spec: dict) -> bool:
-    # personal_skills is the key's old name; manifest.toml still uses it until the switch-over.
-    return spec.get("user_sources", True) is not False and spec.get("personal_skills", True) is not False
+    return spec.get("user_sources", True) is not False
 
 
 def _skill_names(folder: Path) -> list[str]:
@@ -675,6 +674,8 @@ def main(argv: list[str], root: Path | None = None) -> int:
                 for error in errors:
                     print(f"agt skills: {config_file}: {error}", file=sys.stderr)
                 return 1
+            if missing := user_config.missing_harnesses(cfg):
+                print(f"warning: {config_file}: {missing}", file=sys.stderr)
         wants, warnings = collect(manifest, cfg, config_file, root, home)
         path = ledger_path(home=home)
         ledger = load_ledger(path)
