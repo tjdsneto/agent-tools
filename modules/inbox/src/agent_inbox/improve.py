@@ -202,6 +202,9 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
         f"- title: {(entry.get('title') or '')[:MAX_ANA_DOC_CHARS]}",
         f"- summary: {(entry.get('summary') or '')[:MAX_ANA_DOC_CHARS]}",
         "",
+        "### Current context",
+        (entry.get("context") or "(empty)")[:16_000],
+        "",
         "### Current detail",
         (entry.get("detail") or "(empty)")[:16_000],
     ])
@@ -262,8 +265,9 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
     lines.extend([
         "",
         "## Rules and allowed actions",
-        '- Return one JSON object: {"update": {"title": "...", "summary": "...", "detail": "...", "html": "..."}}.',
-        "- The inbox validates and applies the update to this entry. Only title, summary, detail, and html are accepted.",
+        '- Return one JSON object: {"update": {"title": "...", "summary": "...", "context": "...", "detail": "...", "html": "..."}}.',
+        "- The inbox validates and applies the update to this entry. Only title, summary, context, detail, and html are accepted.",
+        "- Put the background a reader who remembers nothing needs in `context`. Do not open `detail` with a `## Context` heading.",
         # The crafter cannot run check-ask-clarity, so the brief carries the limits it measures.
         f"- Keep the title to {clarity.LIMITS['title_characters']} characters or fewer, one line ending in `?` for a question, "
         f"and the summary to {clarity.LIMITS['summary_words']} words or fewer.",
