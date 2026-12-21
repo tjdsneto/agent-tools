@@ -276,24 +276,72 @@ def resolve_transcript(
     return result
 
 
-def registry_kinds(registry_path: Path | None = None) -> dict[str, str]:
-    path = registry_path
-    if path is None:
-        override = (os.environ.get("AGENT_REGISTRY_PATH") or "").strip()
-        path = Path(override) if override else Path.home() / ".local/share/agent-registry/registry.json"
+def _registry_path(registry_path: Path | None = None) -> Path:
+    if registry_path is not None:
+        return registry_path
+    override = (os.environ.get("AGENT_REGISTRY_PATH") or "").strip()
+    return Path(override) if override else Path.home() / ".local/share/agent-registry/registry.json"
+
+
+def _live_rows(registry_path: Path | None = None) -> list[dict[str, Any]]:
+    path = _registry_path(registry_path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return {}
+        return []
     rows = data.get("sessions") if isinstance(data, dict) else None
     if not isinstance(rows, list):
-        return {}
+        return []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _archive_rows() -> list[dict[str, Any]]:
+    from agent_registry import archive
+
+    rows: list[dict[str, Any]] = []
+    try:
+        events = archive.read_events()
+    except Exception:
+        return []
+    for event in reversed(events):
+        session = event.get("session") if isinstance(event, dict) else None
+        if isinstance(session, dict):
+            rows.append(session)
+    return rows
+
+
+def recorded_session(session_id: str) -> dict[str, Any] | None:
+    """Live Cursor row for this id, else the newest archived Cursor row."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return None
+    for row in _live_rows():
+        if str(row.get("session_id") or "").strip() == sid and row.get("agent_type") == "cursor":
+            return row
+    for row in _archive_rows():
+        if str(row.get("session_id") or "").strip() == sid and row.get("agent_type") == "cursor":
+            return row
+    return None
+
+
+def registry_kinds(registry_path: Path | None = None) -> dict[str, str]:
     out: dict[str, str] = {}
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
+    live_ids: set[str] = set()
+    for row in _live_rows(registry_path):
         sid = str(row.get("session_id") or "").strip()
+        if not sid or row.get("agent_type") not in (None, "cursor"):
+            continue
+        live_ids.add(sid)
         kind = normalize_kind(row.get("cursor_chat_kind"))
-        if sid and kind:
+        if kind:
+            out[sid] = kind
+    for row in _archive_rows():
+        sid = str(row.get("session_id") or "").strip()
+        if not sid or sid in live_ids or sid in out:
+            continue
+        if row.get("agent_type") not in (None, "cursor"):
+            continue
+        kind = normalize_kind(row.get("cursor_chat_kind"))
+        if kind:
             out[sid] = kind
     return out

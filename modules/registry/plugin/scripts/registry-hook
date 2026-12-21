@@ -664,6 +664,10 @@ print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "addit
     END_ARGS=(end --type "$HOST" --session-id "$SESSION_ID")
     [[ -n "$CWD" ]] && END_ARGS+=(--directory "$CWD")
     [[ -n "$MODEL" ]] && END_ARGS+=(--model "$MODEL")
+    if [[ "$HOST" == "cursor" ]]; then
+      [[ -n "${CURSOR_VERSION:-}" ]] && END_ARGS+=(--cursor-version "$CURSOR_VERSION")
+      [[ -n "${TRANSCRIPT:-}" ]] && END_ARGS+=(--transcript-path "$TRANSCRIPT")
+    fi
     "$BIN" "${END_ARGS[@]}" >/dev/null 2>&1 || true
     ;;
 esac

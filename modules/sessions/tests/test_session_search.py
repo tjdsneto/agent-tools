@@ -444,6 +444,35 @@ class TestSessionSearch(unittest.TestCase):
         self.assertEqual(hits[0]["store"], "agents")
         self.assertNotIn(str(wrong), hits[0]["paths"])
 
+    def test_agents_kind_survives_after_the_row_is_archived(self):
+        sid = "0b8d0ee4-0712-4031-b302-9baee52bc02c"
+        agents = (
+            self.agents_dir / "Users-tjdsneto-cursor-0080-ws" / "agent-transcripts" / sid / f"{sid}.jsonl"
+        )
+        wrong = (
+            self.cursor_dir / "Users-tjdsneto-cursor-0080-ws" / "agent-transcripts" / sid / f"{sid}.jsonl"
+        )
+        _write_jsonl(agents, [{"role": "user", "message": {"content": "GLASS-0080 seed"}}])
+        _write_jsonl(wrong, [{"role": "user", "message": {"content": "resume-only GLASS-0080"}}])
+        archive = self.registry.with_name("archive.jsonl")
+        archive.write_text(
+            json.dumps({
+                "archived_at": "2026-12-21T19:47:50+00:00",
+                "reason": "unregister",
+                "session": {
+                    "session_id": sid,
+                    "agent_type": "cursor",
+                    "cursor_chat_kind": "agents",
+                },
+            })
+            + "\n",
+            encoding="utf-8",
+        )
+        hits = ss.search_sessions(query="GLASS-0080", sources=["cursor"], dirs=self.dirs, use_rg=False)
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["paths"], [str(agents)])
+        self.assertNotIn(str(wrong), hits[0]["paths"])
+
 
 if __name__ == "__main__":
     unittest.main()

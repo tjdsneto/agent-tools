@@ -175,3 +175,45 @@ def test_cursor_transcript_command_reports_path(tmp_registry, tmp_path, monkeypa
     assert out["path"] == str(agents_path)
     assert out["store"] == "agents"
     assert out["kind"] == "agents"
+
+
+def test_lookup_keeps_kind_after_unregister(tmp_registry, tmp_path, monkeypatch, capsys):
+    classic, agents, _chats, _db = _stores(tmp_path, monkeypatch)
+    agents_path = agents / ENCODED / "agent-transcripts" / AGENTS_ID / f"{AGENTS_ID}.jsonl"
+    wrong = classic / ENCODED / "agent-transcripts" / AGENTS_ID / f"{AGENTS_ID}.jsonl"
+    _jsonl(agents_path, "GLASS-0080")
+    _jsonl(wrong, "resume-only")
+    created = lifecycle.ensure(
+        "cursor", AGENTS_ID, WS, cursor_version="headless", transcript_path=None
+    )
+    assert created["session"]["cursor_chat_kind"] == "agents"
+    lifecycle.end("cursor", AGENTS_ID)
+    assert cli.main(["cursor-transcript", AGENTS_ID]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["kind"] == "agents"
+    assert out["path"] == str(agents_path)
+    assert out["path"] != str(wrong)
+    assert cursor_transcripts.registry_kinds()[AGENTS_ID] == "agents"
+
+
+def test_unregistered_cli_end_records_cli(tmp_registry, tmp_path, monkeypatch):
+    _classic, _agents, chats, _db = _stores(tmp_path, monkeypatch)
+    (chats / "hash" / CLI_ID).mkdir(parents=True)
+    out = lifecycle.end(
+        "cursor",
+        CLI_ID,
+        directory=WS,
+        cursor_version="2026.12.15-99da7c2",
+    )
+    assert out["reason"] == "archived_unregistered"
+    recorded = cursor_transcripts.recorded_session(CLI_ID)
+    assert recorded is not None
+    assert recorded["cursor_chat_kind"] == "cli"
+
+
+def test_unregistered_end_without_signal_stays_unknown(tmp_registry, tmp_path, monkeypatch):
+    _stores(tmp_path, monkeypatch)
+    lifecycle.end("cursor", "no-signal", directory=WS)
+    recorded = cursor_transcripts.recorded_session("no-signal")
+    assert recorded is not None
+    assert recorded.get("cursor_chat_kind") in (None, "")

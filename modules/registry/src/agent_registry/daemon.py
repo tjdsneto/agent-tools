@@ -231,6 +231,8 @@ def _prepare_command(op: str, params: Any):
                 session_id,
                 directory=params.get("directory"),
                 model=params.get("model"),
+                cursor_version=params.get("cursor_version"),
+                transcript_path=params.get("transcript_path"),
             ), None
 
         return run

@@ -150,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     p_end.add_argument("--session-id", required=True)
     p_end.add_argument("--directory", default=None)
     p_end.add_argument("--model", default=None)
+    p_end.add_argument("--cursor-version", default=None)
+    p_end.add_argument("--transcript-path", default=None)
 
     p_self = sub.add_parser("self")
     p_self.add_argument("--type", required=True, dest="agent_type")
@@ -251,15 +253,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "cursor-transcript":
             kind = args.kind
             directory = None
-            if kind is None:
-                try:
-                    for sess in store.load().sessions:
-                        if sess.session_id == args.session_id and sess.agent_type == "cursor":
-                            kind = sess.cursor_chat_kind
-                            directory = sess.directory
-                            break
-                except Exception:
-                    kind = None
+            recorded = cursor_transcripts.recorded_session(args.session_id)
+            if recorded is not None:
+                directory = recorded.get("directory")
+                if kind is None:
+                    kind = recorded.get("cursor_chat_kind")
             print(json.dumps(cursor_transcripts.resolve_transcript(
                 args.session_id, kind=kind, directory=directory
             )))
@@ -458,6 +456,8 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "session_id": args.session_id,
             "directory": args.directory,
             "model": args.model,
+            "cursor_version": args.cursor_version,
+            "transcript_path": args.transcript_path,
         }
     if cmd == "self":
         return "self", {"agent_type": args.agent_type, "session_id": args.session_id}
