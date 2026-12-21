@@ -67,6 +67,7 @@ def test_telegram_push_links_to_context_without_quoting_it(conn, monkeypatch):
     req = validate_request({
         "title": "Ship it?", "priority": "urgent", "control": {"type": "approve"},
         "context": "Background that belongs on the entry page.",
+        "source": {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"},
     }, "ask")
     entry = store.create_entry(conn, "ask", req, script="fixture")
     push_pending(conn, ui="https://x")

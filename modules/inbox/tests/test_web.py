@@ -1439,6 +1439,7 @@ def test_entry_detail_folding(conn, http, kind, detail, folded):
     request = {"title": "Entry with detail", "detail": detail}
     if kind == "ask":
         request["control"] = CHOICE
+        request["source"] = {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"}
     entry = store.create_entry(conn, kind, validate_request(request, kind), script="fixture")
     status, page = _get(http, f"/e/{entry['id']}")
     assert status == 200
@@ -1455,6 +1456,7 @@ def test_entry_context_folds_links_and_artifacts_below_summary(conn, http, tmp_p
         "summary": "The first run passed.",
         "context": "Read [the notes](artifact:background.md) and [the guide](https://example.com/guide).",
         "control": CHOICE,
+        "source": {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"},
     }, "ask")
     entry = store.create_entry(conn, "ask", req, script="fixture", files=artifacts.to_items([str(notes)], None))
     status, page = _get(http, f"/e/{entry['id']}")

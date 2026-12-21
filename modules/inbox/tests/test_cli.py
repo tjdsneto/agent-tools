@@ -48,6 +48,7 @@ def test_context_roundtrips(inbox_db, monkeypatch, capsys, verb):
     else:
         if verb == "ask":
             payload["control"] = CHOICE
+            payload["source"] = {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"}
         stdin(monkeypatch, payload)
         assert main([verb, "--script", "fixture"]) == EXIT_OK
         eid = out(capsys)["entry"]
