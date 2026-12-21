@@ -33,6 +33,20 @@ environment.
 
 Request JSON on stdin (or `--file`). stdout is one JSON object; diagnostics go to stderr.
 
+## Entry ids
+
+A new entry id is `<project code>-<kind><number>`, for example `at-q42`.
+The code is the agent-tools project registry code of the entry's project when the
+id is assigned. `x` is reserved for a folder that belongs to no registered project.
+`q` is a question and `i` is a post. The number is counted per project, shared by
+questions and posts, starting at 1. An id never changes after it is assigned, even
+if the entry later moves to another project. Lookup ignores case.
+
+The inbox used to give ids like `ib-7k3q`. Those old ids stay as aliases and still
+open the same entry. `agt inbox migrate-entry-ids` prints a preview of the one-time
+renumber. The live inbox applies it once when the service starts, after taking a
+database backup.
+
 Ask and return at once (resume mode):
 
     printf '%s' '{"title":"Which split?","control":{"type":"choice","options":[{"id":"a","label":"Tauri"},{"id":"b","label":"Go tray","recommended":true}]}}' \
@@ -44,11 +58,11 @@ Ask and block (wait mode, default 30 min; on timeout the entry switches to resum
 
 A follow-up returns `{"event":"followup","seq":N,…}`. Reply, then keep waiting:
 
-    agt inbox reply ib-7k3q --text "C breaks the tray"
+    agt inbox reply at-q42 --text "C breaks the tray"
 
 If the follow-up includes a reply command with `--reply-token`, use that command
 so the answer goes back to the Improve round that requested it.
-    agt inbox wait ib-7k3q --after N
+    agt inbox wait at-q42 --after N
 
 For an ana question opened with `--script autopilot --agent <name> --item <id>`,
 More info, Simplify, and Follow up save messages for the next run. Read the
@@ -86,13 +100,13 @@ After checking the preview, repeat with `--apply`.
 
 Answer and manage:
 
-    agt inbox answer ib-7k3q --value b --comment "keep it thin" --via web
-    agt inbox followup ib-7k3q --text "why not C?"
-    printf '%s' '{"detail":"the text he is judging","summary":"the short version"}' | agt inbox update ib-7k3q
+    agt inbox answer at-q42 --value b --comment "keep it thin" --via web
+    agt inbox followup at-q42 --text "why not C?"
+    printf '%s' '{"detail":"the text he is judging","summary":"the short version"}' | agt inbox update at-q42
     agt inbox list            # table; --json for machines
     agt inbox poll            # one JSON line of that list, plus a rev
     agt inbox poll --rev R    # wait until the list changes, or 20s
-    agt inbox get ib-7k3q     # full entry, thread and revisions
+    agt inbox get at-q42      # full entry, thread and revisions. An old ib- id still works.
 
 `poll` takes the same filters as `list` (`--kind`, `--state`, `--project`, `--engine`, `--session-id`, `--limit`) and always prints JSON: `{"rev", "entries"}`. `rev` is an opaque token for that filtered list. Pass it back as `--rev` so the next call waits for a change instead of returning the same list. `--timeout` is seconds (default 20); when it elapses the current list is printed anyway. `--follow` stays open and prints another line only when that filtered list changes. A notify for an entry outside the filter does not count as a change.
 
