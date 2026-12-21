@@ -413,9 +413,9 @@ works_in = "C Cu"
 [[tool]]
 name = "end-session"
 group = "wrap-up"
-summary = "Ends the Claude Code process, on an explicit request only."
+summary = "Ends the Claude Code process, on an explicit request only. In Cursor it says a chat cannot be closed that way."
 skills = ["end-session"]
-works_in = "C"
+works_in = "C Cu"
 
 [[tool]]
 name = "session hooks"
@@ -612,7 +612,7 @@ engines = ["claude", "cursor", "codex", "agy", "dsh"]   # ChatGPT on the Mac run
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.end-session]
-engines = ["claude"]
+engines = ["claude", "cursor"]
 
 [skill.glue-miner]
 engines = ["claude", "cursor", "agy", "dsh"]
