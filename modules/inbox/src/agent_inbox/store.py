@@ -16,10 +16,9 @@ from psycopg.types.json import Jsonb
 from agent_inbox import artifacts, grouping, topics
 from agent_inbox.constants import ASK_LIVE_STATES, CLOSED_STATES, HTML_MAX_BYTES, VIAS
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
-from agent_inbox.ids import new_id
+from agent_inbox.ids import code_for_project, format_id
 from agent_inbox.validate import normalize_source, validate_answer, validate_control, validate_update
 
-ID_ATTEMPTS = 10
 LIST_HIDDEN = ("html", "summary", "detail", "improve")
 NEEDS_BUCKET = (
     "CASE WHEN kind = 'ask' AND state = 'open' THEN 0 "
@@ -278,9 +277,40 @@ def backfill_worktree_projects(
     return changes
 
 
+def canonical_id(conn: psycopg.Connection, entry_id: str) -> str:
+    """The stored id for a current id or an old alias. Lookup ignores case."""
+    if not entry_id or not str(entry_id).strip():
+        raise NotFoundError(f"no entry {entry_id}")
+    key = str(entry_id).strip()
+    row = conn.execute("SELECT id FROM entries WHERE lower(id) = lower(%s)", (key,)).fetchone()
+    if row:
+        return row["id"]
+    alias = conn.execute(
+        "SELECT entry_id FROM entry_aliases WHERE lower(old_id) = lower(%s)",
+        (key,),
+    ).fetchone()
+    if alias:
+        return alias["entry_id"]
+    raise NotFoundError(f"no entry {entry_id}")
+
+
+def allocate_id(conn: psycopg.Connection, code: str, kind: str) -> str:
+    """Take the next number for this project. Call inside the insert transaction."""
+    row = conn.execute(
+        """
+        INSERT INTO id_counters (code, next_n) VALUES (%s, 2)
+        ON CONFLICT (code) DO UPDATE SET next_n = id_counters.next_n + 1
+        RETURNING next_n - 1 AS n
+        """,
+        (code,),
+    ).fetchone()
+    return format_id(code, kind, int(row["n"]))
+
+
 def _row(conn: psycopg.Connection, entry_id: str, *, lock: bool = False) -> dict:
+    canonical = canonical_id(conn, entry_id)
     sql = "SELECT * FROM entries WHERE id = %s" + (" FOR UPDATE" if lock else "")
-    row = conn.execute(sql, (entry_id,)).fetchone()
+    row = conn.execute(sql, (canonical,)).fetchone()
     if row is None:
         raise NotFoundError(f"no entry {entry_id}")
     return row
@@ -432,21 +462,20 @@ def create_entry(
         "expires_at": req.get("expires_at"), "state": state, "topic_path": _jsonb(path),
         "blocker": req.get("blocker"),
     }
-    for _ in range(ID_ATTEMPTS):
-        params["id"] = new_id()
-        with conn.transaction():
-            row = _insert_entry(conn, params)
-            if row:
-                artifacts.save(conn, row["id"], files or [])
-        if row:
-            entry = get_entry(conn, row["id"])
-            # The connection autocommits, so the insert is committed before the note names it.
-            topics.note(
-                "asked" if kind == "ask" else "posted", entry["id"], path,
-                engine=engine, session_id=session_id, title=entry["title"],
-            )
-            return entry
-    raise StoreError("could not allocate an entry id")
+    code = code_for_project(params["project"], cwd)
+    with conn.transaction():
+        params["id"] = allocate_id(conn, code, kind)
+        row = _insert_entry(conn, params)
+        if not row:
+            raise StoreError("could not allocate an entry id")
+        artifacts.save(conn, row["id"], files or [])
+    entry = get_entry(conn, row["id"])
+    # The connection autocommits, so the insert is committed before the note names it.
+    topics.note(
+        "asked" if kind == "ask" else "posted", entry["id"], path,
+        engine=engine, session_id=session_id, title=entry["title"],
+    )
+    return entry
 
 
 def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
@@ -458,7 +487,6 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
         VALUES (%(id)s, %(kind)s, %(post_class)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
                 %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
                 %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s)
-        ON CONFLICT (id) DO NOTHING
         RETURNING id
         """,
         params,
@@ -472,6 +500,7 @@ REVIEW_NOTE_MAX = 4000
 
 def get_entry(conn: psycopg.Connection, entry_id: str) -> dict:
     row = _row(conn, entry_id)
+    entry_id = row["id"]
     events = conn.execute("SELECT * FROM events WHERE entry_id = %s ORDER BY seq", (entry_id,)).fetchall()
     entry = _shape(row, events, artifacts.listing(conn, entry_id))
     entry["review"] = _load_review(conn, entry_id)
@@ -506,7 +535,8 @@ def save_review(
         raise ValidationError("diga o que não funcionou, para as skills")
     kept = [tag for tag in tags if tag in REVIEW_TAGS]
     with conn.transaction():
-        _row(conn, entry_id, lock=True)
+        row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         conn.execute(
             """
             INSERT INTO reviews (entry_id, verdict, note, tags)
@@ -855,6 +885,10 @@ def entry_in_feed(
     exclude_activity: bool = False,
 ) -> bool:
     """Whether `entry_id` matches the given feed filters."""
+    try:
+        entry_id = canonical_id(conn, entry_id)
+    except NotFoundError:
+        return False
     scoped = stored_projects_for(conn, project) if project is not None else None
     built = _entries_where(
         kind=kind, states=states, projects=scoped, engine=engine,
@@ -943,11 +977,24 @@ def related_entries(conn: psycopg.Connection, entry: dict, limit: int = 10) -> l
 
 
 def entry_states(conn: psycopg.Connection, ids: list[str]) -> dict[str, str]:
-    """The current state of each entry the inbox still has, by id. Unknown ids are left out."""
+    """The current state of each entry the inbox still has, by id. Unknown ids are left out.
+    The returned keys are the ids the caller asked for, so an old alias still matches its topic note."""
     if not ids:
         return {}
-    rows = conn.execute("SELECT id, state FROM entries WHERE id = ANY(%s)", (list(ids),)).fetchall()
-    return {row["id"]: row["state"] for row in rows}
+    wanted: dict[str, str] = {}
+    for given in ids:
+        try:
+            wanted[given] = canonical_id(conn, given)
+        except NotFoundError:
+            continue
+    if not wanted:
+        return {}
+    rows = conn.execute(
+        "SELECT id, state FROM entries WHERE id = ANY(%s)",
+        (list(set(wanted.values())),),
+    ).fetchall()
+    by_id = {row["id"]: row["state"] for row in rows}
+    return {given: by_id[canonical] for given, canonical in wanted.items() if canonical in by_id}
 
 
 def _check_via(via: str) -> None:
@@ -976,6 +1023,7 @@ def answer(
     _check_via(via)
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
         if row["state"] not in ("open", "undelivered"):
@@ -1038,6 +1086,7 @@ def answer_blocker(
     take the answer (its errors raise). Another one that cannot (its options differ, its session
     is held, it closed meanwhile) is skipped and stays open, and the result names why."""
     entry = get_entry(conn, entry_id)
+    entry_id = entry["id"]
     others = blocked_with(conn, entry)
     result = answer(conn, entry_id, value, comment=comment, via=via)
     answered, skipped = [entry_id], []
@@ -1073,6 +1122,7 @@ def add_followup(
         raise ValidationError("follow-up text is empty")
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] == "ask" and row["state"] not in ASK_LIVE_STATES:
             raise ConflictError(_closed_message(row))
         if row["kind"] == "post":
@@ -1099,6 +1149,7 @@ def add_reply(
         raise ValidationError("html exceeds 2 MB")
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["state"] in CLOSED_STATES:
             raise ConflictError(f"{entry_id} is {row['state']}")
         body: dict[str, Any] = {"text": text}
@@ -1122,6 +1173,7 @@ def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: li
     fields = validate_update(raw, allow_empty=bool(files))
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] == "ask":
             if row["state"] != "open":
                 raise ConflictError(_closed_message(row))
@@ -1146,11 +1198,13 @@ def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: li
 
 
 def max_event_seq(conn: psycopg.Connection, entry_id: str) -> int:
+    entry_id = canonical_id(conn, entry_id)
     row = conn.execute("SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE entry_id = %s", (entry_id,)).fetchone()
     return int(row["m"]) if row else 0
 
 
 def save_improve(conn: psycopg.Connection, entry_id: str, improve_data: dict) -> None:
+    entry_id = canonical_id(conn, entry_id)
     conn.execute(
         "UPDATE entries SET improve = %s, updated_at = now() WHERE id = %s",
         (Jsonb(improve_data), entry_id),
@@ -1161,6 +1215,7 @@ def revise(conn: psycopg.Connection, entry_id: str, control: Any) -> dict:
     new = validate_control(control)
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
         if row["state"] != "open":
@@ -1173,6 +1228,7 @@ def revise(conn: psycopg.Connection, entry_id: str, control: Any) -> dict:
 def withdraw(conn: psycopg.Connection, entry_id: str, *, note_later: bool = False) -> dict:
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
         if row["state"] != "open":
@@ -1183,13 +1239,15 @@ def withdraw(conn: psycopg.Connection, entry_id: str, *, note_later: bool = Fals
 
 
 def supersede(conn: psycopg.Connection, entry_id: str, *, by: str) -> dict:
-    if by == entry_id:
-        raise ValidationError("an entry cannot supersede itself")
     with conn.transaction():
         newer = _row(conn, by)
+        by = newer["id"]
         if newer["kind"] != "ask":
             raise ValidationError(f"{by} is not a question")
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
+        if entry_id == by:
+            raise ValidationError("an entry cannot supersede itself")
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
         if row["state"] != "open":
@@ -1202,6 +1260,7 @@ def supersede(conn: psycopg.Connection, entry_id: str, *, by: str) -> dict:
 def _post_transition(conn: psycopg.Connection, entry_id: str, allowed_from: tuple[str, ...], to: str) -> dict:
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] != "post":
             raise ValidationError(f"{entry_id} is not an info entry")
         if row["state"] in allowed_from:
@@ -1218,14 +1277,20 @@ def archive(conn: psycopg.Connection, entry_id: str) -> dict:
 
 
 def set_waiter(conn: psycopg.Connection, entry_id: str, pid: int) -> None:
+    entry_id = canonical_id(conn, entry_id)
     conn.execute("UPDATE entries SET waiter_pid = %s, mode = 'wait' WHERE id = %s", (pid, entry_id))
 
 
 def clear_waiter(conn: psycopg.Connection, entry_id: str, pid: int) -> None:
+    try:
+        entry_id = canonical_id(conn, entry_id)
+    except NotFoundError:
+        return
     conn.execute("UPDATE entries SET waiter_pid = NULL WHERE id = %s AND waiter_pid = %s", (entry_id, pid))
 
 
 def switch_to_resume(conn: psycopg.Connection, entry_id: str) -> None:
+    entry_id = canonical_id(conn, entry_id)
     conn.execute("UPDATE entries SET mode = 'resume', waiter_pid = NULL WHERE id = %s", (entry_id,))
 
 
@@ -1236,6 +1301,7 @@ def take_waiter_event(conn: psycopg.Connection, entry_id: str, after: int) -> di
     """
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["state"] in ("answered", "delivered"):
             if row["state"] == "answered":
                 conn.execute("UPDATE entries SET state = 'delivered', updated_at = now() WHERE id = %s", (entry_id,))

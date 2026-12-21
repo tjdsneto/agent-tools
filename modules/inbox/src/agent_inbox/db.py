@@ -117,6 +117,28 @@ MIGRATIONS = (
         """,
         "SELECT 1 WHERE to_regclass('reviews') IS NOT NULL",
     ),
+    (
+        """
+        CREATE TABLE IF NOT EXISTS id_counters (
+            code    text PRIMARY KEY,
+            next_n  integer NOT NULL CHECK (next_n >= 1)
+        )
+        """,
+        "SELECT 1 WHERE to_regclass('id_counters') IS NOT NULL",
+    ),
+    (
+        """
+        CREATE TABLE IF NOT EXISTS entry_aliases (
+            old_id    text PRIMARY KEY,
+            entry_id  text NOT NULL REFERENCES entries (id) ON DELETE CASCADE
+        )
+        """,
+        "SELECT 1 WHERE to_regclass('entry_aliases') IS NOT NULL",
+    ),
+    (
+        "CREATE INDEX IF NOT EXISTS entry_aliases_entry ON entry_aliases (entry_id)",
+        "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'entry_aliases_entry'",
+    ),
 )
 OPS = """
 CREATE TABLE IF NOT EXISTS ops (

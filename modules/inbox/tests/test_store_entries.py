@@ -16,7 +16,8 @@ def make_ask(conn, cwd=None, **over):
 
 def test_create_ask_records_asker_and_opens(conn, tmp_path):
     e = make_ask(conn, cwd=str(tmp_path))
-    assert e["id"].startswith("ib-")
+    from agent_inbox.ids import NEW_ID_RE
+    assert NEW_ID_RE.fullmatch(e["id"])
     assert e["state"] == "open"
     assert e["mode"] == "resume"
     assert e["asker"] == {"engine": "claude", "model": "opus", "session_id": "s-1",

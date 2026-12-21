@@ -73,3 +73,17 @@ CREATE TABLE IF NOT EXISTS ops (
     key   text PRIMARY KEY,
     value jsonb NOT NULL
 );
+
+-- Next number to give in each project. Asks and posts share the counter.
+CREATE TABLE IF NOT EXISTS id_counters (
+    code    text PRIMARY KEY,
+    next_n  integer NOT NULL CHECK (next_n >= 1)
+);
+
+-- Old `ib-xxxx` ids keep resolving after the one-time renumber.
+CREATE TABLE IF NOT EXISTS entry_aliases (
+    old_id    text PRIMARY KEY,
+    entry_id  text NOT NULL REFERENCES entries (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS entry_aliases_entry ON entry_aliases (entry_id);
