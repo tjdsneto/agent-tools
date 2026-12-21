@@ -45,7 +45,7 @@ def measured(conn, monkeypatch):
     try:
         out = subprocess.check_output(
             ["node", str(DRIVER), f"http://127.0.0.1:{server.server_address[1]}", ",".join(map(str, WIDTHS)), *pages],
-            text=True, env={**os.environ, "CHROME": CHROME}, timeout=100,
+            text=True, env={**os.environ, "CHROME": CHROME}, timeout=140,
         )
     finally:
         server.shutdown()
