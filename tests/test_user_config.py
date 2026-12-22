@@ -126,6 +126,20 @@ def test_unexpandable_instruction_and_source_paths_are_errors(home):
     assert errors[1].startswith("skills.source #1.path: ")
 
 
+def test_source_prefix_read(home):
+    path = home / "config.toml"
+    path.write_text('[[skills.source]]\npath = "/a"\nprefix = "amskills"\n[[skills.source]]\npath = "/b"\n')
+    cfg = config.load(path)
+    assert [s.prefix for s in config.sources(cfg, path)] == ["amskills", None]
+
+
+def test_bad_prefix_warns(home):
+    cfg = {"harnesses": ["claude"], "skills": {"source": [{"path": str(home), "prefix": "A:b"}]}}
+    errors, warnings = config.validate(MANIFEST, cfg, home / "config.toml")
+    assert errors == []
+    assert any("skills.source #1.prefix" in warning for warning in warnings), warnings
+
+
 def test_missing_harnesses_key_warns(home):
     # An omitted key enables nothing (agent-tools 0121 review); say so instead of going quiet.
     errors, warnings = config.validate(MANIFEST, {"skills": {"source": []}}, home / "config.toml", home)

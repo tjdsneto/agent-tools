@@ -23,21 +23,24 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from lib import user_config  # noqa: E402
+from modules.skills import generated, naming  # noqa: E402
 
 AGENT_TOOLS = "agent-tools"
 LEDGER_VERSION = 1
 
 
 class Want(NamedTuple):
-    name: str
-    target: Path
+    name: str  # the installed name: the skill's folder name, with its source's prefix if any
+    target: Path  # the source skill folder, or its generated folder
     dest: Path
     harnesses: list[str]
     source: str
+    skill: Path  # the source skill folder
+    generated: bool = False  # target is a generated folder built from skill
 
 
 class Action(NamedTuple):
-    kind: str  # create | noop | adopt | migrate | retarget | skip | remove
+    kind: str  # create | noop | adopt | migrate | retarget | regenerate | skip | remove
     dest: Path
     target: Path | None
     harnesses: list[str]
@@ -47,6 +50,8 @@ class Action(NamedTuple):
     old: Path | None = None
     blocked: bool = False
     replacements: tuple[Action, ...] = ()
+    skill: Path | None = None  # the source skill folder
+    generated: bool = False  # target is a generated folder built from skill
 
 
 def _accepts_user_sources(spec: dict) -> bool:
@@ -92,25 +97,47 @@ def scan_roots(manifest: dict, cfg: dict | None, home: Path) -> dict[str, list[P
 
 
 def adopt_roots(cfg: dict | None, config_file: Path, root: Path) -> list[Path]:
-    """Folders whose skills this tool links: a link into one of them counts as its own."""
-    return [root / "skills"] + [source.path for source in user_config.sources(cfg, config_file)]
+    """Folders whose skills this tool links: a link into one of them counts as its own.
+    Each harness's folder of generated skills counts too."""
+    built = generated.generated_root()
+    harness_dirs = sorted(path for path in built.iterdir() if path.is_dir()) if built.is_dir() else []
+    return [root / "skills"] + [source.path for source in user_config.sources(cfg, config_file)] + harness_dirs
+
+
+def _naming(manifest: dict, harness: str) -> tuple[str, str]:
+    """How a harness names a skill ("folder" or "frontmatter") and the separator its prefix takes."""
+    spec = manifest.get("harness", {}).get(harness, {})
+    return spec.get("skill_name", "frontmatter"), spec.get("prefix_separator", ":")
+
+
+def _renameable(skill: Path) -> bool:
+    try:
+        text = (skill / "SKILL.md").read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return naming.rewrite_name(text, "x") is not None
 
 
 def collect(
     manifest: dict, cfg: dict | None, config_file: Path, root: Path, home: Path,
 ) -> tuple[list[Want], list[str]]:
-    """What should be linked where, and warnings (missing sources, name collisions)."""
+    """What should be linked where, and warnings (missing sources, bad prefixes, name collisions)."""
     warnings: list[str] = []
     enabled = user_config.enabled_harnesses(manifest, cfg, home)
     catalog = manifest.get("harness", {})
     roots = harness_roots(manifest, cfg, home)
+    built = generated.generated_root(home=home)
 
-    # Each provider: its label and folder, and for each skill name the harnesses that take it.
-    providers: list[tuple[str, Path, dict[str, list[str]]]] = []
+    # Each provider: its label, folder and prefix, and for each skill name the harnesses that take it.
+    providers: list[tuple[str, Path, str | None, dict[str, list[str]]]] = []
     skill_dir = root / "skills"
     engines_of = {name: spec.get("engines", []) for name, spec in manifest.get("skill", {}).items()}
+    own_prefix = manifest.get("skills", {}).get("prefix")
+    if own_prefix is not None and not naming.valid_prefix(own_prefix):
+        warnings.append(f"manifest [skills].prefix {own_prefix!r} is not valid; agent-tools skills installed without it")
+        own_prefix = None
     if skill_dir.is_dir():
-        providers.append((AGENT_TOOLS, skill_dir, {
+        providers.append((AGENT_TOOLS, skill_dir, own_prefix, {
             name: list(engines_of.get(name, [])) for name in _skill_names(skill_dir)
         }))
     for raw, source in zip(_raw_source_paths(cfg), user_config.sources(cfg, config_file)):
@@ -118,28 +145,41 @@ def collect(
             problem = "is not a folder" if os.path.lexists(source.path) else "does not exist"
             warnings.append(f"skill source {raw} {problem} ({source.path}); skipped")
             continue
+        if source.prefix is not None and not naming.valid_prefix(source.prefix):
+            warnings.append(f"skill source {raw} has an invalid prefix {source.prefix!r}; skipped")
+            continue
         if source.engines is None:
             harnesses = [h for h in enabled if _accepts_user_sources(catalog.get(h, {}))]
         else:
             harnesses = [h for h in enabled if h in source.engines]
-        providers.append((raw, source.path, {name: harnesses for name in _skill_names(source.path)}))
+        providers.append((raw, source.path, source.prefix,
+                          {name: harnesses for name in _skill_names(source.path)}))
 
     wants: dict[Path, Want] = {}
-    for label, folder, skills in providers:
+    for label, folder, prefix, skills in providers:
         for name, harnesses in skills.items():
-            target = folder / name
+            skill = folder / name
             for harness in harnesses:
                 if harness not in roots:
                     continue
-                dest = roots[harness] / name
+                mode, separator = _naming(manifest, harness)
+                installed = naming.installed_name(name, prefix, separator)
+                is_generated = bool(prefix) and mode != "folder"
+                if is_generated and not _renameable(skill):
+                    message = f"skill {name} ({skill}) has no frontmatter name: to rewrite; not installed in {harness}"
+                    if message not in warnings:
+                        warnings.append(message)
+                    continue
+                target = built / harness / installed if is_generated else skill
+                dest = roots[harness] / installed
                 held = wants.get(dest)
                 if held is None:
-                    wants[dest] = Want(name, target, dest, [harness], label)
-                elif held.target == target:
+                    wants[dest] = Want(installed, target, dest, [harness], label, skill, is_generated)
+                elif held.skill == skill and held.generated == is_generated:
                     if harness not in held.harnesses:
                         held.harnesses.append(harness)
                 else:
-                    message = f"skill {name}: {held.target} wins over {target} ({label}) at {dest}"
+                    message = f"skill {installed}: {held.skill} wins over {skill} ({label}) at {dest}"
                     if message not in warnings:
                         warnings.append(message)
     return list(wants.values()), warnings
@@ -280,11 +320,18 @@ def _usable_replacement(action: Action, legacy: Path) -> bool:
     )
 
 
+def _same_path(a: Path | None, b: Path | None) -> bool:
+    return a is not None and b is not None and os.path.realpath(a) == os.path.realpath(b)
+
+
 def _attach_replacements(
     actions: list[Action], wanted: set[str], scan_roots: dict[str, list[Path]],
 ) -> list[Action]:
     """A removal from a legacy root waits for the link that replaces it in the current root."""
-    planned = {action.dest: action for action in actions if str(action.dest) in wanted}
+    planned: dict[Path, list[Action]] = {}
+    for action in actions:
+        if str(action.dest) in wanted:
+            planned.setdefault(action.dest.parent, []).append(action)
     # A folder can be the legacy root for more than one harness.
     current_roots: dict[Path, set[Path]] = {}
     for folders in scan_roots.values():
@@ -293,9 +340,12 @@ def _attach_replacements(
     for index, action in enumerate(actions):
         if action.kind != "remove" or action.dest.parent not in current_roots:
             continue
+        # The replacement has the same name, or, under a prefix, the same source skill.
+        source = action.skill or action.target
         replacements = tuple(
-            planned[dest] for root in sorted(current_roots[action.dest.parent])
-            if (dest := root / action.dest.name) in planned
+            candidate for root in sorted(current_roots[action.dest.parent])
+            for candidate in planned.get(root, ())
+            if candidate.dest.name == action.dest.name or _same_path(candidate.skill, source)
         )
         if replacements:
             actions[index] = action._replace(
@@ -359,6 +409,11 @@ def _settle(actions: list[Action], scan_roots: dict[str, list[Path]]) -> list[Ac
         for index, action in enumerate(actions):
             if action.kind not in _INSTALLS:
                 continue
+            if action.generated:
+                # apply builds the folder before it links it; what must exist now is the source.
+                if action.skill is None or not (action.skill / "SKILL.md").is_file():
+                    blocks.setdefault(index, f"{action.skill} has no readable SKILL.md to build from; left as it is")
+                continue
             walk = _walk(action.dest / "SKILL.md", overlay)
             if walk.gone is not None:
                 blocks.setdefault(at[walk.gone], f"kept: {action.dest} is read through it")
@@ -386,10 +441,17 @@ def plan(
     roots = [Path(os.path.realpath(root)) for root in adopt_roots]
     actions: list[Action] = []
     wanted = set()
+    # Generated folders a want links: a removal unlinks its own link but keeps these.
+    kept = {os.path.realpath(want.target) for want in wants if want.generated}
+
+    def ours(folder: Path | None) -> bool:
+        return folder is not None and generated.owns(folder) and os.path.realpath(folder) not in kept
+
     for want in wants:
         dest, key = want.dest, str(want.dest)
         wanted.add(key)
         harnesses = list(want.harnesses)
+        first = len(actions)
         symlinked = _symlinked_directory(dest.parent)
         if symlinked is not None:
             actions.append(Action("skip", dest, want.target, harnesses, want.source,
@@ -398,7 +460,10 @@ def plan(
             actions.append(Action("create", dest, want.target, harnesses, want.source, "new"))
         elif dest.is_symlink():
             if _points_at(dest, want.target):
-                if key in owned:
+                if want.generated and not generated.is_current(want.target, want.skill):
+                    actions.append(Action("regenerate", dest, want.target, harnesses, want.source,
+                                          "SKILL.md or its entries changed since it was built"))
+                elif key in owned:
                     actions.append(Action("noop", dest, want.target, harnesses, want.source, "linked"))
                 else:
                     actions.append(Action("adopt", dest, want.target, harnesses, want.source,
@@ -430,23 +495,31 @@ def plan(
                 actions.append(Action(
                     "skip", dest, want.target, harnesses, want.source, f"a real {what} is in the way",
                 ))
+        for index in range(first, len(actions)):
+            actions[index] = actions[index]._replace(skill=want.skill, generated=want.generated)
     for key, entry in owned.items():
         if key in wanted:
             continue
         dest, target = Path(key), Path(entry["target"])
         harnesses = list(entry.get("harnesses", []))
+        extra = {"skill": Path(entry["skill"]) if entry.get("skill") else None,
+                 "generated": bool(entry.get("generated")) and ours(target)}
         symlinked = _symlinked_directory(dest.parent)
         if symlinked is not None:
             actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
-                                  f"skill root passes through symlinked directory {symlinked}", blocked=True))
+                                  f"skill root passes through symlinked directory {symlinked}", blocked=True, **extra))
         elif not os.path.lexists(dest):
-            actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
-                                  "already gone; dropped from the ledger"))
+            if extra["generated"]:
+                actions.append(Action("remove", dest, target, harnesses, entry.get("source"),
+                                      "link already gone; removing its generated folder", **extra))
+            else:
+                actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
+                                      "already gone; dropped from the ledger", **extra))
         elif dest.is_symlink() and _points_at(dest, target):
-            actions.append(Action("remove", dest, target, harnesses, entry.get("source"), "no longer wanted"))
+            actions.append(Action("remove", dest, target, harnesses, entry.get("source"), "no longer wanted", **extra))
         else:
             actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
-                                  "changed since it was linked; dropped from the ledger"))
+                                  "changed since it was linked; dropped from the ledger", **extra))
     # Links an old linker left in a scanned folder that nothing above has dealt with.
     found: dict[str, list[str]] = {}
     blocked_roots: dict[Path, list[str]] = {}
@@ -470,8 +543,12 @@ def plan(
         dest = Path(key)
         if dest.is_symlink():
             if _adoptable(dest, roots):
-                actions.append(Action("remove", dest, _pointed(dest), harnesses, None,
-                                      "left by an old linker; no longer wanted"))
+                pointed = _pointed(dest)
+                marker = generated.read_marker(pointed) if ours(pointed) else None
+                actions.append(Action("remove", dest, pointed, harnesses, None,
+                                      "left by an old linker; no longer wanted",
+                                      generated=marker is not None,
+                                      skill=Path(marker["source"]) if marker and marker.get("source") else None))
             else:
                 actions.append(Action("skip", dest, None, harnesses, None,
                                       f"symlink to {_link_text(dest)}, not made by agt skills"))
@@ -526,12 +603,15 @@ def _migrate_per_file(dest: Path, target: Path, old: Path) -> None:
 
 
 def _entry(action: Action) -> dict:
-    return {
+    entry = {
         "dest": str(action.dest),
         "target": str(action.target),
         "source": action.source,
         "harnesses": list(action.harnesses),
     }
+    if action.generated:
+        entry.update(skill=str(action.skill), generated=True)
+    return entry
 
 
 def _replace_symlink(dest: Path, target: Path) -> None:
@@ -558,9 +638,13 @@ def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = N
             symlinked = _symlinked_directory(action.dest.parent)
             if symlinked is not None:
                 raise OSError(f"skill root passes through symlinked directory {symlinked}")
+            if action.generated and action.kind in ("create", "retarget", "regenerate"):
+                generated.build(action.skill, action.target, action.dest.name)
             if action.kind == "create":
                 action.dest.parent.mkdir(parents=True, exist_ok=True)
                 os.symlink(action.target, action.dest)
+                links.append(_entry(action))
+            elif action.kind == "regenerate":
                 links.append(_entry(action))
             elif action.kind == "retarget":
                 # Re-check right before replacing: the new target must not read through this link.
@@ -586,7 +670,9 @@ def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = N
                     _clear_per_file(action.dest)
                 elif action.dest.is_symlink() and _points_at(action.dest, action.target):
                     os.unlink(action.dest)
-        except OSError as exc:
+                if action.generated and action.target is not None and os.path.lexists(action.target):
+                    generated.remove(action.target)
+        except (OSError, ValueError) as exc:
             # Keep going, so the ledger still records every link that was made.
             print(f"agt skills: {action.kind} {action.dest}: {exc}", file=sys.stderr)
             if failures is not None:
@@ -639,9 +725,12 @@ def save_ledger(path: Path, ledger: dict) -> None:
         raise
 
 
-def _line(action: Action) -> str:
+def _line(action: Action, kind: str | None = None) -> str:
     target = action.target if action.target is not None else "-"
-    return f"{action.kind:<8} {action.dest.name:<28} {action.dest} -> {target}  ({action.reason})"
+    line = f"{kind or action.kind:<8} {action.dest.name:<28} {action.dest} -> {target}  ({action.reason})"
+    if action.generated and action.skill is not None:
+        line += f"  (from {action.skill})"
+    return line
 
 
 USAGE = "usage: agt skills install [--dry-run] | agt skills status"
@@ -686,7 +775,7 @@ def main(argv: list[str], root: Path | None = None) -> int:
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
     for action in actions:
-        line = _line(action)
+        line = _line(action, "stale" if command == "status" and action.kind == "regenerate" else None)
         if command == "status":
             line += f"  source: {action.source or '-'}; harnesses: {', '.join(action.harnesses) or '-'}"
         print(line)

@@ -151,6 +151,41 @@ def collect_roots() -> tuple[list, list]:
     return roots, plugin_summary, warnings
 
 
+# agt skills (modules/skills/generated.py) writes this marker in a folder it generates for a
+# harness that reads a skill's name from SKILL.md. Read here directly, so the skill-manager
+# service does not load the linker's code.
+GENERATED_MARKER = ".agt-source"
+
+
+def generated_source(folder: Path) -> dict | None:
+    """The source skill a generated folder was built from, or None for any other folder.
+
+    ``built_sha256`` is the source SKILL.md hash the folder was built from. ``current`` is
+    whether the folder still matches the source: same SKILL.md hash and same entry list.
+    """
+    try:
+        data = json.loads((folder / GENERATED_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("source"), str):
+        return None
+    source = Path(data["source"])
+    try:
+        current_sha = hashlib.sha256((source / "SKILL.md").read_bytes()).hexdigest()
+        names = sorted(
+            e.name for e in source.iterdir() if e.name != "SKILL.md" and not e.name.startswith(".")
+        )
+    except OSError:
+        return None
+    built = data.get("skill_md_sha256")
+    built = built if isinstance(built, str) else None
+    return {
+        "source": source,
+        "built_sha256": built,
+        "current": built == current_sha and data.get("entries") == names,
+    }
+
+
 def walk_skills(roots: list) -> tuple[list[dict], list[dict]]:
     occurrences: list[dict] = []
     errors: list[dict] = []
@@ -172,15 +207,20 @@ def walk_skills(roots: list) -> tuple[list[dict], list[dict]]:
                 if "SKILL.md" not in files:
                     continue
                 f = p / "SKILL.md"
-                text = f.read_text(errors="replace")
+                # A generated folder is listed as its source skill: name, text, hash.
+                gen = generated_source(p)
+                skill_dir = gen["source"] if gen else p
+                read = skill_dir / "SKILL.md"
+                text = read.read_text(errors="replace")
                 metadata: dict = {}
                 if text.startswith("---"):
                     parts = text.split("---", 2)
                     if len(parts) == 3:
                         metadata, warn = load_skill_frontmatter(parts[1])
                         if warn:
-                            errors.append({"path": str(f), "error": "frontmatter: " + warn[:150]})
-                name = str(metadata.get("name") or p.name)
+                            errors.append({"path": str(read), "error": "frontmatter: " + warn[:150]})
+                # A prefixed link (agt:x -> x) keeps the source folder's name.
+                name = str(metadata.get("name") or skill_dir.resolve().name)
                 description = re.sub(r"\s+", " ", str(metadata.get("description") or "")).strip()
                 user_invocable = metadata.get("user-invocable")
                 model_disabled = bool(metadata.get("disable-model-invocation"))
@@ -205,8 +245,8 @@ def walk_skills(roots: list) -> tuple[list[dict], list[dict]]:
                         "origin": origin,
                         "status": status,
                         "path": str(f),
-                        "canonical": str(f.resolve()),
-                        "hash": hashlib.sha256(text.encode()).hexdigest(),
+                        "canonical": str(read.resolve()),
+                        "hash": (gen and gen["built_sha256"]) or hashlib.sha256(text.encode()).hexdigest(),
                         "excerpt": text[:2200],
                         "excerpt_truncated": len(text) > 2200,
                         "user_invocable": None if user_invocable is None else bool(user_invocable),
@@ -214,6 +254,8 @@ def walk_skills(roots: list) -> tuple[list[dict], list[dict]]:
                         "invocation_means": means,
                         "adapted_fork": adapted,
                         "is_symlink": any(path.is_symlink() for path in (f, p, *p.parents[:depth])),
+                        "generated_from": str(gen["source"]) if gen else None,
+                        "generated_current": bool(gen and gen["current"]),
                     }
                 )
             except Exception as e:  # noqa: BLE001
@@ -249,6 +291,18 @@ def group_by_name(occurrences: list[dict]) -> list[dict]:
     return skills
 
 
+def source_name(name: str, skills_dir: Path) -> str:
+    """name, or name without a leading <prefix>: or <prefix>- when only that is a source skill."""
+    if (skills_dir / name / "SKILL.md").is_file():
+        return name
+    for i, ch in enumerate(name):
+        if ch in ":-" and i and (skills_dir / name[i + 1 :] / "SKILL.md").is_file():
+            return name[i + 1 :]
+        if ch == ":":
+            break
+    return name
+
+
 def enrich_provenance(
     skills: list[dict],
     *,
@@ -280,9 +334,10 @@ def enrich_provenance(
                 fp_cache[key] = None
         return fp_cache[key]
 
+    skills_dir = (tools_root / "skills") if tools_root else AGENT_TOOLS_SKILLS
     for s in skills:
-        name = s["name"]
-        proposed_dir = (tools_root / "skills" / name) if tools_root else (AGENT_TOOLS_SKILLS / name)
+        name = source_name(s["name"], skills_dir)
+        proposed_dir = skills_dir / name
         proposed = None
         proposed_fp = None
         if (proposed_dir / "SKILL.md").is_file():
@@ -313,8 +368,12 @@ def enrich_provenance(
                     "harness": None,
                     "profile": None,
                     "project": None,
+                    "fingerprint_dir": None,
                 },
             )
+            if o.get("generated_from") and o.get("generated_current"):
+                # Its links point into the source; its SKILL.md differs only in name:.
+                row["fingerprint_dir"] = o["generated_from"]
             row["surfaces"].add(o["surface"])
             row["origins"].add(o["origin"])
             if o.get("hash"):
@@ -371,7 +430,8 @@ def enrich_provenance(
         statuses: list[str] = []
         for skill_dir, row in sorted(dest_map.items()):
             p = Path(skill_dir)
-            fp = fingerprint(p) if p.is_dir() else None
+            fp_dir = Path(row["fingerprint_dir"]) if row.get("fingerprint_dir") else p
+            fp = fingerprint(fp_dir) if fp_dir.is_dir() else None
             skill_sha = row.get("skill_sha256") or skill_fs.skill_md_sha(p)
             tree_diff = skill_fs.compare_trees(canonical_fp, fp) if canonical_fp or fp else None
             if not (proposed or identity_block and identity_block.get("id")):

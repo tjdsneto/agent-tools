@@ -153,10 +153,19 @@ def cmd_check(m):
     if "enabled" in m:
         errors.append("[enabled]: the enabled harnesses belong in the user config's harnesses")
 
+    # agt skills: the prefix agent-tools' own skills take, and how each harness names a skill.
+    own_prefix = m.get("skills", {}).get("prefix")
+    if own_prefix is not None and not (isinstance(own_prefix, str) and user_config.valid_prefix(own_prefix)):
+        errors.append(f"[skills]: prefix {own_prefix!r} must match {user_config.PREFIX_RE.pattern}")
+
     seen_engines = {}
     for harness, spec in harnesses.items():
         if not spec.get("skill_root"):
             errors.append(f"[harness.{harness}]: no skill_root")
+        if spec.get("skill_name", "frontmatter") not in ("folder", "frontmatter"):
+            errors.append(f"[harness.{harness}]: skill_name must be \"folder\" or \"frontmatter\"")
+        if spec.get("prefix_separator", ":") not in (":", "-"):
+            errors.append(f"[harness.{harness}]: prefix_separator must be \":\" or \"-\"")
         capabilities = spec.get("capabilities", [])
         for cap in capabilities:
             if cap not in SURFACES:

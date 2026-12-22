@@ -27,7 +27,7 @@ Atomic capability layer. Caller skills own the opinions:
 ## Run it
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/download-video}/scripts/download_video.py" \
+python3 "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/agt:download-video}/scripts/download_video.py" \
   "<URL>" --out-dir <dir> [--name <slug>]
 ```
 

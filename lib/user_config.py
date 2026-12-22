@@ -2,11 +2,19 @@
 
 import json
 import os
+import re
 import shutil
 import tomllib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
+
+# A skill source's prefix (agt skills installs its skills as <prefix>:<name>).
+PREFIX_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+def valid_prefix(value) -> bool:
+    return isinstance(value, str) and PREFIX_RE.match(value) is not None
 
 
 class ConfigError(Exception):
@@ -16,6 +24,7 @@ class ConfigError(Exception):
 class Source(NamedTuple):
     path: Path
     engines: list[str] | None
+    prefix: str | None = None  # as written; agt skills skips a source whose prefix is not valid
 
 
 def config_path(env: Mapping[str, str] = os.environ, home: Path | None = None) -> Path:
@@ -115,7 +124,7 @@ def _config_relative_path(value: str, directory: Path) -> Path:
 def sources(cfg: dict | None, config_file: Path) -> list[Source]:
     directory = config_file.resolve().parent
     return [
-        Source(_config_relative_path(source["path"], directory), source.get("engines"))
+        Source(_config_relative_path(source["path"], directory), source.get("engines"), source.get("prefix"))
         for source in (cfg or {}).get("skills", {}).get("source", [])
     ]
 
@@ -192,6 +201,11 @@ def validate(
             continue
         if "engines" in entry:
             _check_names(entry["engines"], f"{label}.engines", defined, errors)
+        if "prefix" in entry and not valid_prefix(entry["prefix"]):
+            warnings.append(
+                f"{label}.prefix: {entry['prefix']!r} is not lowercase letters, digits and hyphens; "
+                "agt skills skips this source"
+            )
         value = entry.get("path")
         if not _nonempty_path(value):
             errors.append(f"{label}.path: expected a nonempty path string")

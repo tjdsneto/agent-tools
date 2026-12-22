@@ -50,6 +50,17 @@ fresh; sed -i '' 's/^user_sources = false$/user_sources = "no"/' "$COPY/manifest
 grep -q '^user_sources = "no"' "$COPY/manifest.toml" || { echo "FAIL test setup: user_sources not edited"; exit 1; }
 must_fail "user_sources that is not a boolean" "$COPY/scripts/manifest" check
 
+# How a harness names a skill, and the prefix agent-tools' own skills take (agt skills).
+fresh; sed -i '' 's/^skill_name = "folder"\(.*\)$/skill_name = "folders"\1/' "$COPY/manifest.toml"
+grep -q '^skill_name = "folders"' "$COPY/manifest.toml" || { echo "FAIL test setup: skill_name not edited"; exit 1; }
+must_fail "skill_name that is neither folder nor frontmatter" "$COPY/scripts/manifest" check
+fresh; sed -i '' 's/^prefix_separator = "-"\(.*\)$/prefix_separator = "\/"\1/' "$COPY/manifest.toml"
+grep -q '^prefix_separator = "/"' "$COPY/manifest.toml" || { echo "FAIL test setup: prefix_separator not edited"; exit 1; }
+must_fail "prefix_separator that is neither : nor -" "$COPY/scripts/manifest" check
+fresh; sed -i '' 's/^prefix = "agt"\(.*\)$/prefix = "Agt Tools"\1/' "$COPY/manifest.toml"
+grep -q '^prefix = "Agt Tools"' "$COPY/manifest.toml" || { echo "FAIL test setup: [skills] prefix not edited"; exit 1; }
+must_fail "an invalid [skills] prefix" "$COPY/scripts/manifest" check
+
 # The owner's choices live in the user config; the catalog rejects them coming back.
 fresh; printf '\n[enabled]\nharnesses = ["claude"]\n' >> "$COPY/manifest.toml"
 must_fail "an [enabled] table in the manifest" "$COPY/scripts/manifest" check

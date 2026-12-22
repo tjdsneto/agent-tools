@@ -43,7 +43,7 @@ Packets = item **title** (`|`-separated). See [references/packets.md](references
 ## First run
 
 ```bash
-bash "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/chatgpt-handoff}/scripts/ensure-trays.sh"
+bash "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/agt:chatgpt-handoff}/scripts/ensure-trays.sh"
 ```
 
 Not signed in → stop; user runs `tray login`.
