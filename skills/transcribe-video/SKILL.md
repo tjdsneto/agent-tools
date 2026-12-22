@@ -48,7 +48,7 @@ budget, raise the scene threshold before dropping floor frames.
 ### 1. Get the video — delegate to `download-video`
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/transcribe-video}/../download-video/scripts/download_video.py" \
+python3 "$(cd "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/agt:transcribe-video}" && pwd -P)/../download-video/scripts/download_video.py" \
   "<URL>" --out-dir <dir>
 ```
 
@@ -104,7 +104,7 @@ manual spot-check is faster for clips <3 min.
 ### 4. Extract frames (hybrid)
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/transcribe-video}/scripts/extract_frames.py" \
+python3 "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/agt:transcribe-video}/scripts/extract_frames.py" \
   video.mp4 --out ./out --scene 0.3 --floor 5
 ```
 
