@@ -72,7 +72,7 @@ def inbox_db(monkeypatch):
     except psycopg.OperationalError as e:
         pytest.fail(f"test store unreachable ({TEST_DSN}): {e}. Run Task 0 of the plan.")
     conn.execute(
-        "DROP TABLE IF EXISTS reviews, artifacts, events, entry_aliases, id_counters, entries, ops CASCADE"
+        "DROP TABLE IF EXISTS change_comments, reviews, artifacts, events, entry_aliases, id_counters, entries, ops CASCADE"
     )
     conn.close()
     return TEST_DSN

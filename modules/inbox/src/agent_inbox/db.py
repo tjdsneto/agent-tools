@@ -144,6 +144,34 @@ MIGRATIONS = (
         "CREATE INDEX IF NOT EXISTS entry_aliases_entry ON entry_aliases (entry_id)",
         "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'entry_aliases_entry'",
     ),
+    # A change under review (changes.py): the repository, branch, target and tested commit.
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS change jsonb",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'change'",
+    ),
+    (
+        """
+        CREATE TABLE IF NOT EXISTS change_comments (
+            id         bigserial PRIMARY KEY,
+            entry_id   text NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            updated_at timestamptz NOT NULL DEFAULT now(),
+            path       text NOT NULL,
+            side       text NOT NULL CHECK (side IN ('old', 'new')),
+            start_line integer NOT NULL CHECK (start_line >= 1),
+            end_line   integer NOT NULL CHECK (end_line >= start_line),
+            commit_sha text NOT NULL,
+            whole      boolean NOT NULL,
+            body       text NOT NULL
+        )
+        """,
+        "SELECT 1 WHERE to_regclass('change_comments') IS NOT NULL",
+    ),
+    (
+        "CREATE INDEX IF NOT EXISTS change_comments_entry ON change_comments (entry_id, id)",
+        "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'change_comments_entry'",
+    ),
 )
 OPS = """
 CREATE TABLE IF NOT EXISTS ops (
