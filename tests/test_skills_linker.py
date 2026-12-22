@@ -1128,6 +1128,7 @@ def test_migrates_unprefixed_ledger(w):
     assert {Path(e["dest"]).name for e in ledger(w)} == {"amskills:beta", "amskills-beta", "agt:alpha"}
 
 
+
 def test_copied_marker_never_deletes_a_source_folder(w):
     # Review, critical: a source skill with a marker copied from a generated folder (cp -R)
     # is not a generated folder; removing an old link to it must leave it alone.
@@ -1141,6 +1142,30 @@ def test_copied_marker_never_deletes_a_source_folder(w):
     code, out, err = run(w)
     assert (w["source"] / "beta/notes.md").is_file(), out
     assert (w["source"] / "beta/SKILL.md").is_file(), out
+
+
+def test_removal_keeps_a_wanted_generated_folder(w):
+    # Review, important: moving codex's skill root removes the old link; the folder the new
+    # link points at must stay.
+    prefixed_world(w)
+    prefixed_config(w, ["codex"])
+    assert run(w)[0] == 0
+    prefixed_config(w, ["codex"], extra='[harness.codex]\nskill_root = "~/.agents/skills"\n')
+    code, out, err = run(w)
+    assert code == 0, err
+    assert (w["home"] / ".agents/skills/amskills:beta/SKILL.md").is_file(), out
+    assert not os.path.lexists(w["home"] / ".codex/skills/amskills:beta"), out
+
+
+def test_stray_link_to_a_wanted_generated_folder_keeps_it(w):
+    prefixed_world(w)
+    prefixed_config(w, ["codex"])
+    assert run(w)[0] == 0
+    os.symlink(gen_dir(w, "codex", "amskills:beta"), w["home"] / ".codex/skills/my-alias")
+    code, out, err = run(w)
+    assert code == 0, err
+    assert not os.path.lexists(w["home"] / ".codex/skills/my-alias"), out
+    assert (w["home"] / ".codex/skills/amskills:beta/SKILL.md").is_file(), out
 
 
 def test_prefixed_replacement_guards_a_legacy_removal(w):

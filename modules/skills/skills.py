@@ -441,9 +441,11 @@ def plan(
     roots = [Path(os.path.realpath(root)) for root in adopt_roots]
     actions: list[Action] = []
     wanted = set()
+    # Generated folders a want links: a removal unlinks its own link but keeps these.
+    kept = {os.path.realpath(want.target) for want in wants if want.generated}
 
     def ours(folder: Path | None) -> bool:
-        return folder is not None and generated.owns(folder)
+        return folder is not None and generated.owns(folder) and os.path.realpath(folder) not in kept
 
     for want in wants:
         dest, key = want.dest, str(want.dest)
