@@ -62,5 +62,71 @@ class WalkSkipsTrash(unittest.TestCase):
         self.assertEqual([o["name"] for o in occurrences], ["kept"])
 
 
+
+def _sha(path):
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class PrefixedSkills(unittest.TestCase):
+    """agt skills installs a skill as <prefix>:<name>: a link, or a generated folder with a marker."""
+
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp())
+        self.tools = Path(tempfile.mkdtemp())
+        self.src = self.tools / "skills" / "kept"
+        self.src.mkdir(parents=True)
+        (self.src / "SKILL.md").write_text("---\nname: kept\ndescription: d\n---\nbody\n")
+
+    def generated(self, built_from=None):
+        folder = self.base / "agt:kept"
+        folder.mkdir()
+        (folder / "SKILL.md").write_text("---\nname: agt:kept\ndescription: d\n---\nbody\n")
+        marker = {"source": str(self.src), "skill_md_sha256": built_from or _sha(self.src / "SKILL.md"), "entries": []}
+        (folder / ".agt-source").write_text(json.dumps(marker))
+        return folder
+
+    def walk(self):
+        occurrences, _ = inventory.walk_skills([(self.base, "Codex", ".codex/skills", "disponível")])
+        return occurrences
+
+    def test_generated_folder_reports_its_source(self):
+        self.generated()
+        [o] = self.walk()
+        self.assertEqual(o["name"], "kept")
+        self.assertEqual(o["canonical"], str((self.src / "SKILL.md").resolve()))
+        self.assertEqual(o["hash"], _sha(self.src / "SKILL.md"))
+        self.assertIn("name: kept", o["excerpt"])
+
+    def test_stale_generated_folder_keeps_the_hash_it_was_built_from(self):
+        self.generated(built_from="0" * 64)
+        [o] = self.walk()
+        self.assertEqual(o["hash"], "0" * 64)
+
+    def test_prefixed_link_keeps_source_name(self):
+        (self.src / "SKILL.md").write_text("---\ndescription: d\n---\nbody\n")
+        (self.base / "agt:kept").symlink_to(self.src)
+        [o] = self.walk()
+        self.assertEqual(o["name"], "kept")
+
+    def provenance(self, name, occurrences=()):
+        import identity
+        skills = [{"name": name, "occurrences": list(occurrences)}]
+        inventory.enrich_provenance(skills, registry=identity.IdentityRegistry(version=1, entries=[]),
+                                    agent_tools_root=self.tools, enforce_allowlist=False)
+        return skills[0]["provenance"]
+
+    def test_prefixed_name_proposes_its_source(self):
+        found = self.provenance("agt:kept")["proposed_canonical"]
+        self.assertEqual(found["path"], str(self.src.resolve()))
+        self.assertEqual(self.provenance("agt-kept")["proposed_canonical"]["path"], str(self.src.resolve()))
+        self.assertIsNone(self.provenance("agt:missing")["proposed_canonical"])
+
+    def test_current_generated_folder_is_current_against_its_source(self):
+        self.generated()
+        prov = self.provenance("kept", self.walk())
+        self.assertEqual([d["vs_canonical"] for d in prov["destinations"]], ["current"])
+
+
 if __name__ == "__main__":
     unittest.main()
