@@ -259,6 +259,26 @@ def test_comment_endpoint_saves_and_refuses(conn, http, fx):
     assert status == 403
 
 
+def test_comment_on_the_latest_commit_stays_on_that_commit(conn, http, fx):
+    """R-5: a comment written on the latest commit's own page is that commit's, not the whole branch."""
+    entry = _ask(conn, fx.field())
+    body = urlencode({
+        "action": "save", "path": "b.md", "side": "new", "start": 1, "end": 1,
+        "commit": fx.c2, "whole": "0", "text": "on the last commit",
+    })
+    status, _, out = _post(http, f"/e/{entry['id']}/comments", body)
+    saved = json.loads(out)["comments"]
+    assert status == 200 and saved[0]["whole"] is False and saved[0]["commit"] == fx.c2
+    _, page = _get(http, f"/e/{entry['id']}/change?commit={fx.c2}")
+    data = json.loads(re.search(r'id="chg-data">(.*?)</script>', page, re.S).group(1))
+    assert data["whole"] is False and data["commit"] == fx.c2
+    assert data["comments"][0]["whole"] is False and data["comments"][0]["commit"] == fx.c2
+    _, whole_page = _get(http, f"/e/{entry['id']}/change")
+    whole = json.loads(re.search(r'id="chg-data">(.*?)</script>', whole_page, re.S).group(1))
+    assert whole["whole"] is True
+    assert whole["comments"][0]["whole"] is False
+
+
 # E-6 (R-5)
 def test_approve_carries_an_empty_list_and_a_report_has_no_controls(conn, http, fx):
     entry = _ask(conn, fx.field())

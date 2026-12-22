@@ -55,3 +55,34 @@ def test_line_comment_survives_a_reload_and_goes_with_request_changes(conn, monk
     assert answer["comments"] == [
         {"path": "a.py", "side": "new", "start": 5, "end": 7, "commit": fx.c2, "text": "why this?"}
     ]
+
+
+def test_comment_on_the_latest_commit_page_survives_a_reload(conn, monkeypatch, tmp_path):
+    """R-5: a comment saved on the latest commit's own page still shows under those lines."""
+    fx = make_change(tmp_path)
+    server = web.make_server("127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setenv("INBOX_ALLOW_INSECURE", "1")
+    monkeypatch.setenv("INBOX_UI_ORIGIN", origin)
+    entry = store.create_entry(
+        conn, "ask",
+        validate_request({"title": "Approve the change?", "control": {"type": "approve"}, "change": fx.field()}, "ask"),
+        engine="claude", session_id="s-1",
+    )
+    try:
+        out = subprocess.check_output(
+            ["node", str(DRIVER), f"{origin}/e/{entry['id']}/change?commit={fx.c2}", "390", "1", "1"],
+            text=True, timeout=45, env={**os.environ, "CHROME": CHROME},
+        )
+    finally:
+        server.shutdown()
+    data = json.loads(out)
+    assert data["selected"] == [1]
+    assert data["saved"] == ["b.md:1 why this?"]
+    assert data["card"] == "b.md:1"
+    assert data["reloaded"] == ["b.md:1 why this?"] and data["cardAfterReload"] == "why this?"
+    comments = store.list_comments(conn, entry["id"])
+    assert len(comments) == 1
+    assert comments[0]["whole"] is False and comments[0]["commit"] == fx.c2
+    assert comments[0]["path"] == "b.md" and comments[0]["start"] == 1

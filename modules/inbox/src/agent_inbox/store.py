@@ -1135,6 +1135,26 @@ def _shape_comment(row: dict) -> dict:
     }
 
 
+def _whole_flag(value: Any, commit: Any, head: str) -> bool:
+    """Whether this comment belongs to the whole-branch view.
+
+    The latest commit's own page sends that commit's hash, which is also `head`. Inferring
+    "whole" from `commit == head` mixed those two views, so a comment written on the latest
+    commit's page vanished from under its lines. The page sends `whole` itself. A save with
+    no `whole` still treats `commit == head` as the whole-branch view, so an older caller
+    keeps working."""
+    if value is None or value == "":
+        return commit == head
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("0", "false", "no", "off"):
+        return False
+    raise ValidationError("whole must be true or false")
+
+
 def _answer_comment(row: dict) -> dict:
     """A comment as the answer carries it: where it is, on which commit, and what it says."""
     return {key: value for key, value in _shape_comment(row).items() if key not in ("id", "whole")}
@@ -1166,12 +1186,14 @@ def _line(value: Any, name: str) -> int:
 
 def save_comment(
     conn: psycopg.Connection, entry_id: str, *, path: Any, side: Any, start: Any, end: Any,
-    commit: Any, text: Any, comment_id: Any = None,
+    commit: Any, text: Any, comment_id: Any = None, whole: Any = None,
 ) -> list[dict]:
     """Add or edit a line comment on an open change question; return them all.
 
-    commit is the diff it was made on: the change's head for the whole branch, else one of its
-    commits. The path must be a file that diff shows."""
+    `whole` says the comment was written on the whole-branch view. When it is omitted, a
+    `commit` equal to the change's head still means that view. A comment on one commit,
+    including the latest, stores that commit and shows on that commit's page. The path
+    must be a file that diff shows."""
     from agent_inbox import changes
     with conn.transaction():
         row = _commentable(conn, entry_id)
@@ -1188,10 +1210,15 @@ def save_comment(
             raise ValidationError("the comment is empty")
         if len(body) > COMMENT_MAX:
             raise ValidationError("a comment is at most 4000 characters")
-        whole = commit == change["head"]
-        if not whole and not changes.in_range(change, str(commit or "")):
-            raise ValidationError("commit is not one of this change's commits")
-        sha = change["head"] if whole else changes.in_range(change, str(commit))
+        whole = _whole_flag(whole, commit, change["head"])
+        if whole:
+            if commit not in (None, "") and changes.in_range(change, str(commit)) != change["head"]:
+                raise ValidationError("commit is not one of this change's commits")
+            sha = change["head"]
+        else:
+            sha = changes.in_range(change, str(commit or ""))
+            if not sha:
+                raise ValidationError("commit is not one of this change's commits")
         if path not in changes.paths(change, None if whole else sha):
             raise ValidationError("path is not a file in this diff")
         if comment_id not in (None, ""):

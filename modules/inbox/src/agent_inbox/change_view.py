@@ -398,7 +398,8 @@ document.addEventListener("click", (e) => {
     button.disabled = true;
     send({
       action: "save", id: sel.id || "", path: pathFor(sel.file, sel.side), side: sel.side,
-      start: sel.start, end: sel.end, commit: data.commit, text: tr.querySelector("textarea").value,
+      start: sel.start, end: sel.end, commit: data.commit, whole: data.whole ? "1" : "0",
+      text: tr.querySelector("textarea").value,
     }).then(() => { sel = null; closeBox(); mark(); }).catch((x) => {
       button.disabled = false;
       err.textContent = x.message;

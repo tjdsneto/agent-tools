@@ -1,15 +1,19 @@
 // Drives a change's diff page in throwaway headless Chrome for test_change_browser.py.
 //
-//   node change.mjs <diff-page-url> <width>
+//   node change.mjs <diff-page-url> <width> [file-index] [line]
 //
-// Taps line 5 then line 7 of a.py (new side), writes "why this?", saves, reloads, and presses
-// Request changes with no note. Prints what the page showed at each step as JSON.
+// Taps line 5 then line 7 of a.py (new side) on the default All changes page, writes "why this?",
+// saves, reloads, and presses Request changes with no note. With a file index and a line, taps
+// that one line instead and stops after the reload, so a per-commit page can be checked.
+// Prints what the page showed at each step as JSON.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
 const url = process.argv[2];
 const width = Number(process.argv[3] || 390);
+const fileIndex = process.argv[4] || "1";
+const onlyLine = process.argv[5] ? Number(process.argv[5]) : null;
 const { profile, cleanup } = spawnThrowawayChrome({ prefix: "change-", timeoutMs: 40000 });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -58,12 +62,12 @@ await sleep(300);
 const opened = await fit();
 
 const tap = (n) => evaluate(
-	`document.querySelector('details#f-1 button.lno[data-side="new"][data-line="${n}"]').click()`,
+	`document.querySelector('details#f-${fileIndex} button.lno[data-side="new"][data-line="${n}"]').click()`,
 );
-await tap(5);
-await tap(7);
+if (onlyLine) await tap(onlyLine);
+else { await tap(5); await tap(7); }
 const selected = await evaluate(
-	"[...document.querySelectorAll('details#f-1 tr.ln.sel')].map((r) => Number(r.dataset.new))",
+	`[...document.querySelectorAll('details#f-${fileIndex} tr.ln.sel')].map((r) => Number(r.dataset.new))`,
 );
 const boxAt = await evaluate("document.querySelector('tr.cbox .cbox-at')?.textContent");
 const withBox = await fit();
@@ -87,11 +91,14 @@ const reloaded = await listed();
 const cardAfterReload = await evaluate("document.querySelector('tr.cmt .cmt-tx')?.textContent");
 const reloadFit = await fit();
 
-loaded = loadOf();
-await evaluate("document.querySelector('form.chg-answer button[value=revise]').click()");
-await loaded;
-await sleep(200);
-const landed = await evaluate("location.pathname");
+let landed = null;
+if (!onlyLine) {
+	loaded = loadOf();
+	await evaluate("document.querySelector('form.chg-answer button[value=revise]').click()");
+	await loaded;
+	await sleep(200);
+	landed = await evaluate("location.pathname");
+}
 
 console.log(JSON.stringify({ opened, selected, boxAt, withBox, saved, card, withCard, reloaded, cardAfterReload, reloadFit, landed }));
 cleanup();

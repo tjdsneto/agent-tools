@@ -3420,6 +3420,7 @@ class InboxHandler(BaseHTTPRequestHandler):
                     payload = {"comments": store.save_comment(
                         conn, entry_id, path=first("path"), side=first("side"), start=first("start"),
                         end=first("end"), commit=first("commit"), text=first("text"), comment_id=first("id") or None,
+                        whole=first("whole") or None,
                     )}
                 else:
                     raise ValidationError("action must be save or delete")
