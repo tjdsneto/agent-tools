@@ -24,7 +24,7 @@ not 1 frame/second (burns tokens, mostly duplicates).
 - `openai-whisper` for the transcript when the video has no subtitles (`brew install openai-whisper` or `pip install openai-whisper`).
 - The `download-video` skill and its `yt-dlp` for URLs (step 1).
 
-Script paths below use `CLAUDE_SKILL_DIR`, which Claude Code sets. In another harness, use the folder this `SKILL.md` was loaded from; `download-video` is installed next to it.
+Script paths below use `CLAUDE_SKILL_DIR`, which Claude Code sets. In another harness, use the folder this `SKILL.md` was loaded from. `download-video` is installed next to it as `agt:download-video` (`agt-download-video` where a skill name cannot hold a colon). `scripts/download_video_script.py` prints that sibling's `download_video.py` path.
 
 ## One workflow only — hybrid sampler (read this first)
 
@@ -48,7 +48,7 @@ budget, raise the scene threshold before dropping floor frames.
 ### 1. Get the video — delegate to `download-video`
 
 ```bash
-python3 "$(cd "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/agt:transcribe-video}" && pwd -P)/../download-video/scripts/download_video.py" \
+python3 "$(python3 "${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/agt:transcribe-video}/scripts/download_video_script.py")" \
   "<URL>" --out-dir <dir>
 ```
 
