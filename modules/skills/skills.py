@@ -441,6 +441,10 @@ def plan(
     roots = [Path(os.path.realpath(root)) for root in adopt_roots]
     actions: list[Action] = []
     wanted = set()
+
+    def ours(folder: Path | None) -> bool:
+        return folder is not None and generated.owns(folder)
+
     for want in wants:
         dest, key = want.dest, str(want.dest)
         wanted.add(key)
@@ -497,13 +501,13 @@ def plan(
         dest, target = Path(key), Path(entry["target"])
         harnesses = list(entry.get("harnesses", []))
         extra = {"skill": Path(entry["skill"]) if entry.get("skill") else None,
-                 "generated": bool(entry.get("generated"))}
+                 "generated": bool(entry.get("generated")) and ours(target)}
         symlinked = _symlinked_directory(dest.parent)
         if symlinked is not None:
             actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
                                   f"skill root passes through symlinked directory {symlinked}", blocked=True, **extra))
         elif not os.path.lexists(dest):
-            if extra["generated"] and generated.read_marker(target) is not None:
+            if extra["generated"]:
                 actions.append(Action("remove", dest, target, harnesses, entry.get("source"),
                                       "link already gone; removing its generated folder", **extra))
             else:
@@ -538,7 +542,7 @@ def plan(
         if dest.is_symlink():
             if _adoptable(dest, roots):
                 pointed = _pointed(dest)
-                marker = generated.read_marker(pointed)
+                marker = generated.read_marker(pointed) if ours(pointed) else None
                 actions.append(Action("remove", dest, pointed, harnesses, None,
                                       "left by an old linker; no longer wanted",
                                       generated=marker is not None,

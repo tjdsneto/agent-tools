@@ -91,17 +91,31 @@ def test_is_current(tmp: Path):
 def test_remove_only_marked_folders(tmp: Path):
     skill, folder = make_skill(tmp), tmp / "out/p:a"
     generated.build(skill, folder, "p:a")
-    generated.remove(folder)
+    generated.remove(folder, root=tmp)
     assert not os.path.lexists(folder) and (skill / "scripts/run.sh").is_file()
     other = tmp / "out/other"
     other.mkdir()
     try:
-        generated.remove(other)
+        generated.remove(other, root=tmp)
     except OSError:
         pass
     else:
         raise AssertionError("remove deleted a folder without a marker")
     assert other.is_dir()
+
+
+def test_remove_refuses_a_marked_folder_outside_the_root(tmp: Path):
+    # A copy of a generated folder (cp -R) carries the marker but is not one.
+    skill, folder = make_skill(tmp), tmp / "out/p:a"
+    generated.build(skill, folder, "p:a")
+    for root in (tmp / "elsewhere", tmp / "out"):
+        try:
+            generated.remove(folder, root=root)
+        except OSError:
+            pass
+        else:
+            raise AssertionError(f"remove deleted a folder outside {root}")
+    assert (folder / "SKILL.md").is_file()
 
 
 def test_generated_root_honours_xdg(tmp: Path):

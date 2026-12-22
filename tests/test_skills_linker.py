@@ -1128,6 +1128,21 @@ def test_migrates_unprefixed_ledger(w):
     assert {Path(e["dest"]).name for e in ledger(w)} == {"amskills:beta", "amskills-beta", "agt:alpha"}
 
 
+def test_copied_marker_never_deletes_a_source_folder(w):
+    # Review, critical: a source skill with a marker copied from a generated folder (cp -R)
+    # is not a generated folder; removing an old link to it must leave it alone.
+    prefixed_world(w)
+    (w["source"] / "beta/.agt-source").write_text(json.dumps({"source": "/x", "name": "amskills:beta"}))
+    (w["source"] / "beta/notes.md").write_text("user data\n")
+    prefixed_config(w, ["codex"])
+    skill_root = w["home"] / ".codex/skills"
+    skill_root.mkdir(parents=True)
+    os.symlink(w["source"] / "beta", skill_root / "beta")  # old unprefixed link, ledger lost
+    code, out, err = run(w)
+    assert (w["source"] / "beta/notes.md").is_file(), out
+    assert (w["source"] / "beta/SKILL.md").is_file(), out
+
+
 def test_prefixed_replacement_guards_a_legacy_removal(w):
     # Review, important: the legacy link waits for its replacement, which now has a prefixed name.
     prefixed_world(w)

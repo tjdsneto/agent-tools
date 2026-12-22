@@ -93,8 +93,20 @@ def build(skill: Path, folder: Path, name: str) -> None:
                 shutil.rmtree(leftover)
 
 
-def remove(folder: Path) -> None:
-    """Delete a generated folder; refuse anything without a marker."""
-    if folder.is_symlink() or read_marker(folder) is None:
+def owns(folder: Path, root: Path | None = None) -> bool:
+    """folder is a generated folder: a real folder with a marker, at <root>/<harness>/<name>.
+
+    A marker alone is not enough: a folder copied out of the root (cp -R) carries one too."""
+    root = generated_root() if root is None else root
+    try:
+        placed = Path(os.path.realpath(folder)).parent.parent == Path(os.path.realpath(root))
+    except OSError:
+        return False
+    return placed and not folder.is_symlink() and read_marker(folder) is not None
+
+
+def remove(folder: Path, root: Path | None = None) -> None:
+    """Delete a generated folder; refuse anything else (see owns)."""
+    if not owns(folder, root):
         raise OSError(f"{folder} is not a generated folder")
     shutil.rmtree(folder)
