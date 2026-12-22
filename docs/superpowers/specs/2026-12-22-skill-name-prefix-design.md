@@ -1,6 +1,6 @@
 # Skill name prefixes in `agt skills` — design
 
-Date: 2026-12-22. Status: draft, awaiting Tiago's approval. Registry topic: tp-nws5.
+Date: 2026-12-22. Status: approved by Tiago, 2026-12-22. Registry topic: tp-nws5.
 
 ## Intent
 
