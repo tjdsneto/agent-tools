@@ -320,11 +320,18 @@ def _usable_replacement(action: Action, legacy: Path) -> bool:
     )
 
 
+def _same_path(a: Path | None, b: Path | None) -> bool:
+    return a is not None and b is not None and os.path.realpath(a) == os.path.realpath(b)
+
+
 def _attach_replacements(
     actions: list[Action], wanted: set[str], scan_roots: dict[str, list[Path]],
 ) -> list[Action]:
     """A removal from a legacy root waits for the link that replaces it in the current root."""
-    planned = {action.dest: action for action in actions if str(action.dest) in wanted}
+    planned: dict[Path, list[Action]] = {}
+    for action in actions:
+        if str(action.dest) in wanted:
+            planned.setdefault(action.dest.parent, []).append(action)
     # A folder can be the legacy root for more than one harness.
     current_roots: dict[Path, set[Path]] = {}
     for folders in scan_roots.values():
@@ -333,9 +340,12 @@ def _attach_replacements(
     for index, action in enumerate(actions):
         if action.kind != "remove" or action.dest.parent not in current_roots:
             continue
+        # The replacement has the same name, or, under a prefix, the same source skill.
+        source = action.skill or action.target
         replacements = tuple(
-            planned[dest] for root in sorted(current_roots[action.dest.parent])
-            if (dest := root / action.dest.name) in planned
+            candidate for root in sorted(current_roots[action.dest.parent])
+            for candidate in planned.get(root, ())
+            if candidate.dest.name == action.dest.name or _same_path(candidate.skill, source)
         )
         if replacements:
             actions[index] = action._replace(

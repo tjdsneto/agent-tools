@@ -1128,6 +1128,21 @@ def test_migrates_unprefixed_ledger(w):
     assert {Path(e["dest"]).name for e in ledger(w)} == {"amskills:beta", "amskills-beta", "agt:alpha"}
 
 
+def test_prefixed_replacement_guards_a_legacy_removal(w):
+    # Review, important: the legacy link waits for its replacement, which now has a prefixed name.
+    prefixed_world(w)
+    prefixed_config(w, ["cursor"])
+    legacy = w["home"] / ".cursor/skills-cursor"
+    legacy.mkdir(parents=True)
+    os.symlink(w["source"] / "beta", legacy / "beta")
+    current = w["home"] / ".cursor/skills"
+    current.mkdir(parents=True)
+    (current / "amskills:beta").write_text("in the way\n")
+    code, out, err = run(w)
+    assert code != 0, out
+    assert (legacy / "beta").is_symlink(), out
+
+
 if __name__ == "__main__":
     failed = 0
     for name, test in list(globals().items()):
