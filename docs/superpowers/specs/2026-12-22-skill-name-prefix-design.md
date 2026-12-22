@@ -143,13 +143,14 @@ In `tests/test_skills_linker.py`:
 
 Live check after install: a fresh session in each harness lists `agt:conversation` and `amskills:occams-razor` (in dsh, `agt-conversation` and `amskills-occams-razor`), and can read a file under a symlinked `scripts/` or `references/` of a generated folder (the probe above passed in Codex, Antigravity and dsh). The skill-manager inventory lists each skill once, under its source name.
 
-## Open question for Tiago
+## Refreshing generated folders (decided by Tiago, 2026-12-22)
 
-**What refreshes a generated folder after its source `SKILL.md` changes?** In Claude and Cursor an edit is live. In Codex, Antigravity and dsh it waits for the next `agt skills install`. `am-skills install`, `sync` and `remove` already run that install. But edits to agent-tools' skills reach `main` through the shipper, whose restart step never runs it, and Tiago also edits skills in the main checkout directly. Options:
+When a skill is changed, removed or newly installed, someone runs `agt skills install`. A changed `SKILL.md` follows the same rule as an added or removed skill, which already needs that run to create or remove its links. Nothing refreshes a generated folder on its own: no session-start rebuild and no background job.
 
-- **Session start (recommended).** The agent-tools session-start hook rebuilds any stale generated folder. It touches only folders under `generated-skills/` and never creates or removes a link. It catches both a shipper merge and a direct edit, and it costs a hash check of about 45 `SKILL.md` files.
-- **Shipper step.** The shipper runs `agt skills install` after a merge that changes `skills/`. This changes `.ana/boundaries.md`, which only Tiago can amend, and it misses direct edits.
-- **Status only.** `agt skills status` reports `stale`, and nothing refreshes by itself. A generated folder stays stale until someone runs install.
+- In Claude and Cursor an edit is live anyway, because the destination links straight to the source.
+- In Codex, Antigravity and dsh the edit shows after the next install. Until then `agt skills status` reports the folder as `stale`.
+- `am-skills install`, `sync` and `remove` already run `agt skills install`, and so does `./install.sh` in tjdsneto-setup.
+- The agent-tools README and the `agt skills` help say so in one line.
 
 ## Left to the builder
 
