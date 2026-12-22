@@ -1104,6 +1104,30 @@ def test_generated_leftover_link_is_removed_after_ledger_loss(w):
     assert os.readlink(w["home"] / ".codex/skills/beta") == str(w["source"] / "beta")
 
 
+def test_migrates_unprefixed_ledger(w):
+    prefixed_world(w, agt_prefix=None)
+    prefixed_config(w, ["claude", "codex", "dsh"], prefix=None)
+    assert run(w)[0] == 0
+    # A ledger written before prefixes existed: no skill or generated keys.
+    old = json.loads(w["ledger"].read_text())
+    old["links"] = [{k: v for k, v in e.items() if k in ("dest", "target", "source", "harnesses")} for e in old["links"]]
+    w["ledger"].write_text(json.dumps(old))
+    manifest = w["root"] / "manifest.toml"  # alpha has no frontmatter: agt:alpha in claude only
+    manifest.write_text('[skills]\nprefix = "agt"\n' + manifest.read_text())
+    prefixed_config(w, ["claude", "codex", "dsh"])
+    code, out, err = run(w)
+    assert code == 0, err
+    home = w["home"]
+    for dest in (home / ".claude/skills/beta", home / ".codex/skills/beta", home / ".dsh/skills/beta",
+                 home / ".claude/skills/alpha", home / ".codex/skills/alpha", home / ".dsh/skills/alpha"):
+        assert the_line(out, dest).split()[0] == "remove", out
+        assert not os.path.lexists(dest)
+    for dest in (home / ".claude/skills/amskills:beta", home / ".codex/skills/amskills:beta",
+                 home / ".dsh/skills/amskills-beta", home / ".claude/skills/agt:alpha"):
+        assert the_line(out, dest).split()[0] == "create", out
+    assert {Path(e["dest"]).name for e in ledger(w)} == {"amskills:beta", "amskills-beta", "agt:alpha"}
+
+
 if __name__ == "__main__":
     failed = 0
     for name, test in list(globals().items()):
