@@ -52,6 +52,7 @@ F1. *Intent › Topic.* <The question?> <Why it matters, one or two sentences; s
 - **Chat-only channel:** the card has no inbox link and no `ib-…` to record; his chat answer is the decision.
 - A card is one paragraph, with no list or second paragraph under it; sub-points go in the inbox detail when there is one. A card he has seen and not answered comes back as one line: `F1. <question> Still open: <inbox link>` (inbox) or `Still open` (chat-only).
 - At most **two** cards per reply. Merge related decisions first. Any beyond two that need inbox are asked in the inbox only, and the ending says `+N more waiting under this topic: <inbox url>/topics#<topic id>`. After he answers, bring up the next waiting one.
+- An approval ask carries what he is approving: what changed and why, the evidence (diff or its summary, screenshots, test results, with links), the open points or risks, and what happens and what he checks after he approves. A bare "approve X?" is not a card (Tiago, 2026-12-22).
 - A decision you can make yourself is not asked: make it, say so in one line, and post it to the inbox as "decided, veto here".
 - If the inbox is down and the channel needed it, put the full card in chat, and list the extra cards' questions instead of the link.
 - A free-text decision has no tokens: say what kind of answer you need ("the exact name, lowercase").
