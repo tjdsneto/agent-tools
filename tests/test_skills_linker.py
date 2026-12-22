@@ -1004,6 +1004,106 @@ def test_invalid_prefix_skips_source(w):
     assert "invalid prefix" in err, err
 
 
+def the_line(stdout: str, dest: Path) -> str:
+    found = [line for line in stdout.splitlines() if f" {dest} -> " in line]
+    assert len(found) == 1, (dest, stdout)
+    return found[0]
+
+
+def test_generated_install_builds_folders(w):
+    prefixed_world(w)
+    prefixed_config(w, ["claude", "codex", "dsh"])
+    code, out, err = run(w)
+    assert code == 0, err
+    for harness, name in (("codex", "amskills:beta"), ("dsh", "amskills-beta")):
+        dest, folder = w["home"] / f".{harness}/skills/{name}", gen_dir(w, harness, name)
+        assert dest.is_symlink() and os.readlink(dest) == str(folder)
+        assert (dest / "SKILL.md").read_text() == f"---\nname: {name}\n---\nbeta\n"
+    generated_entries = [e for e in ledger(w) if e.get("generated")]
+    assert {e["skill"] for e in generated_entries} == {str(w["source"] / "beta")}
+    assert len(generated_entries) == 2
+
+
+def test_generated_second_run_is_noop(w):
+    prefixed_world(w)
+    prefixed_config(w, ["claude", "codex", "dsh"])
+    assert run(w)[0] == 0
+    code, out, err = run(w)
+    assert code == 0, err
+    assert set(kinds(out)) == {"noop"}, out
+
+
+def test_generated_regenerates_on_change(w):
+    prefixed_world(w)
+    prefixed_config(w, ["claude", "codex"])
+    assert run(w)[0] == 0
+    (w["source"] / "beta/SKILL.md").write_text("---\nname: beta\n---\nnew body\n")
+    code, out, err = run(w, "status")
+    assert code == 0, err
+    assert the_line(out, w["home"] / ".codex/skills/amskills:beta").split()[0] == "stale"
+    assert the_line(out, w["home"] / ".claude/skills/amskills:beta").split()[0] == "noop"
+    code, out, err = run(w)
+    assert code == 0, err
+    assert the_line(out, w["home"] / ".codex/skills/amskills:beta").split()[0] == "regenerate"
+    assert (gen_dir(w, "codex", "amskills:beta") / "SKILL.md").read_text() == "---\nname: amskills:beta\n---\nnew body\n"
+    assert set(kinds(run(w)[1])) == {"noop"}
+
+
+def test_generated_dry_run_builds_nothing(w):
+    prefixed_world(w)
+    prefixed_config(w, ["codex"])
+    code, out, err = run(w, "install", "--dry-run")
+    assert code == 0, err
+    assert the_line(out, w["home"] / ".codex/skills/amskills:beta").split()[0] == "create"
+    assert not (w["tmp"] / "state/agent-tools/generated-skills").exists()
+    assert not os.path.lexists(w["home"] / ".codex/skills/amskills:beta")
+
+
+def test_generated_removed_when_skill_gone(w):
+    import shutil
+    prefixed_world(w)
+    prefixed_config(w, ["claude", "codex"])
+    assert run(w)[0] == 0
+    shutil.rmtree(w["source"] / "beta")
+    code, out, err = run(w)
+    assert code == 0, err
+    for dest in (w["home"] / ".codex/skills/amskills:beta", w["home"] / ".claude/skills/amskills:beta"):
+        assert not os.path.lexists(dest), dest
+    assert not os.path.lexists(gen_dir(w, "codex", "amskills:beta"))
+    assert sorted(p.name for p in (w["home"] / ".codex/skills").iterdir()) == ["alpha"]
+
+
+def test_generated_line_names_source(w):
+    prefixed_world(w)
+    prefixed_config(w, ["codex"])
+    code, out, err = run(w)
+    assert code == 0, err
+    assert str(w["source"] / "beta") in the_line(out, w["home"] / ".codex/skills/amskills:beta")
+
+
+def test_generated_link_without_ledger_is_adopted(w):
+    prefixed_world(w)
+    prefixed_config(w, ["codex"])
+    assert run(w)[0] == 0
+    w["ledger"].unlink()
+    code, out, err = run(w)
+    assert code == 0, err
+    assert the_line(out, w["home"] / ".codex/skills/amskills:beta").split()[0] == "adopt"
+    assert any(e.get("generated") for e in ledger(w))
+
+
+def test_generated_leftover_link_is_removed_after_ledger_loss(w):
+    prefixed_world(w)
+    prefixed_config(w, ["codex"])
+    assert run(w)[0] == 0
+    w["ledger"].unlink()
+    prefixed_config(w, ["codex"], prefix=None)
+    code, out, err = run(w)
+    assert code == 0, err
+    assert not os.path.lexists(w["home"] / ".codex/skills/amskills:beta")
+    assert os.readlink(w["home"] / ".codex/skills/beta") == str(w["source"] / "beta")
+
+
 if __name__ == "__main__":
     failed = 0
     for name, test in list(globals().items()):

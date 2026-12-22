@@ -40,7 +40,7 @@ class Want(NamedTuple):
 
 
 class Action(NamedTuple):
-    kind: str  # create | noop | adopt | migrate | retarget | skip | remove
+    kind: str  # create | noop | adopt | migrate | retarget | regenerate | skip | remove
     dest: Path
     target: Path | None
     harnesses: list[str]
@@ -50,6 +50,8 @@ class Action(NamedTuple):
     old: Path | None = None
     blocked: bool = False
     replacements: tuple[Action, ...] = ()
+    skill: Path | None = None  # the source skill folder
+    generated: bool = False  # target is a generated folder built from skill
 
 
 def _accepts_user_sources(spec: dict) -> bool:
@@ -95,8 +97,11 @@ def scan_roots(manifest: dict, cfg: dict | None, home: Path) -> dict[str, list[P
 
 
 def adopt_roots(cfg: dict | None, config_file: Path, root: Path) -> list[Path]:
-    """Folders whose skills this tool links: a link into one of them counts as its own."""
-    return [root / "skills"] + [source.path for source in user_config.sources(cfg, config_file)]
+    """Folders whose skills this tool links: a link into one of them counts as its own.
+    Each harness's folder of generated skills counts too."""
+    built = generated.generated_root()
+    harness_dirs = sorted(path for path in built.iterdir() if path.is_dir()) if built.is_dir() else []
+    return [root / "skills"] + [source.path for source in user_config.sources(cfg, config_file)] + harness_dirs
 
 
 def _naming(manifest: dict, harness: str) -> tuple[str, str]:
@@ -394,6 +399,11 @@ def _settle(actions: list[Action], scan_roots: dict[str, list[Path]]) -> list[Ac
         for index, action in enumerate(actions):
             if action.kind not in _INSTALLS:
                 continue
+            if action.generated:
+                # apply builds the folder before it links it; what must exist now is the source.
+                if action.skill is None or not (action.skill / "SKILL.md").is_file():
+                    blocks.setdefault(index, f"{action.skill} has no readable SKILL.md to build from; left as it is")
+                continue
             walk = _walk(action.dest / "SKILL.md", overlay)
             if walk.gone is not None:
                 blocks.setdefault(at[walk.gone], f"kept: {action.dest} is read through it")
@@ -425,6 +435,7 @@ def plan(
         dest, key = want.dest, str(want.dest)
         wanted.add(key)
         harnesses = list(want.harnesses)
+        first = len(actions)
         symlinked = _symlinked_directory(dest.parent)
         if symlinked is not None:
             actions.append(Action("skip", dest, want.target, harnesses, want.source,
@@ -433,7 +444,10 @@ def plan(
             actions.append(Action("create", dest, want.target, harnesses, want.source, "new"))
         elif dest.is_symlink():
             if _points_at(dest, want.target):
-                if key in owned:
+                if want.generated and not generated.is_current(want.target, want.skill):
+                    actions.append(Action("regenerate", dest, want.target, harnesses, want.source,
+                                          "SKILL.md or its entries changed since it was built"))
+                elif key in owned:
                     actions.append(Action("noop", dest, want.target, harnesses, want.source, "linked"))
                 else:
                     actions.append(Action("adopt", dest, want.target, harnesses, want.source,
@@ -465,23 +479,31 @@ def plan(
                 actions.append(Action(
                     "skip", dest, want.target, harnesses, want.source, f"a real {what} is in the way",
                 ))
+        for index in range(first, len(actions)):
+            actions[index] = actions[index]._replace(skill=want.skill, generated=want.generated)
     for key, entry in owned.items():
         if key in wanted:
             continue
         dest, target = Path(key), Path(entry["target"])
         harnesses = list(entry.get("harnesses", []))
+        extra = {"skill": Path(entry["skill"]) if entry.get("skill") else None,
+                 "generated": bool(entry.get("generated"))}
         symlinked = _symlinked_directory(dest.parent)
         if symlinked is not None:
             actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
-                                  f"skill root passes through symlinked directory {symlinked}", blocked=True))
+                                  f"skill root passes through symlinked directory {symlinked}", blocked=True, **extra))
         elif not os.path.lexists(dest):
-            actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
-                                  "already gone; dropped from the ledger"))
+            if extra["generated"] and generated.read_marker(target) is not None:
+                actions.append(Action("remove", dest, target, harnesses, entry.get("source"),
+                                      "link already gone; removing its generated folder", **extra))
+            else:
+                actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
+                                      "already gone; dropped from the ledger", **extra))
         elif dest.is_symlink() and _points_at(dest, target):
-            actions.append(Action("remove", dest, target, harnesses, entry.get("source"), "no longer wanted"))
+            actions.append(Action("remove", dest, target, harnesses, entry.get("source"), "no longer wanted", **extra))
         else:
             actions.append(Action("skip", dest, target, harnesses, entry.get("source"),
-                                  "changed since it was linked; dropped from the ledger"))
+                                  "changed since it was linked; dropped from the ledger", **extra))
     # Links an old linker left in a scanned folder that nothing above has dealt with.
     found: dict[str, list[str]] = {}
     blocked_roots: dict[Path, list[str]] = {}
@@ -505,8 +527,12 @@ def plan(
         dest = Path(key)
         if dest.is_symlink():
             if _adoptable(dest, roots):
-                actions.append(Action("remove", dest, _pointed(dest), harnesses, None,
-                                      "left by an old linker; no longer wanted"))
+                pointed = _pointed(dest)
+                marker = generated.read_marker(pointed)
+                actions.append(Action("remove", dest, pointed, harnesses, None,
+                                      "left by an old linker; no longer wanted",
+                                      generated=marker is not None,
+                                      skill=Path(marker["source"]) if marker and marker.get("source") else None))
             else:
                 actions.append(Action("skip", dest, None, harnesses, None,
                                       f"symlink to {_link_text(dest)}, not made by agt skills"))
@@ -561,12 +587,15 @@ def _migrate_per_file(dest: Path, target: Path, old: Path) -> None:
 
 
 def _entry(action: Action) -> dict:
-    return {
+    entry = {
         "dest": str(action.dest),
         "target": str(action.target),
         "source": action.source,
         "harnesses": list(action.harnesses),
     }
+    if action.generated:
+        entry.update(skill=str(action.skill), generated=True)
+    return entry
 
 
 def _replace_symlink(dest: Path, target: Path) -> None:
@@ -593,9 +622,13 @@ def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = N
             symlinked = _symlinked_directory(action.dest.parent)
             if symlinked is not None:
                 raise OSError(f"skill root passes through symlinked directory {symlinked}")
+            if action.generated and action.kind in ("create", "retarget", "regenerate"):
+                generated.build(action.skill, action.target, action.dest.name)
             if action.kind == "create":
                 action.dest.parent.mkdir(parents=True, exist_ok=True)
                 os.symlink(action.target, action.dest)
+                links.append(_entry(action))
+            elif action.kind == "regenerate":
                 links.append(_entry(action))
             elif action.kind == "retarget":
                 # Re-check right before replacing: the new target must not read through this link.
@@ -621,7 +654,9 @@ def apply(actions: list[Action], ledger: dict, failures: list[Action] | None = N
                     _clear_per_file(action.dest)
                 elif action.dest.is_symlink() and _points_at(action.dest, action.target):
                     os.unlink(action.dest)
-        except OSError as exc:
+                if action.generated and action.target is not None and os.path.lexists(action.target):
+                    generated.remove(action.target)
+        except (OSError, ValueError) as exc:
             # Keep going, so the ledger still records every link that was made.
             print(f"agt skills: {action.kind} {action.dest}: {exc}", file=sys.stderr)
             if failures is not None:
@@ -674,9 +709,12 @@ def save_ledger(path: Path, ledger: dict) -> None:
         raise
 
 
-def _line(action: Action) -> str:
+def _line(action: Action, kind: str | None = None) -> str:
     target = action.target if action.target is not None else "-"
-    return f"{action.kind:<8} {action.dest.name:<28} {action.dest} -> {target}  ({action.reason})"
+    line = f"{kind or action.kind:<8} {action.dest.name:<28} {action.dest} -> {target}  ({action.reason})"
+    if action.generated and action.skill is not None:
+        line += f"  (from {action.skill})"
+    return line
 
 
 USAGE = "usage: agt skills install [--dry-run] | agt skills status"
@@ -721,7 +759,7 @@ def main(argv: list[str], root: Path | None = None) -> int:
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
     for action in actions:
-        line = _line(action)
+        line = _line(action, "stale" if command == "status" and action.kind == "regenerate" else None)
         if command == "status":
             line += f"  source: {action.source or '-'}; harnesses: {', '.join(action.harnesses) or '-'}"
         print(line)
