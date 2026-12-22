@@ -194,6 +194,23 @@ A new version is a reply that carries the page: `agt inbox reply ib-xxxx --text 
 
 **Click bridge.** Add `"bridge": true` to a `choice` or `multi` control, and mark elements in the page with `data-choice="<option id>"`. A click on one pre-selects that option below; it never sends. The page accepts the click only from this entry's frame and only for one of your option ids. Use it when the picture is the choice: a grid of variants, or "click the part that looks wrong" with each part an option. A mockup with labelled options (A, B, C) keeps a normal choice without the bridge: the labels are already the choice, and the radio buttons are clearer on a phone.
 
+## A change to review
+
+Send `change` when the entry is about a branch Tiago should review before it ships: a question that asks him to approve it, or a report that a branch is done. The inbox then shows the item, the branch and its target, the worktree with an Open in Cursor button, and a View changes page with the commits and the diff read from the repository, pinned to the tested commit. Nothing but names is posted:
+
+```json
+"change": {
+  "repo": "/Users/tjdsneto/projects/agent-tools",
+  "branch": "tn/feat/0177-inbox-change-review",
+  "base": "main",
+  "head": "<the tested commit's full hash>",
+  "worktree": "/Users/tjdsneto/projects/agent-tools-wt/0177-inbox-change-review",
+  "item": {"project": "agent-tools", "id": "0177", "title": "<item title>", "url": "https://ana.home/#/issues/agent-tools/0177", "filed": "2026-12-22"}
+}
+```
+
+`repo`, `branch`, `base` and `head` are required; `worktree`, `item` and `file` (the change file, ana 0221) are optional. `repo` must be a registered project's folder (or a git work tree in one), and `base` and `head` must be commits in it; otherwise the request is refused, naming the field. `head` is the commit you tested, not the branch name, so a later push does not change what he approves. On a question with an `approve` control he can select lines in the diff and comment on them; `revise` ("Request changes") then needs no note, and the answer carries `comments`: a list of `path`, `side` (`old` or `new`), `start`, `end`, `commit` and `text`. Read them from the answer (`agt inbox get`, or the wait output) and fix each one. A picture (`html`, `--attach`) still helps: on a change question it shows above the answer, not inside Background.
+
 ## After asking
 
 End your turn, or keep working on something that does not need the answer. Do not poll.
