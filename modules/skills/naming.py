@@ -5,12 +5,9 @@ from __future__ import annotations
 
 import re
 
-PREFIX_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+from lib.user_config import PREFIX_RE, valid_prefix  # noqa: F401  (the prefix rule lives with the config)
+
 _NAME_LINE = re.compile(r"^name:(\s*)(.*?)(\s*)$")
-
-
-def valid_prefix(value) -> bool:
-    return isinstance(value, str) and PREFIX_RE.match(value) is not None
 
 
 def installed_name(name: str, prefix: str | None, separator: str = ":") -> str:

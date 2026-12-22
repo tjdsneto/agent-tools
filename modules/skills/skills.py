@@ -23,17 +23,20 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from lib import user_config  # noqa: E402
+from modules.skills import generated, naming  # noqa: E402
 
 AGENT_TOOLS = "agent-tools"
 LEDGER_VERSION = 1
 
 
 class Want(NamedTuple):
-    name: str
-    target: Path
+    name: str  # the installed name: the skill's folder name, with its source's prefix if any
+    target: Path  # the source skill folder, or its generated folder
     dest: Path
     harnesses: list[str]
     source: str
+    skill: Path  # the source skill folder
+    generated: bool = False  # target is a generated folder built from skill
 
 
 class Action(NamedTuple):
@@ -96,21 +99,40 @@ def adopt_roots(cfg: dict | None, config_file: Path, root: Path) -> list[Path]:
     return [root / "skills"] + [source.path for source in user_config.sources(cfg, config_file)]
 
 
+def _naming(manifest: dict, harness: str) -> tuple[str, str]:
+    """How a harness names a skill ("folder" or "frontmatter") and the separator its prefix takes."""
+    spec = manifest.get("harness", {}).get(harness, {})
+    return spec.get("skill_name", "frontmatter"), spec.get("prefix_separator", ":")
+
+
+def _renameable(skill: Path) -> bool:
+    try:
+        text = (skill / "SKILL.md").read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return naming.rewrite_name(text, "x") is not None
+
+
 def collect(
     manifest: dict, cfg: dict | None, config_file: Path, root: Path, home: Path,
 ) -> tuple[list[Want], list[str]]:
-    """What should be linked where, and warnings (missing sources, name collisions)."""
+    """What should be linked where, and warnings (missing sources, bad prefixes, name collisions)."""
     warnings: list[str] = []
     enabled = user_config.enabled_harnesses(manifest, cfg, home)
     catalog = manifest.get("harness", {})
     roots = harness_roots(manifest, cfg, home)
+    built = generated.generated_root(home=home)
 
-    # Each provider: its label and folder, and for each skill name the harnesses that take it.
-    providers: list[tuple[str, Path, dict[str, list[str]]]] = []
+    # Each provider: its label, folder and prefix, and for each skill name the harnesses that take it.
+    providers: list[tuple[str, Path, str | None, dict[str, list[str]]]] = []
     skill_dir = root / "skills"
     engines_of = {name: spec.get("engines", []) for name, spec in manifest.get("skill", {}).items()}
+    own_prefix = manifest.get("skills", {}).get("prefix")
+    if own_prefix is not None and not naming.valid_prefix(own_prefix):
+        warnings.append(f"manifest [skills].prefix {own_prefix!r} is not valid; agent-tools skills installed without it")
+        own_prefix = None
     if skill_dir.is_dir():
-        providers.append((AGENT_TOOLS, skill_dir, {
+        providers.append((AGENT_TOOLS, skill_dir, own_prefix, {
             name: list(engines_of.get(name, [])) for name in _skill_names(skill_dir)
         }))
     for raw, source in zip(_raw_source_paths(cfg), user_config.sources(cfg, config_file)):
@@ -118,28 +140,41 @@ def collect(
             problem = "is not a folder" if os.path.lexists(source.path) else "does not exist"
             warnings.append(f"skill source {raw} {problem} ({source.path}); skipped")
             continue
+        if source.prefix is not None and not naming.valid_prefix(source.prefix):
+            warnings.append(f"skill source {raw} has an invalid prefix {source.prefix!r}; skipped")
+            continue
         if source.engines is None:
             harnesses = [h for h in enabled if _accepts_user_sources(catalog.get(h, {}))]
         else:
             harnesses = [h for h in enabled if h in source.engines]
-        providers.append((raw, source.path, {name: harnesses for name in _skill_names(source.path)}))
+        providers.append((raw, source.path, source.prefix,
+                          {name: harnesses for name in _skill_names(source.path)}))
 
     wants: dict[Path, Want] = {}
-    for label, folder, skills in providers:
+    for label, folder, prefix, skills in providers:
         for name, harnesses in skills.items():
-            target = folder / name
+            skill = folder / name
             for harness in harnesses:
                 if harness not in roots:
                     continue
-                dest = roots[harness] / name
+                mode, separator = _naming(manifest, harness)
+                installed = naming.installed_name(name, prefix, separator)
+                is_generated = bool(prefix) and mode != "folder"
+                if is_generated and not _renameable(skill):
+                    message = f"skill {name} ({skill}) has no frontmatter name: to rewrite; not installed in {harness}"
+                    if message not in warnings:
+                        warnings.append(message)
+                    continue
+                target = built / harness / installed if is_generated else skill
+                dest = roots[harness] / installed
                 held = wants.get(dest)
                 if held is None:
-                    wants[dest] = Want(name, target, dest, [harness], label)
-                elif held.target == target:
+                    wants[dest] = Want(installed, target, dest, [harness], label, skill, is_generated)
+                elif held.skill == skill and held.generated == is_generated:
                     if harness not in held.harnesses:
                         held.harnesses.append(harness)
                 else:
-                    message = f"skill {name}: {held.target} wins over {target} ({label}) at {dest}"
+                    message = f"skill {installed}: {held.skill} wins over {skill} ({label}) at {dest}"
                     if message not in warnings:
                         warnings.append(message)
     return list(wants.values()), warnings

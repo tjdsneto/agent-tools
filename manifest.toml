@@ -22,15 +22,23 @@
 #   skill_root + [skill.*].engines  → global skills
 #   legacy_skill_roots              → folders agt skills cleans its old links out of
 #   user_sources = false            → a user skill folder reaches it only when it names it
+#   skill_name = "folder"           → it names a skill after its folder; otherwise after the
+#                                     SKILL.md name:, so a prefixed skill gets a generated folder
+#   prefix_separator = "-"          → it drops names with ":"; the prefix is joined with "-"
 #   instruction                     → where the global instruction file goes; the file
 #                                     itself is the user config's [instructions] entry
 #   [harness.*.engines]             → agt models, registry providers, ana engines
 #   [harness.*.agents]              → ana project subagents
 # ---------------------------------------------------------------------------
 
+# agt skills installs agent-tools' own skills as agt:<name> (agt-<name> where ":" is dropped).
+[skills]
+prefix = "agt"
+
 [harness.claude]
 label = "Claude Code"
 skill_root = "~/.claude/skills"
+skill_name = "folder"
 instruction = "~/.claude/CLAUDE.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
@@ -61,6 +69,7 @@ family = "claude"
 [harness.cursor]
 label = "Cursor"
 skill_root = "~/.cursor/skills"
+skill_name = "folder"
 # Where old linkers put links; agt skills moves the ones it owns out of it, never writes into it.
 legacy_skill_roots = ["~/.cursor/skills-cursor"]
 instruction = "~/AGENTS.md"
@@ -126,6 +135,7 @@ family = "agy"
 [harness.dsh]
 label = "DeepSeek Harness"
 skill_root = "~/.dsh/skills"
+prefix_separator = "-"
 instruction = "~/.dsh/AGENTS.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 

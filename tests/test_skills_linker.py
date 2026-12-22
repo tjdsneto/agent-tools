@@ -887,6 +887,123 @@ def test_ledger_replace_is_atomic(w):
     assert skills.load_ledger(path)["links"] == [{"dest": "/d", "target": "/t"}]
 
 
+# --- Prefixes (0178) ---------------------------------------------------------------------------
+
+def prefixed_world(w: dict, agt_prefix: str | None = None) -> None:
+    """Add codex (named by SKILL.md) and dsh (no ':' in names) to the temp manifest, mark claude
+    and cursor as named by folder, give alpha every harness, and give beta a frontmatter name."""
+    manifest = w["root"] / "manifest.toml"
+    text = manifest.read_text()
+    for harness in ("claude", "cursor"):
+        head = f'[harness.{harness}]\nskill_root = "~/.{harness}/skills"\n'
+        text = text.replace(head, head + 'skill_name = "folder"\n')
+    text = text.replace('engines = ["claude", "cursor"]', 'engines = ["claude", "cursor", "codex", "dsh"]')
+    text += '[harness.codex]\nskill_root = "~/.codex/skills"\n[harness.dsh]\nskill_root = "~/.dsh/skills"\nprefix_separator = "-"\n'
+    if agt_prefix:
+        text = f'[skills]\nprefix = "{agt_prefix}"\n' + text
+    manifest.write_text(text)
+    (w["source"] / "beta/SKILL.md").write_text("---\nname: beta\n---\nbeta\n")
+
+
+def prefixed_config(w: dict, harnesses, prefix: str | None = "amskills", extra: str = "") -> None:
+    names = ", ".join(f'"{h}"' for h in harnesses)
+    line = f'prefix = "{prefix}"\n' if prefix else ""
+    write_config(w, f'harnesses = [{names}]\n[[skills.source]]\npath = "{w["source"]}"\n{line}{extra}')
+
+
+def collected(w: dict):
+    import tomllib
+    from lib import user_config
+    manifest = tomllib.loads((w["root"] / "manifest.toml").read_text())
+    return skills.collect(manifest, user_config.load(w["config"]), w["config"], w["root"], w["home"])
+
+
+def gen_dir(w: dict, harness: str, name: str) -> Path:
+    return w["tmp"] / "state/agent-tools/generated-skills" / harness / name
+
+
+def test_prefix_folder_harness_links_source(w):
+    prefixed_world(w)
+    prefixed_config(w, ["claude"])
+    code, out, err = run(w)
+    assert code == 0, err
+    dest = w["home"] / ".claude/skills/amskills:beta"
+    assert dest.is_symlink() and os.readlink(dest) == str(w["source"] / "beta")
+    assert sorted(p.name for p in (w["home"] / ".claude/skills").iterdir()) == ["alpha", "amskills:beta"]
+
+
+def test_prefix_frontmatter_harness_wants_generated(w):
+    prefixed_world(w)
+    prefixed_config(w, ["claude", "codex"])
+    wants, _ = collected(w)
+    by_dest = {want.dest: want for want in wants}
+    codex = by_dest[w["home"] / ".codex/skills/amskills:beta"]
+    assert codex.generated and codex.name == "amskills:beta"
+    assert codex.target == gen_dir(w, "codex", "amskills:beta") and codex.skill == w["source"] / "beta"
+    claude = by_dest[w["home"] / ".claude/skills/amskills:beta"]
+    assert not claude.generated and claude.target == w["source"] / "beta"
+
+
+def test_dsh_uses_hyphen(w):
+    prefixed_world(w)
+    prefixed_config(w, ["dsh"])
+    wants, _ = collected(w)
+    dests = {want.dest: want for want in wants}
+    want = dests[w["home"] / ".dsh/skills/amskills-beta"]
+    assert want.generated and want.name == "amskills-beta" and want.target == gen_dir(w, "dsh", "amskills-beta")
+
+
+def test_manifest_prefix_for_agent_tools_skills(w):
+    prefixed_world(w, agt_prefix="agt")
+    prefixed_config(w, ["claude"], prefix=None)
+    code, out, err = run(w)
+    assert code == 0, err
+    dest = w["home"] / ".claude/skills/agt:alpha"
+    assert dest.is_symlink() and os.readlink(dest) == str(w["root"] / "skills/alpha")
+    assert not os.path.lexists(w["home"] / ".claude/skills/alpha")
+
+
+def test_no_frontmatter_skipped_only_where_generated(w):
+    prefixed_world(w, agt_prefix="agt")  # alpha/SKILL.md has no frontmatter
+    prefixed_config(w, ["claude", "codex"])
+    wants, warnings = collected(w)
+    dests = {want.dest for want in wants}
+    assert w["home"] / ".claude/skills/agt:alpha" in dests
+    assert not any(dest.parent == w["home"] / ".codex/skills" and "alpha" in dest.name for dest in dests)
+    assert any("alpha" in warning and "codex" in warning for warning in warnings), warnings
+
+
+def test_prefix_collision_on_installed_name(w):
+    prefixed_world(w, agt_prefix="agt")
+    other = w["tmp"] / "source2"
+    (other / "alpha").mkdir(parents=True)
+    (other / "alpha/SKILL.md").write_text("---\nname: alpha\n---\n")
+    prefixed_config(w, ["claude"], extra=f'[[skills.source]]\npath = "{other}"\nprefix = "agt"\n')
+    code, out, err = run(w)
+    assert code == 0, err
+    assert os.readlink(w["home"] / ".claude/skills/agt:alpha") == str(w["root"] / "skills/alpha")
+    assert str(w["root"] / "skills/alpha") in err and str(other / "alpha") in err, err
+
+
+def test_unprefixed_source_unchanged(w):
+    prefixed_world(w)
+    prefixed_config(w, ["claude", "codex", "dsh"], prefix=None)
+    code, out, err = run(w)
+    assert code == 0, err
+    for harness in (".claude", ".codex", ".dsh"):
+        assert os.readlink(w["home"] / harness / "skills/beta") == str(w["source"] / "beta")
+    assert not (w["tmp"] / "state/agent-tools/generated-skills").exists()
+
+
+def test_invalid_prefix_skips_source(w):
+    prefixed_world(w)
+    prefixed_config(w, ["claude"], prefix="Bad:x")
+    code, out, err = run(w)
+    assert code == 0, err
+    assert not any("beta" in p.name for p in (w["home"] / ".claude/skills").iterdir())
+    assert "invalid prefix" in err, err
+
+
 if __name__ == "__main__":
     failed = 0
     for name, test in list(globals().items()):
