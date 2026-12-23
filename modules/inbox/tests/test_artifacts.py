@@ -278,7 +278,7 @@ def test_artifact_only_reply_keeps_the_reply_page(conn, tmp_path):
     entry = store.get_entry(conn, e["id"])
     assert entry["html_version"] == more["seq"]
     assert store.current_html(entry).startswith("REPLY PAGE")
-    assert f'REPLY PAGE <img src="/h/{e["id"]}/a/shot.png' in fetch(f"/h/{e['id']}")[2].decode()
+    assert f'REPLY PAGE <figure class="inbox-figure"><a href="/h/{e["id"]}/a/shot.png' in fetch(f"/h/{e['id']}")[2].decode()
 
 
 def test_artifact_only_update_keeps_the_reply_page(conn, tmp_path):
@@ -415,3 +415,30 @@ def test_db_migration_widens_artifacts_kind_check_for_text(inbox_db):
             "SELECT 1 FROM pg_constraint WHERE conrelid = 'artifacts'::regclass "
             "AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%text%'"
         ).fetchone() is not None
+
+
+def test_an_image_is_a_captioned_card_that_opens_full_size(conn, tmp_path):
+    files = artifacts.to_items(
+        [str(media(tmp_path, "shot.png", PNG)), str(media(tmp_path, "clip.mp4", MP4))], None,
+    )
+    e = post(conn, None, files)
+    page = fetch(f"/h/{e['id']}")[2].decode()
+    url = f"/h/{e['id']}/a/shot.png?h="
+    # A card with its name: a border, a caption, and the link that opens the file.
+    assert f'<figure class="inbox-figure"><a href="{url}' in page
+    assert 'data-image="shot.png" title="Open shot.png full size"><img src="' in page
+    assert f"<figcaption><b>shot.png</b><span>{len(PNG)} bytes</span></figcaption>" in page
+    assert "<figcaption><b>clip.mp4</b>" in page and page.count('<figure class="inbox-figure">') == 2
+    assert ".inbox-figure {" in page and "border: 1px solid" in page and "prefers-color-scheme: dark" in page
+    # The frame hands an image click to the entry page, except when it is the whole tab.
+    assert 'parent.postMessage({ inbox: "image"' in page and "parent === window" in page
+
+
+def test_the_height_script_starts_once_the_body_exists(conn, tmp_path):
+    e = post(conn, "<p>last</p>", None)
+    page = fetch(f"/h/{e['id']}")[2].decode()
+    # After the agent's page, and it waits for the body: run from the head, observe(document.body) threw.
+    assert page.index("<p>last</p>") < page.index("new ResizeObserver(report).observe(document.body)")
+    assert 'if (document.body) start();\n  else addEventListener("DOMContentLoaded", start);' in page
+    assert 'addEventListener("resize", report)' in page
+    assert 'e.data.inbox === "measure"' in page

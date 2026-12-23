@@ -328,16 +328,42 @@ def url_for(entry_id: str, item: dict) -> str:
     return f"/h/{quote(entry_id)}/a/{quote(item['name'])}?h={(item.get('sha256') or '')[:12]}"
 
 
+def size_text(n: int) -> str:
+    if n >= 1048576:
+        return f"{n / 1048576:.1f} MB"
+    if n >= 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n} bytes"
+
+
+def _size_label(item: dict) -> str:
+    size = int(item.get("size") or 0)
+    return f"<span>{html_lib.escape(size_text(size))}</span>" if size else ""
+
+
 def _element(entry_id: str, item: dict) -> str:
     esc = html_lib.escape
     name = esc(item["name"])
     src = esc(url_for(entry_id, item))
+    # A file the inbox draws is a card captioned with its name (frame.py styles it), so a
+    # screenshot of a web page never reads as more of the page around it.
+    caption = f"<figcaption><b>{name}</b>{_size_label(item)}</figcaption>"
     if item["kind"] == "image":
-        return f'<img src="{src}" alt="{name}" style="max-width:100%;height:auto">'
+        # The link opens the file full size; inside the inbox the entry page's viewer takes the click.
+        return (
+            f'<figure class="inbox-figure"><a href="{src}" data-image="{name}" title="Open {name} full size">'
+            f'<img src="{src}" alt="{name}" style="max-width:100%;height:auto"></a>{caption}</figure>'
+        )
     if item["kind"] == "video":
-        return f'<video src="{src}" controls playsinline preload="metadata" style="max-width:100%;height:auto"></video>'
+        return (
+            f'<figure class="inbox-figure"><video src="{src}" controls playsinline preload="metadata" '
+            f'style="max-width:100%;height:auto"></video>{caption}</figure>'
+        )
     if item["kind"] == "audio":
-        return f'<audio src="{src}" controls preload="metadata" style="width:100%"></audio>'
+        return (
+            f'<figure class="inbox-figure"><audio src="{src}" controls preload="metadata" style="width:100%"></audio>'
+            f"{caption}</figure>"
+        )
     if item["kind"] == "text":
         return f'<button type="button" class="inbox-artifact" data-artifact="{name}">{name}</button>'
     embed = item["embed"]

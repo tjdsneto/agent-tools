@@ -1,4 +1,5 @@
 import html
+import json
 import os
 import re
 import subprocess
@@ -2095,3 +2096,53 @@ def test_every_feed_row_and_entry_page_shows_copyable_id_outside_row_anchor(conn
     assert f'class="copy-id" data-copy="{ask["id"]}"' in meta_sub
     assert 'document.execCommand("copy")' in entry_page
     assert "navigator.clipboard" in entry_page
+
+
+def test_images_are_listed_and_a_silent_frame_says_so(conn, http, tmp_path, monkeypatch):
+    monkeypatch.setenv("INBOX_FRAME_ORIGIN", "http://frame.test:9")
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    for name in ("a-shot.png", "b-shot.png"):
+        (tmp_path / name).write_bytes(png)
+    (tmp_path / "notes.md").write_text("# notes\n")
+    files = artifacts.to_items([str(tmp_path / n) for n in ("a-shot.png", "b-shot.png", "notes.md")], None)
+    e = store.create_entry(
+        conn, "post",
+        validate_request({"title": "Shots", "summary": "The first is [a-shot](artifact:a-shot.png)."}, "post"),
+        script="ana", files=files,
+    )
+    status, page = _get(http, f"/e/{e['id']}")
+    assert status == 200
+    sha = {a["name"]: a["sha256"][:12] for a in store.get_entry(conn, e["id"])["artifacts"]}
+    b_url = f"http://frame.test:9/h/{e['id']}/a/b-shot.png?h={sha['b-shot.png']}"
+    # A picture the text does not mention is listed by name with the other files, and opens in the viewer.
+    attached = page[page.index('<section class="attachments"'):]
+    attached = attached[:attached.index("</section>")]
+    assert f'href="{html.escape(b_url)}" target="_blank" rel="noopener" data-image="b-shot.png"' in attached
+    assert "<small>Image · 40 bytes</small>" in attached
+    assert "a-shot.png" not in attached and "notes.md" in attached
+    # The mention in the summary opens the same viewer.
+    assert 'data-image="a-shot.png" data-image-size="40">a-shot</a>' in page
+    # The page, not the frame, knows each image's address.
+    m = re.search(r'data-images="([^"]+)"', page)
+    images = json.loads(html.unescape(m.group(1)))
+    assert images["b-shot.png"] == {"url": b_url, "size": 40} and set(images) == {"a-shot.png", "b-shot.png"}
+    # Hidden until the frame stays silent: one line, the picture's page and every file as a link.
+    fail = re.search(r'<p class="frame-fail" role="status" hidden>(.*?)</p>', page).group(1)
+    assert fail.startswith("The picture did not load. ")
+    assert f'href="http://frame.test:9/h/{e["id"]}?v=0"' in fail
+    assert ">a-shot.png</a>" in fail and ">b-shot.png</a>" in fail and "notes.md" not in fail
+    assert "watchFrame();" in page and 'inbox: "measure"' in page
+    assert '<figure class="viewer-pic" hidden>' in page and 'class="viewer-open"' in page
+
+
+def test_a_text_file_the_frame_shows_is_not_listed_again(conn, http, tmp_path):
+    (tmp_path / "notes.md").write_text("# notes\n")
+    (tmp_path / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
+    e = store.create_entry(
+        conn, "post",
+        validate_request({"title": "Page", "html": "<p>{{artifact:notes.md}} {{artifact:shot.png}}</p>"}, "post"),
+        script="ana", files=artifacts.to_items([str(tmp_path / "notes.md"), str(tmp_path / "shot.png")], None),
+    )
+    _, page = _get(http, f"/e/{e['id']}")
+    attached = page[page.index('<section class="attachments"'):]
+    assert 'data-image="shot.png"' in attached and "notes.md" not in attached[:attached.index("</section>")]

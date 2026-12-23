@@ -574,7 +574,11 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 
 ### Agent frame
 - A full-width sandboxed iframe, 280px minimum, hairline border, 12px radius, always white inside, captioned "Reference only. Answer below." in 14px Grey Meta ("Answer above." on an open question, where it sits in Background under the form).
-- The frame reports its content height to the entry page; the iframe grows to fit, so only the page scrolls — never an inner scrollbar on the picture.
+- The frame reports its content height to the entry page; the iframe grows to fit, so only the page scrolls — never an inner scrollbar on the picture. The height follows the window: a resize or a phone rotation re-measures it.
+- **Attached images** (and video and sound the inbox draws itself, not those the agent's HTML places) sit in a card, so a screenshot of a web page never reads as more of the inbox: 8px padding, a 1px Field-stroke border, 12px radius, a Surface fill, 16px between cards, and a caption under the picture with the file name in 600 13px monospace on the left and its size in Grey Meta on the right. Dark mode uses the dark field stroke and surface.
+- **Opening an image:** a click or tap opens it in the entry's viewer, wider for an image (up to 1400px). It opens fitted to the dialog when that keeps it at least half its own width, and at its own size otherwise (a desktop screenshot on a phone), where it scrolls; a tap switches, and "Open in new tab" gives the file itself. A cmd- or ctrl-click opens the new tab directly.
+- **A silent frame:** when the frame reports no height within 5 seconds, one line above the caption says "The picture did not load.", with a link to the picture's own page and every attached image, video or sound as a link. It hides again if the frame reports later.
+- **Attached files** lists images, video and sound by name too (with "Image · 257.7 KB"), unless the summary, detail or a reply mentions them, so their names are on the page even when the frame fails. Text files the frame shows as buttons are not listed again.
 
 ### Background
 - **Where:** an open question's detail, agent frame and attached files, under the answer. A `<details>` with a top hairline; its summary is a 48px row, an 18px Grey Meta chevron that turns down when open, then 600 ink text naming its size: "Background · 407 words · 1 picture · 2 files" (each part only when present). Hover underlines the label.
