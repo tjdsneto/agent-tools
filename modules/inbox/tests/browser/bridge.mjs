@@ -40,8 +40,9 @@ const send = (method, params = {}, sessionId) => new Promise((resolve) => {
 	pending.set(id, resolve);
 	ws.send(JSON.stringify({ id, method, params, sessionId }));
 });
-const evaluate = async (expression, sessionId) => {
-	const { result, error } = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId);
+const evaluate = async (expression, sessionId, contextId) => {
+	const params = { expression, returnByValue: true, awaitPromise: true, ...(contextId ? { contextId } : {}) };
+	const { result, error } = await send("Runtime.evaluate", params, sessionId);
 	if (error || result.exceptionDetails) {
 		throw new Error(error?.message || result.result.description || result.exceptionDetails.text);
 	}
@@ -81,21 +82,35 @@ async function waitForEventStream() {
 	})`);
 }
 
-async function clickChoices(src, values) {
-	stage = `DevTools target for ${src}`;
+// A frame on another site runs in its own process, a target of its own. The frame origin is the
+// page's host on another port, the same site, so Chrome usually keeps it in the page's process:
+// then the clicks run in an isolated world of that frame, which shares its DOM, not its scripts.
+async function frameContext(src) {
 	const { result: { targetInfos } } = await send("Target.getTargets");
 	const target = targetInfos.find(({ type, url }) => type === "iframe" && url === src);
-	if (!target) throw new Error(`No Chrome iframe target for ${src}`);
-	const { result: { sessionId } } = await send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+	if (target) {
+		const { result: { sessionId } } = await send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+		return { sessionId, detach: () => send("Target.detachFromTarget", { sessionId }) };
+	}
+	const { result: { frameTree } } = await send("Page.getFrameTree");
+	const frame = (frameTree.childFrames || []).map((child) => child.frame).find((f) => f.url === src);
+	if (!frame) throw new Error(`No Chrome frame for ${src}`);
+	const { result } = await send("Page.createIsolatedWorld", { frameId: frame.id, worldName: "bridge-test" });
+	return { contextId: result.executionContextId, detach: async () => {} };
+}
+
+async function clickChoices(src, values) {
+	stage = `DevTools frame for ${src}`;
+	const { sessionId, contextId, detach } = await frameContext(src);
 	const picks = [];
 	for (const value of values) {
 		await armChoice(frameWindow, value);
 		const selector = `[data-choice="${value}"]`;
-		await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`, sessionId);
+		await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`, sessionId, contextId);
 		await evaluate("window.__choice");
 		picks.push(await picked());
 	}
-	await send("Target.detachFromTarget", { sessionId });
+	await detach();
 	return picks;
 }
 

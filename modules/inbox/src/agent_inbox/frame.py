@@ -36,8 +36,8 @@ def _ancestors() -> str:
 
 
 # The frame reports its content height so the entry page can grow the iframe and
-# drop the inner scrollbar. A sandboxed frame without same-origin can't be measured
-# from outside, so this is the only way. Measure from element boxes, not scrollHeight:
+# drop the inner scrollbar. A frame on another origin can't be measured from outside,
+# so this is the only way. Measure from element boxes, not scrollHeight:
 # once the parent grows the iframe, scrollHeight can match the viewport and ratchet up.
 # It goes at the end of the page and starts once the body exists: run from the head,
 # observe(document.body) threw, and the height never followed a resize or a rotation.
@@ -188,7 +188,11 @@ class FrameHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.send_header(
             "Content-Security-Policy",
-            f"frame-ancestors {_ancestors()}; sandbox allow-scripts allow-popups",
+            # allow-same-origin: the frame runs with this server's origin, never the inbox page's.
+            # Without an origin, Claude's browser pane blocks the page and everything it loads. The
+            # iframe's sandbox attribute applies too, so the page can still keep the frame without
+            # one (web._frame_sandbox).
+            f"frame-ancestors {_ancestors()}; sandbox allow-scripts allow-popups allow-same-origin",
         )
         self.send_header("X-Frame-Options", "ALLOWALL")
         self.end_headers()

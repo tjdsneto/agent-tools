@@ -1475,6 +1475,32 @@ def _frame_origin(host_header: str | None = None) -> str:
     return FRAME_ORIGIN
 
 
+def _host_ports(origin: str) -> set[tuple[str, int]]:
+    """Where an origin or a Host header points, as (host, port). A Host header without a port could be
+    either default port, so it names both."""
+    parsed = urlparse(origin if "//" in origin else f"//{origin}")
+    port = parsed.port or {"http": 80, "https": 443}.get(parsed.scheme)
+    return {((parsed.hostname or "").lower(), p) for p in ([port] if port else [80, 443])}
+
+
+def _frame_sandbox(frame_origin: str, page_host: str | None = None) -> str:
+    """The agent frame's sandbox flags. It runs with its own origin (allow-same-origin), because
+    Claude's browser pane blocks every request a frame with no origin makes, its own document
+    included, and the frame stays blank there. That origin is never the page's: with scripts allowed,
+    a frame on the page's own origin could lift its sandbox and act as the inbox. So a frame origin
+    that is one of the page's own (configured, default, or this request's host) keeps no origin."""
+    port = int(os.environ.get("INBOX_HTTP_PORT", str(HTTP_PORT)))
+    page = {
+        *_env_origins("INBOX_UI_ORIGIN"),
+        f"http://127.0.0.1:{port}", f"http://localhost:{port}", "http://inbox.home", "https://inbox.home",
+        *([page_host] if page_host else []),
+    }
+    own = set().union(*(_host_ports(o) for o in page))
+    if _host_ports(frame_origin) & own:
+        return "allow-scripts allow-popups"
+    return "allow-scripts allow-popups allow-same-origin"
+
+
 def _authorized(handler: BaseHTTPRequestHandler) -> bool:
     """Direct localhost has no Tailscale header. The port is bound to 127.0.0.1,
     and Tailscale Serve adds the header on every proxied request."""
@@ -2832,13 +2858,14 @@ def _entry_page(
     entry: dict, error: str | None = None, frame_origin: str | None = None, counts: tuple[int, int] = (0, 0),
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
     qs: dict | None = None, projects: list[str] = (), intents: list[tuple[str, str]] = (), sort: str = "needs",
-    blocked: list[dict] | None = None,
+    blocked: list[dict] | None = None, page_host: str | None = None,
 ) -> str:
     """One entry. sidebar is the feed, shown beside the entry on wide screens only.
     blocked: the other open questions on this one's blocker (store.blocked_with); the answer goes to them too.
 
     qs is the view it was opened in (parse_qs form): the side list, the bar's pills and filters,
-    Back, Next and Finish all keep it."""
+    Back, Next and Finish all keep it. page_host is the request's Host header: the frame never runs
+    with that origin (_frame_sandbox)."""
     eid = _esc(entry["id"])
     vq = _vq(qs or {})
     # A form posts back with the next entry and the pane's view, so Next stays in the same filter.
@@ -2940,7 +2967,7 @@ def _entry_page(
             choices = f' data-choices="{_esc(json.dumps(ids))}"'
             note = f"Click a choice in the picture to pick it {where}. Nothing is sent until you send the answer."
         material.append(
-            f'<div class="frame"><iframe sandbox="allow-scripts allow-popups" scrolling="no" src="{_esc(src)}"{choices}'
+            f'<div class="frame"><iframe sandbox="{_frame_sandbox(origin, page_host)}" scrolling="no" src="{_esc(src)}"{choices}'
             f'{_frame_images(entry["id"], items, origin)} title="Agent attachment"></iframe>'
             f"{_frame_fail(entry['id'], items, src, origin)}<p>{_esc(note)}</p></div>"
         )
@@ -3411,7 +3438,7 @@ class InboxHandler(BaseHTTPRequestHandler):
                 view = {**view, "activity": ["1"]}
                 self._html(status, _entry_page(
                     pre_entry, error, _frame_origin(self.headers.get("Host")), tab_counts(conn, project),
-                    qs=view, projects=projects,
+                    qs=view, projects=projects, page_host=self.headers.get("Host"),
                 ))
                 return
             in_view = store.entry_in_feed(conn, entry_id, **spec["where"])
@@ -3450,7 +3477,7 @@ class InboxHandler(BaseHTTPRequestHandler):
         self._html(status, _entry_page(
             entry, error, _frame_origin(self.headers.get("Host")), counts, sidebar=listed,
             next_id=next_id, related=related, qs=view, projects=projects, intents=intents, sort=sort,
-            blocked=blocked,
+            blocked=blocked, page_host=self.headers.get("Host"),
         ), cookie=cookie)
 
     def _post_entry(
