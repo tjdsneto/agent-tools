@@ -221,6 +221,46 @@ def test_frame_sandbox_never_gives_the_frame_the_pages_origin(frame, page_host, 
     assert flags == "allow-scripts allow-popups" + (" allow-same-origin" if same_origin else "")
 
 
+@pytest.mark.parametrize("host, configured, port, expected", [
+    # A page on this machine gets its frame from this machine: the Claude pane blocks every request
+    # a page on the tailnet host makes.
+    ("127.0.0.1:8797", "https://box.example.ts.net:8445", None, "http://127.0.0.1:8798"),
+    ("localhost:8797", "https://box.example.ts.net:8445", None, "http://127.0.0.1:8798"),
+    ("LOCALHOST:8797", "", None, "http://127.0.0.1:8798"),
+    ("127.0.0.1:8797", "https://box.example.ts.net:8445", "9100", "http://127.0.0.1:9100"),
+    ("127.0.0.1:8797", "https://box.example.ts.net:8445,http://localhost:7000", None, "http://localhost:7000"),
+    # Anywhere else, as before.
+    ("box.example.ts.net:8444", "https://box.example.ts.net:8445", None, "https://box.example.ts.net:8445"),
+    ("box.example.ts.net:8444", "", None, "https://box.example.ts.net:8445"),
+    (None, "https://box.example.ts.net:8445", None, "https://box.example.ts.net:8445"),
+    (None, "", None, "http://127.0.0.1:8798"),
+    ("inbox.home", "https://box.example.ts.net:8445", None, "https://frame.home"),
+])
+def test_the_frame_comes_from_the_machine_the_page_was_opened_on(host, configured, port, expected, monkeypatch):
+    from agent_inbox.web import _frame_origin
+
+    monkeypatch.setenv("INBOX_FRAME_ORIGIN", configured)
+    monkeypatch.delenv("INBOX_FRAME_HOME_ORIGIN", raising=False)
+    if port:
+        monkeypatch.setenv("INBOX_FRAME_PORT", port)
+    else:
+        monkeypatch.delenv("INBOX_FRAME_PORT", raising=False)
+    assert _frame_origin(host) == expected
+
+
+def test_a_local_page_frames_from_this_machine_and_a_tailnet_page_from_the_tailnet(conn, http, monkeypatch):
+    monkeypatch.setenv("INBOX_FRAME_ORIGIN", "https://box.example.ts.net:8445")
+    monkeypatch.setenv("INBOX_UI_ORIGIN", "https://box.example.ts.net:8444")
+    monkeypatch.delenv("INBOX_FRAME_PORT", raising=False)
+    req = validate_request({"title": "Q", "html": "<p>diagram</p>", "control": CHOICE}, "ask")
+    e = store.create_entry(conn, "ask", req, engine="claude", session_id="s-1")
+    _, local = _get(http, f"/e/{e['id']}")
+    assert f'src="http://127.0.0.1:8798/h/{e["id"]}?v=' in local
+    _, tailnet = _get(http, f"/e/{e['id']}", {"Host": "box.example.ts.net:8444"})
+    assert f'src="https://box.example.ts.net:8445/h/{e["id"]}?v=' in tailnet
+    assert "http://127.0.0.1:8798" not in tailnet
+
+
 def test_a_rebound_host_is_refused(conn, http):
     assert _get(http, "/", {"Host": f"evil.example:{http[1]}"})[0] == 403
 
@@ -2218,7 +2258,7 @@ def test_every_feed_row_and_entry_page_shows_copyable_id_outside_row_anchor(conn
 
 
 def test_images_are_listed_and_a_silent_frame_says_so(conn, http, tmp_path, monkeypatch):
-    monkeypatch.setenv("INBOX_FRAME_ORIGIN", "http://frame.test:9")
+    monkeypatch.setenv("INBOX_FRAME_ORIGIN", "http://127.0.0.1:9")
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
     for name in ("a-shot.png", "b-shot.png"):
         (tmp_path / name).write_bytes(png)
@@ -2232,7 +2272,7 @@ def test_images_are_listed_and_a_silent_frame_says_so(conn, http, tmp_path, monk
     status, page = _get(http, f"/e/{e['id']}")
     assert status == 200
     sha = {a["name"]: a["sha256"][:12] for a in store.get_entry(conn, e["id"])["artifacts"]}
-    b_url = f"http://frame.test:9/h/{e['id']}/a/b-shot.png?h={sha['b-shot.png']}"
+    b_url = f"http://127.0.0.1:9/h/{e['id']}/a/b-shot.png?h={sha['b-shot.png']}"
     # A picture the text does not mention is listed by name with the other files, and opens in the viewer.
     attached = page[page.index('<section class="attachments"'):]
     attached = attached[:attached.index("</section>")]
@@ -2248,7 +2288,7 @@ def test_images_are_listed_and_a_silent_frame_says_so(conn, http, tmp_path, monk
     # Hidden until the frame stays silent: one line, the picture's page and every file as a link.
     fail = re.search(r'<p class="frame-fail" role="status" hidden>(.*?)</p>', page).group(1)
     assert fail.startswith("The picture did not load. ")
-    assert f'href="http://frame.test:9/h/{e["id"]}?v=0"' in fail
+    assert f'href="http://127.0.0.1:9/h/{e["id"]}?v=0"' in fail
     assert ">a-shot.png</a>" in fail and ">b-shot.png</a>" in fail and "notes.md" not in fail
     assert "watchFrame();" in page and 'inbox: "measure"' in page
     assert '<figure class="viewer-pic" hidden>' in page and 'class="viewer-open"' in page
@@ -2270,7 +2310,7 @@ def test_a_text_file_the_frame_shows_is_not_listed_again(conn, http, tmp_path):
 
 
 def test_an_html_page_also_shows_every_picture_and_clip_on_the_entry_page(conn, http, tmp_path, monkeypatch):
-    monkeypatch.setenv("INBOX_FRAME_ORIGIN", "http://frame.test:9")
+    monkeypatch.setenv("INBOX_FRAME_ORIGIN", "http://127.0.0.1:9")
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
     mp4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 16
     (tmp_path / "a-shot.png").write_bytes(png)
@@ -2289,7 +2329,7 @@ def test_an_html_page_also_shows_every_picture_and_clip_on_the_entry_page(conn, 
     )
     _, page = _get(http, f"/e/{e['id']}")
     sha = {a["name"]: a["sha256"][:12] for a in store.get_entry(conn, e["id"])["artifacts"]}
-    url = lambda n: html.escape(f"http://frame.test:9/h/{e['id']}/a/{n}?h={sha[n]}")
+    url = lambda n: html.escape(f"http://127.0.0.1:9/h/{e['id']}/a/{n}?h={sha[n]}")
     # Right after the frame, outside it: the page's own <img> and <video>, not the frame's.
     frame_end = page.index('<div class="frame">')
     start = page.index('<section class="gallery"')
