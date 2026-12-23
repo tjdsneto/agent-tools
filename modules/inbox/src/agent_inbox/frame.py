@@ -11,6 +11,14 @@ from agent_inbox.errors import NotFoundError
 DEFAULT_UI_ORIGIN = f"http://127.0.0.1:{HTTP_PORT}"
 
 
+class QueuedServer(ThreadingHTTPServer):
+    """A page with many attachments asks for all of them at once. Python's default listen backlog
+    of 5 refuses the rest of that burst, which Tailscale Serve turns into a 502 and the page into a
+    picture that never shows. The kernel caps this at kern.ipc.somaxconn (128 on macOS)."""
+
+    request_queue_size = 128
+
+
 def _ancestors() -> str:
     raw = os.environ.get("INBOX_UI_ORIGIN", DEFAULT_UI_ORIGIN)
     configured = [p.strip().rstrip("/") for p in raw.split(",") if p.strip()]
@@ -215,4 +223,4 @@ def _range(header: str | None, size: int) -> tuple[int, int] | str | None:
 def make_server(host: str = "127.0.0.1", port: int | None = None) -> ThreadingHTTPServer:
     if port is None:
         port = int(os.environ.get("INBOX_FRAME_PORT", str(FRAME_PORT)))
-    return ThreadingHTTPServer((host, port), FrameHandler)
+    return QueuedServer((host, port), FrameHandler)
