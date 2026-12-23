@@ -2008,7 +2008,9 @@ def test_question_source_labels_and_groups_by_issue_identity(conn, http, fake_re
     assert "Write the plan" not in row and "Topic awareness" not in row
 
     _, detail = _get(http, f"/e/{main['id']}")
-    assert '<section class="about" aria-label="About"><h2>About</h2>agent-tools · 0099 Inbox question source' in detail
+    assert ('<section class="about" aria-label="About"><h2>About</h2>'
+            '<a href="https://ana.home/#/issues/agent-tools/0099" target="_blank" rel="noopener">'
+            'agent-tools · 0099 Inbox question source</a>') in detail
     assert "Asked from: Topic awareness" in detail
     related = detail.split('<section class="ontopic" aria-label="On this issue">')[1].split("</section>")[0]
     assert sibling["id"] in related and legacy["id"] in related and other["id"] not in related
@@ -2017,6 +2019,84 @@ def test_question_source_labels_and_groups_by_issue_identity(conn, http, fake_re
     same_intent = question("Same intent", source)
     _, detail = _get(http, f"/e/{same_intent['id']}")
     assert "Asked from:" not in detail
+
+
+ANA_SOURCE = {"kind": "ana-issue", "project": "am-videos", "id": "0465", "title": "Compare films"}
+
+
+def _about(conn, http, source):
+    """The About section of a question about source."""
+    request = validate_request({"title": "Which film?", "control": CHOICE, "source": source}, "ask")
+    entry = store.create_entry(conn, "ask", request, engine="claude", session_id="s-panel")
+    _, detail = _get(http, f"/e/{entry['id']}")
+    return detail.split('<section class="about" aria-label="About"><h2>About</h2>', 1)[1].split("</section>", 1)[0]
+
+
+def test_a_question_about_an_ana_item_links_to_its_panel_page(conn, http, monkeypatch):
+    monkeypatch.delenv("INBOX_ANA_PANEL_URL", raising=False)
+    about = _about(conn, http, ANA_SOURCE)
+    assert about.startswith(
+        '<a href="https://ana.home/#/issues/am-videos/0465" target="_blank" rel="noopener">'
+        "am-videos · 0465 Compare films</a>"
+    )
+
+
+def test_a_question_stored_before_the_panel_link_gets_it_when_drawn(conn, http, monkeypatch):
+    monkeypatch.delenv("INBOX_ANA_PANEL_URL", raising=False)
+    request = validate_request({"title": "Old question", "control": CHOICE}, "ask")
+    entry = store.create_entry(conn, "ask", request, engine="claude", session_id="s-panel")
+    # The shape an ana agent's ask stored before this change: no url.
+    conn.execute("UPDATE entries SET source = %s WHERE id = %s", (Jsonb(ANA_SOURCE), entry["id"]))
+    _, detail = _get(http, f"/e/{entry['id']}")
+    assert '<a href="https://ana.home/#/issues/am-videos/0465" target="_blank" rel="noopener">am-videos · 0465 Compare films</a>' in detail
+
+
+def test_the_panel_address_is_a_setting_and_an_askers_url_wins(conn, http, monkeypatch):
+    monkeypatch.setenv("INBOX_ANA_PANEL_URL", "https://panel.test/")
+    assert _about(conn, http, ANA_SOURCE).startswith('<a href="https://panel.test/#/issues/am-videos/0465" ')
+    own = {**ANA_SOURCE, "url": "https://example.test/items/465"}
+    about = _about(conn, http, own)
+    assert about.startswith('<a href="https://example.test/items/465" ')
+    assert "panel.test" not in about
+
+
+def test_a_report_about_an_ana_item_has_an_open_source_link(conn, http, monkeypatch):
+    monkeypatch.delenv("INBOX_ANA_PANEL_URL", raising=False)
+    request = validate_request({"title": "Films compared", "summary": "Done.", "source": ANA_SOURCE}, "post")
+    entry = store.create_entry(conn, "post", request, script="cron")
+    _, detail = _get(http, f"/e/{entry['id']}")
+    assert ('<p class="source"><a href="https://ana.home/#/issues/am-videos/0465" target="_blank" rel="noopener">'
+            "Open source</a></p>") in detail
+
+
+def test_a_report_with_no_linkable_source_has_no_open_source_line(conn, http):
+    request = validate_request({"title": "Note", "summary": "Done.",
+                                "source": {"kind": "file", "project": "agent-tools", "id": "README.md", "title": "Readme"}}, "post")
+    entry = store.create_entry(conn, "post", request, script="cron")
+    _, detail = _get(http, f"/e/{entry['id']}")
+    assert 'class="source"' not in detail
+
+
+def test_the_panel_link_escapes_project_and_id_and_needs_both(conn, http, monkeypatch):
+    from agent_inbox import web
+
+    monkeypatch.delenv("INBOX_ANA_PANEL_URL", raising=False)
+    about = _about(conn, http, {**ANA_SOURCE, "project": "a b", "id": "0#1"})
+    assert about.startswith('<a href="https://ana.home/#/issues/a%20b/0%231" ')
+
+    # A stored source can lose its project: the entry had none to fill it from.
+    request = validate_request({"title": "No project", "control": CHOICE}, "ask")
+    entry = store.create_entry(conn, "ask", request, engine="claude", session_id="s-panel")
+    conn.execute("UPDATE entries SET source = %s WHERE id = %s", (Jsonb({**ANA_SOURCE, "project": ""}), entry["id"]))
+    _, detail = _get(http, f"/e/{entry['id']}")
+    about = detail.split('<section class="about" aria-label="About"><h2>About</h2>', 1)[1].split("</section>", 1)[0]
+    assert "<a " not in about
+    assert about.startswith("0465 Compare films")
+
+    # normalize_source never hands the page an ana item without an id, so the helper is checked directly.
+    assert web._source_url({**ANA_SOURCE, "id": ""}) == ""
+    assert web._source_url({key: value for key, value in ANA_SOURCE.items() if key != "id"}) == ""
+    assert web._source_url({**ANA_SOURCE, "kind": "github-issue"}) == ""
 
 
 @pytest.mark.parametrize("named_topic", [None, "tp-fixture"])
