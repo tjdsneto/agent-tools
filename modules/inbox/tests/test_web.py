@@ -2144,5 +2144,62 @@ def test_a_text_file_the_frame_shows_is_not_listed_again(conn, http, tmp_path):
         script="ana", files=artifacts.to_items([str(tmp_path / "notes.md"), str(tmp_path / "shot.png")], None),
     )
     _, page = _get(http, f"/e/{e['id']}")
+    # The picture is drawn in the gallery, so nothing is left to list: the frame shows notes.md as a button.
+    assert '<section class="attachments"' not in page
+    gallery = page[page.index('<section class="gallery"'):]
+    assert 'data-image="shot.png"' in gallery[:gallery.index("</section>")]
+
+
+def test_an_html_page_also_shows_every_picture_and_clip_on_the_entry_page(conn, http, tmp_path, monkeypatch):
+    monkeypatch.setenv("INBOX_FRAME_ORIGIN", "http://frame.test:9")
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    mp4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 16
+    (tmp_path / "a-shot.png").write_bytes(png)
+    (tmp_path / "b-clip.mp4").write_bytes(mp4)
+    (tmp_path / "c-shot.png").write_bytes(png)
+    (tmp_path / "notes.md").write_text("# notes\n")
+    names = ("a-shot.png", "b-clip.mp4", "c-shot.png", "notes.md")
+    e = store.create_entry(
+        conn, "ask",
+        validate_request({
+            "title": "Which defects are real?", "control": CHOICE,
+            # The page shows one picture twice and leaves the other out: the gallery shows each once.
+            "html": '<img src="artifact:a-shot.png"><video src="artifact:b-clip.mp4"></video><img src="artifact:a-shot.png">',
+        }, "ask"),
+        engine="claude", session_id="s-gallery", files=artifacts.to_items([str(tmp_path / n) for n in names], None),
+    )
+    _, page = _get(http, f"/e/{e['id']}")
+    sha = {a["name"]: a["sha256"][:12] for a in store.get_entry(conn, e["id"])["artifacts"]}
+    url = lambda n: html.escape(f"http://frame.test:9/h/{e['id']}/a/{n}?h={sha[n]}")
+    # Right after the frame, outside it: the page's own <img> and <video>, not the frame's.
+    frame_end = page.index('<div class="frame">')
+    start = page.index('<section class="gallery"')
+    assert start > frame_end
+    gallery = page[start:page.index("</section>", start)]
+    assert "<h2>Pictures and clips</h2>" in gallery
+    assert re.findall(r"<b>([^<]+)</b>", gallery) == ["a-shot.png", "b-clip.mp4", "c-shot.png"]
+    assert gallery.count(f'<img src="{url("a-shot.png")}"') == 1
+    assert f'<img src="{url("c-shot.png")}"' in gallery
+    assert f'<video src="{url("b-clip.mp4")}" controls playsinline preload="metadata"' in gallery
+    # A tap on a picture opens the entry's viewer.
+    assert f'href="{url("a-shot.png")}" target="_blank" rel="noopener" data-image="a-shot.png" data-image-size="40"' in gallery
+    assert "Image · 40 bytes" in gallery and "Video · 28 bytes" in gallery
+    assert "notes.md" not in gallery
+    # Attached files keeps the text file and does not list the gallery's files again.
     attached = page[page.index('<section class="attachments"'):]
-    assert 'data-image="shot.png"' in attached and "notes.md" not in attached[:attached.index("</section>")]
+    attached = attached[:attached.index("</section>")]
+    assert "notes.md" in attached
+    assert not any(n in attached for n in ("a-shot.png", "b-clip.mp4", "c-shot.png"))
+    # Background's label counts what it holds.
+    assert "1 picture · 4 files" in page
+
+
+def test_an_entry_without_an_html_page_has_no_gallery(conn, http, tmp_path):
+    (tmp_path / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
+    e = store.create_entry(
+        conn, "post", validate_request({"title": "Shots"}, "post"),
+        script="ana", files=artifacts.to_items([str(tmp_path / "shot.png")], None),
+    )
+    _, page = _get(http, f"/e/{e['id']}")
+    assert '<div class="frame">' in page
+    assert '<section class="gallery"' not in page
