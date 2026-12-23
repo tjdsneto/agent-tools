@@ -1463,12 +1463,21 @@ def _env_origins(name: str) -> list[str]:
     return [p.strip().rstrip("/") for p in raw.split(",") if p.strip()]
 
 
+_LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
 def _frame_origin(host_header: str | None = None) -> str:
-    host = (host_header or "").split(":")[0]
+    host = (host_header or "").split(":")[0].lower()
     # Pretty Tailnet names via local-sites / dnsmasq (inbox.home → frame.home).
     if host == "inbox.home" or host.endswith(".home"):
         return os.environ.get("INBOX_FRAME_HOME_ORIGIN", "https://frame.home").rstrip("/")
     configured = _env_origins("INBOX_FRAME_ORIGIN")
+    if host in _LOCAL_HOSTS:
+        # A page opened on this machine gets its frame from this machine. Claude's browser pane
+        # blocks every request a page on the tailnet host makes, so a tailnet frame drew there
+        # with none of its pictures.
+        local = [o for o in configured if urlparse(o).hostname in _LOCAL_HOSTS]
+        return local[0] if local else f"http://127.0.0.1:{os.environ.get('INBOX_FRAME_PORT', FRAME_PORT)}"
     if configured:
         return configured[0]
     if host.endswith(".ts.net"):

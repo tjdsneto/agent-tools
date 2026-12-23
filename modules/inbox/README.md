@@ -141,7 +141,7 @@ Allowed: png, jpg, gif, webp, mp4, m4v, mov, webm, mp3, m4a, wav, ogg, oga, opus
 
 ## Web
 
-`agt inbox serve` also listens on `127.0.0.1:8797` (the feed) and `127.0.0.1:8798` (the HTML frame). On the tailnet those are `https://<machine>.ts.net:8444` and `:8445`. Port 443 is not used: it is the existing public Funnel. `8787` is the chrome bridge and `8788` is another local service.
+`agt inbox serve` also listens on `127.0.0.1:8797` (the feed) and `127.0.0.1:8798` (the HTML frame). On the tailnet those are `https://<machine>.ts.net:8444` and `:8445`. A page opened on `127.0.0.1` or `localhost` takes its frame from `127.0.0.1:8798` even when `INBOX_FRAME_ORIGIN` names the tailnet one. Port 443 is not used: it is the existing public Funnel. `8787` is the chrome bridge and `8788` is another local service.
 
 A browser on this machine can open the localhost URL directly. A request that carries `Tailscale-User-Login` must start with `tjdsneto@`, otherwise it is 403. The LaunchAgent does not set `INBOX_ALLOW_INSECURE`. The frame is a different origin, sandboxed to scripts and popups, and labelled reference only. Links in it open in a new tab. It cannot submit an answer: a POST must come from the feed's own origin (`Origin` / `Sec-Fetch-Site`), and the `Host` must be localhost or the tailnet name.
 
