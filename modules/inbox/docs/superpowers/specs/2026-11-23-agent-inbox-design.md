@@ -182,7 +182,7 @@ Telegram is for emergencies: only `urgent` entries push, so there are no quiet h
 
 ### HTML frame
 
-- Served from a separate origin, inside a sandboxed iframe that allows scripts but not same-origin access, top-level navigation, or forms that post to the inbox.
+- Served from a separate origin, inside a sandboxed iframe that allows scripts but not same-origin access, top-level navigation, or forms that post to the inbox. Changed 2026-12-23 (0186): the frame now has `allow-same-origin`, so it runs with the frame origin instead of none, because Claude's browser pane blocks a frame with no origin. That origin is never the inbox page's; see DESIGN.md, "Its own origin".
 - Network access is allowed (external assets, fonts, charts).
 - Links open in a new tab.
 - Labelled "Reference only. Answer below." The frame cannot record an answer; only the inbox's own controls can.

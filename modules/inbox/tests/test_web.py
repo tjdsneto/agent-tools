@@ -102,8 +102,9 @@ def test_entry_layers(conn, http):
     status, body = _get(http, f"/e/{e['id']}")
     assert status == 200
     assert "Which split?" in body and "because" in body
-    assert 'sandbox="allow-scripts allow-popups"' in body
-    assert "allow-same-origin" not in body and "allow-forms" not in body
+    # Its own origin, the frame origin: Claude's browser pane blocks a frame with none (0186).
+    assert 'sandbox="allow-scripts allow-popups allow-same-origin"' in body
+    assert "allow-forms" not in body and "allow-top-navigation" not in body
     assert f"http://127.0.0.1:8798/h/{e['id']}" in body
     # An open question puts the answer first; the picture sits in Background under it.
     assert "Reference only. Answer above." in body and '<details class="bg" open>' in body
@@ -180,6 +181,44 @@ def test_the_configured_tailnet_origin_is_accepted(conn, http, monkeypatch):
         {"Origin": "https://box.example.ts.net:8444", "Host": "box.example.ts.net:8444"},
     )
     assert status == 303
+
+
+def test_a_frame_on_the_pages_own_origin_keeps_no_origin(conn, http, monkeypatch):
+    """With scripts allowed, a frame on the inbox page's own origin could lift its sandbox and act as
+    the inbox. A misconfigured frame origin that is the page's own keeps the frame opaque."""
+    req = validate_request({"title": "Q", "html": "<p>diagram</p>", "control": CHOICE}, "ask")
+    e = store.create_entry(conn, "ask", req, engine="claude", session_id="s-1")
+    monkeypatch.setenv("INBOX_FRAME_ORIGIN", f"http://127.0.0.1:{http[1]}")
+    status, body = _get(http, f"/e/{e['id']}")
+    assert status == 200
+    assert f'src="http://127.0.0.1:{http[1]}/h/{e["id"]}' in body
+    assert 'sandbox="allow-scripts allow-popups"' in body
+    assert "allow-same-origin" not in body
+    monkeypatch.setenv("INBOX_FRAME_ORIGIN", "http://127.0.0.1:8798")
+    assert 'sandbox="allow-scripts allow-popups allow-same-origin"' in _get(http, f"/e/{e['id']}")[1]
+
+
+@pytest.mark.parametrize("frame, page_host, ui, same_origin", [
+    ("http://127.0.0.1:8798", None, "", True),
+    ("https://box.example.ts.net:8445", "box.example.ts.net:8444", "", True),
+    ("https://box.example.ts.net:8444", "box.example.ts.net:8444", "", False),
+    ("https://BOX.example.ts.net:8444", "box.example.ts.net:8444", "", False),
+    # A Host without a port is the page's default port: 443 or 80.
+    ("https://box.example.ts.net", "box.example.ts.net", "", False),
+    ("https://box.example.ts.net:8445", "box.example.ts.net", "", True),
+    ("https://frame.home", "inbox.home", "", True),
+    ("https://inbox.home", None, "", False),
+    ("http://localhost:8797", None, "", False),
+    ("https://box.example.ts.net:8444", None, "https://box.example.ts.net:8444", False),
+    ("https://box.example.ts.net:8445", None, "https://box.example.ts.net:8444", True),
+])
+def test_frame_sandbox_never_gives_the_frame_the_pages_origin(frame, page_host, ui, same_origin, monkeypatch):
+    from agent_inbox.web import _frame_sandbox
+
+    monkeypatch.setenv("INBOX_UI_ORIGIN", ui)
+    monkeypatch.delenv("INBOX_HTTP_PORT", raising=False)
+    flags = _frame_sandbox(frame, page_host)
+    assert flags == "allow-scripts allow-popups" + (" allow-same-origin" if same_origin else "")
 
 
 def test_a_rebound_host_is_refused(conn, http):
