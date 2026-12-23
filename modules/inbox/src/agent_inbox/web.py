@@ -27,6 +27,8 @@ HIDDEN_STATES = {"archived", "withdrawn", "superseded"}
 ACTIVE_STATES = ("open", "unread", "undelivered", "expired")
 FEED_PAGE_SIZE = 100
 FRAME_ORIGIN = f"http://127.0.0.1:{FRAME_PORT}"
+# The ana panel serves every item at <panel>/#/issues/<project>/<id>. The tailnet name, so the link opens on the phone too.
+ANA_PANEL_URL = "https://ana.home"
 GROUP_LABELS = (
     ("none", "None"), ("project", "Project"), ("topic", "Topic"), ("intent", "Intent"), ("tree", "Topic tree"),
 )
@@ -2577,6 +2579,19 @@ def _source_label(source: dict) -> str:
     return " ".join(filter(None, (_source_identity(source), source["title"])))
 
 
+def _source_url(source: dict) -> str:
+    """Where a source links: the asker's url, else an ana item's page in the ana panel, else nowhere.
+
+    Worked out when the page is drawn, so entries stored before this link existed get it too.
+    """
+    if source.get("url"):
+        return source["url"]
+    if source.get("kind") != "ana-issue" or not source.get("project") or not source.get("id"):
+        return ""
+    panel = (os.environ.get("INBOX_ANA_PANEL_URL") or ANA_PANEL_URL).rstrip("/")
+    return f"{panel}/#/issues/{quote(source['project'], safe='')}/{quote(source['id'], safe='')}"
+
+
 def _question_context(entry: dict) -> str:
     source = entry.get("source")
     path = grouping.path_of(entry)
@@ -2591,8 +2606,9 @@ def _question_context(entry: dict) -> str:
     if not source:
         return _crumbs(entry) if explicit else asked_from
     label = _esc(_source_label(source))
-    if source.get("url"):
-        label = f'<a href="{_esc(source["url"])}" target="_blank" rel="noopener">{label}</a>'
+    url = _source_url(source)
+    if url:
+        label = f'<a href="{_esc(url)}" target="_blank" rel="noopener">{label}</a>'
     return f'<section class="about" aria-label="About"><h2>About</h2>{label}{asked_from}</section>'
 
 
@@ -2775,8 +2791,9 @@ def _entry_page(
         parts.append(background)
         background = ""
     source = entry.get("source") or {}
-    if entry["kind"] != "ask" and source.get("url"):
-        parts.append(f'<p class="source"><a href="{_esc(source["url"])}" target="_blank" rel="noopener">Open source</a></p>')
+    source_url = _source_url(source) if entry["kind"] != "ask" else ""
+    if source_url:
+        parts.append(f'<p class="source"><a href="{_esc(source_url)}" target="_blank" rel="noopener">Open source</a></p>')
     parts.append(_answered(entry))
     if entry["kind"] == "ask" and entry["state"] == "undelivered":
         if _delivery_held(entry):
