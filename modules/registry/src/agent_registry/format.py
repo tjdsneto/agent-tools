@@ -21,6 +21,9 @@ def _line(s: dict, *, indent: str = "") -> str:
         bits.append(f"provider:{provider}")
     if s.get("model"):
         bits.append(s["model"])
+    kind = (s.get("cursor_chat_kind") or "").strip()
+    if kind:
+        bits.append(kind)
     if (s.get("title") or "").strip():
         bits.append(s["title"].strip())
     elif (s.get("summary") or "").strip():
@@ -43,6 +46,8 @@ def _line(s: dict, *, indent: str = "") -> str:
         bits.append(f"active:{active}")
     if s.get("peer_name"):
         bits.append(f'peer:{s["peer_name"]}')
+    if s.get("conversation_id") and s["conversation_id"] != s.get("session_id"):
+        bits.append(f'conv:{s["conversation_id"]}')
     if s.get("directory"):
         bits.append(s["directory"])
     return indent + " · ".join(str(b) for b in bits)

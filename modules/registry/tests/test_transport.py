@@ -626,6 +626,32 @@ def test_agy_wake_always_resumes(tmp_registry):
     assert calls[0][1] == "/proj"
 
 
+def test_agy_wake_prefers_conversation_id_over_session_id(tmp_registry):
+    lifecycle.ensure("agy", "ana-run-1", "/proj", conversation_id="agy-conv-1")
+    view = resolve_session("ana-run-1", alive_check=lambda pid: True)
+    assert view["session_id"] == "ana-run-1"
+    assert view["conversation_id"] == "agy-conv-1"
+    calls = []
+
+    def runner(argv, cwd):
+        calls.append((argv, cwd))
+        return "ok", 0
+
+    out = wake("ana-run-1", "continue", runner=runner)
+    assert out["session_id"] == "ana-run-1"
+    assert out["mode"] == "resume"
+    assert out["result"] == "landed"
+    assert calls[0][0] == [
+        "agy",
+        "--conversation",
+        "agy-conv-1",
+        "--dangerously-skip-permissions",
+        "--print",
+        "continue",
+    ]
+    assert calls[0][1] == "/proj"
+
+
 def test_dsh_wake_always_resumes(tmp_registry):
     lifecycle.ensure("dsh", "sess-1", "/proj")
     view = resolve_session("sess-1", alive_check=lambda pid: True)

@@ -34,7 +34,7 @@ class _Parser(argparse.ArgumentParser):
 
 
 def _add_request_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--file", help="request JSON path (default: stdin)")
+    p.add_argument("--file", help="request JSON path (default: stdin). Optional context is Markdown text.")
     p.add_argument("--html-file", help="HTML part, overrides `html` in the request")
     _add_artifact_args(p)
 
@@ -88,6 +88,18 @@ def build_parser() -> argparse.ArgumentParser:
     projects.add_argument("--apply", action="store_true", help="apply the project corrections")
     projects.add_argument("--map", action="append", nargs=2, default=[], metavar=("OLD", "REPO"),
                           help="map an exact removed worktree path to its main repository path")
+
+    registry_projects = sub.add_parser(
+        "backfill-registry-projects",
+        help="preview stored project paths rewritten onto the registered project root",
+    )
+    registry_projects.add_argument("--apply", action="store_true", help="apply the project corrections")
+
+    migrate_ids = sub.add_parser(
+        "migrate-entry-ids",
+        help="preview renumbering every entry id to <project>-<kind><n>",
+    )
+    migrate_ids.add_argument("--apply", action="store_true", help="back up, then renumber in one transaction")
 
     get = sub.add_parser("get")
     get.add_argument("id")
@@ -313,6 +325,15 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         elif cmd == "backfill-worktree-projects":
             changes = store.backfill_worktree_projects(conn, dict(args.map), apply=args.apply)
             return {"changes": changes, "applied": args.apply}, EXIT_OK
+        elif cmd == "backfill-registry-projects":
+            changes = store.backfill_registry_projects(conn, apply=args.apply)
+            return {"changes": changes, "applied": args.apply}, EXIT_OK
+        elif cmd == "migrate-entry-ids":
+            from agent_inbox import migrate_ids
+            if not args.apply:
+                return migrate_ids.run_preview(conn), EXIT_OK
+            result = migrate_ids.run_apply(conn, take_backup=True)
+            return {**result, "applied": True}, EXIT_OK
         elif cmd == "get":
             return store.get_entry(conn, args.id), EXIT_OK
         elif cmd == "list":

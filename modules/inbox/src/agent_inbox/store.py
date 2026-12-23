@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +17,11 @@ from psycopg.types.json import Jsonb
 from agent_inbox import artifacts, grouping, topics
 from agent_inbox.constants import ASK_LIVE_STATES, CLOSED_STATES, HTML_MAX_BYTES, VIAS
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
-from agent_inbox.ids import new_id
+from agent_inbox.ids import code_for_project, format_id, new_id
 from agent_inbox.validate import normalize_source, validate_answer, validate_control, validate_update
 
 ID_ATTEMPTS = 10
-LIST_HIDDEN = ("html", "summary", "detail", "improve")
+LIST_HIDDEN = ("html", "summary", "detail", "context", "improve")
 NEEDS_BUCKET = (
     "CASE WHEN kind = 'ask' AND state = 'open' THEN 0 "
     "WHEN kind = 'post' AND state = 'unread' THEN 1 ELSE 2 END"
@@ -58,6 +59,7 @@ def _jsonb(value: Any) -> Jsonb | None:
     return None if value is None else Jsonb(value)
 
 
+@lru_cache(maxsize=1024)
 def _git_project_roots(cwd: str) -> tuple[str, str] | None:
     """Return the checkout root and the repository root used for display."""
     try:
@@ -75,9 +77,214 @@ def _git_project_roots(cwd: str) -> tuple[str, str] | None:
     return root, os.path.dirname(common_dir) if git_dir != common_dir else root
 
 
+OTHER_PROJECT = "other"
+
+
+def _projects_cache_token() -> tuple[str, int, int]:
+    """Registry identity for mapping caches: path plus mtime and size."""
+    try:
+        from agent_projects.home import store_path
+        path = store_path()
+    except Exception:
+        return os.environ.get("AGT_PROJECTS_STORE", ""), 0, 0
+    try:
+        st = path.stat()
+        return str(path), st.st_mtime_ns, st.st_size
+    except OSError:
+        return str(path), 0, 0
+
+
+def clear_mapping_caches() -> None:
+    """Drop cached git and registry lookups. Tests call this when a path's git root can change."""
+    _git_project_roots.cache_clear()
+    _registry_match_cached.cache_clear()
+    _picker_key_cached.cache_clear()
+    _ana_ancestor.cache_clear()
+
+
+@lru_cache(maxsize=1024)
+def _registry_match_cached(path: str, _token: tuple[str, int, int]) -> dict | None:
+    """The registered project for this path, or None when the registry is missing or unmatched."""
+    try:
+        from agent_projects import project_for_path
+    except ImportError:
+        return None
+    try:
+        return project_for_path(path)
+    except Exception:
+        return None
+
+
+def _registry_match(path: str) -> dict | None:
+    """The registered project for this path, or None when the registry is missing or unmatched."""
+    return _registry_match_cached(path, _projects_cache_token())
+
+
+def _registered_root(project: dict) -> str | None:
+    roots = project.get("roots") or []
+    if not roots:
+        return None
+    try:
+        from agent_projects.store import normalize_root
+        return normalize_root(roots[0])
+    except Exception:
+        return str(roots[0])
+
+
+@lru_cache(maxsize=1024)
+def _ana_ancestor(cwd: str) -> str | None:
+    """Nearest folder at or above cwd that holds `.ana/`, for a checkout outside git."""
+    try:
+        path = Path(cwd).expanduser()
+    except (OSError, RuntimeError):
+        return None
+    for candidate in (path, *path.parents):
+        try:
+            if (candidate / ".ana").is_dir():
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def _canonical_path(path: str) -> str:
+    expanded = os.path.expanduser(path)
+    try:
+        return str(Path(expanded).resolve())
+    except OSError:
+        return os.path.abspath(expanded)
+
+
+def _home_projects_path() -> str:
+    return str(Path.home() / "projects")
+
+
+def _is_named_no_project(path: str) -> bool:
+    """Folders the picker rule names as no project at all, even when they hold `.ana/`."""
+    if not path:
+        return False
+    canonical = _canonical_path(path)
+    home_projects = _canonical_path(_home_projects_path())
+    if canonical in {"/", home_projects, "/tmp", "/private/tmp"}:
+        return True
+    if canonical.startswith("/tmp/") or canonical.startswith("/private/tmp/"):
+        return True
+    return "/scratchpad" in canonical
+
+
 def project_root(cwd: str | None) -> str | None:
-    roots = _git_project_roots(cwd) if cwd else None
-    return roots[1] if roots else cwd
+    """The project stored on a new entry.
+
+    A registered project wins, including nested repos under an umbrella and folders
+    under `.ana/`. Otherwise a git checkout stores its main repository, a named
+    no-project folder keeps its cwd, a folder under `.ana/` stores that ancestor,
+    and anything else keeps the cwd.
+    """
+    if not cwd:
+        return None
+    registered = _registry_match(cwd)
+    if registered:
+        root = _registered_root(registered)
+        if root:
+            return root
+    roots = _git_project_roots(cwd)
+    if roots:
+        return roots[1]
+    if _is_named_no_project(cwd):
+        return cwd
+    ana = _ana_ancestor(cwd)
+    if ana:
+        return ana
+    return cwd
+
+
+def picker_key(stored: str | None) -> str | None:
+    """The picker option a stored project path belongs to."""
+    if not stored:
+        return None
+    if stored == OTHER_PROJECT:
+        return OTHER_PROJECT
+    return _picker_key_cached(stored, _projects_cache_token(), _home_projects_path())
+
+
+@lru_cache(maxsize=1024)
+def _picker_key_cached(stored: str, token: tuple[str, int, int], home_projects: str) -> str | None:
+    """Cached picker_key body. token and home_projects belong in the key so a rewritten registry remaps."""
+    registered = _registry_match(stored)
+    if registered:
+        return _registered_root(registered) or stored
+    roots = _git_project_roots(stored) if os.path.isabs(stored) else None
+    if roots:
+        return roots[1]
+    # Named no-project folders win over `.ana/`. `~/projects` holds `.ana/` and
+    # would otherwise list as its own Unregistered option.
+    if (os.path.isabs(stored) or stored.startswith("~")) and _is_named_no_project(stored):
+        return OTHER_PROJECT
+    ana = _ana_ancestor(stored) if os.path.isabs(stored) else None
+    if ana:
+        if _is_named_no_project(ana):
+            return OTHER_PROJECT
+        return ana
+    # A deleted scratch folder still collapses to Other. A missing fixture path
+    # such as /x/agent-tools stays its own option so existing tests keep listing it.
+    try:
+        exists = Path(stored).exists()
+    except OSError:
+        exists = False
+    if not exists:
+        if _is_named_no_project(stored):
+            return OTHER_PROJECT
+        return stored
+    return OTHER_PROJECT
+
+
+def picker_label(key: str, labels: dict[str, str] | None = None) -> str:
+    if key == OTHER_PROJECT:
+        return "Other"
+    registered = _registry_match(key)
+    if registered and registered.get("name"):
+        return str(registered["name"])
+    if labels and key in labels:
+        return labels[key]
+    return Path(key).name or key
+
+
+def picker_group(key: str) -> str:
+    """registered or unregistered, for the picker's two groups."""
+    if key != OTHER_PROJECT and _registry_match(key):
+        return "registered"
+    return "unregistered"
+
+
+def stored_projects_for(conn: psycopg.Connection, key: str) -> list[str]:
+    """Stored project values that the picker key covers."""
+    wanted = picker_key(key) or key
+    rows = conn.execute(
+        "SELECT DISTINCT project FROM entries WHERE project IS NOT NULL"
+    ).fetchall()
+    return [row["project"] for row in rows if picker_key(row["project"]) == wanted or row["project"] == key]
+
+
+def backfill_registry_projects(conn: psycopg.Connection, *, apply: bool = False) -> list[dict]:
+    """Preview or rewrite stored project paths onto the registered (or git/.ana) root."""
+    changes = []
+    with conn.transaction():
+        for row in conn.execute(
+            "SELECT project, count(*) AS entries FROM entries "
+            "WHERE project IS NOT NULL GROUP BY project ORDER BY project"
+        ).fetchall():
+            old = row["project"]
+            new = project_root(old) if os.path.isabs(old) else old
+            if not new or new == old:
+                continue
+            count = row["entries"]
+            if apply:
+                count = conn.execute(
+                    "UPDATE entries SET project = %s WHERE project = %s", (new, old),
+                ).rowcount
+            if count:
+                changes.append({"from": old, "to": new, "entries": count})
+    return changes
 
 
 def backfill_worktree_projects(
@@ -108,9 +315,40 @@ def backfill_worktree_projects(
     return changes
 
 
+def canonical_id(conn: psycopg.Connection, entry_id: str) -> str:
+    """The stored id for a current id or an old alias. Lookup ignores case."""
+    if not entry_id or not str(entry_id).strip():
+        raise NotFoundError(f"no entry {entry_id}")
+    key = str(entry_id).strip()
+    row = conn.execute("SELECT id FROM entries WHERE lower(id) = lower(%s)", (key,)).fetchone()
+    if row:
+        return row["id"]
+    alias = conn.execute(
+        "SELECT entry_id FROM entry_aliases WHERE lower(old_id) = lower(%s)",
+        (key,),
+    ).fetchone()
+    if alias:
+        return alias["entry_id"]
+    raise NotFoundError(f"no entry {entry_id}")
+
+
+def allocate_id(conn: psycopg.Connection, code: str, kind: str) -> str:
+    """Take the next number for this project. Call inside the insert transaction."""
+    row = conn.execute(
+        """
+        INSERT INTO id_counters (code, next_n) VALUES (%s, 2)
+        ON CONFLICT (code) DO UPDATE SET next_n = id_counters.next_n + 1
+        RETURNING next_n - 1 AS n
+        """,
+        (code,),
+    ).fetchone()
+    return format_id(code, kind, int(row["n"]))
+
+
 def _row(conn: psycopg.Connection, entry_id: str, *, lock: bool = False) -> dict:
+    canonical = canonical_id(conn, entry_id)
     sql = "SELECT * FROM entries WHERE id = %s" + (" FOR UPDATE" if lock else "")
-    row = conn.execute(sql, (entry_id,)).fetchone()
+    row = conn.execute(sql, (canonical,)).fetchone()
     if row is None:
         raise NotFoundError(f"no entry {entry_id}")
     return row
@@ -159,6 +397,7 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "mode": row["mode"],
         "title": row["title"],
         "summary": row["summary"],
+        "context": row["context"],
         "detail": row["detail"],
         "html": row["html"],
         "control": row["control"],
@@ -257,20 +496,29 @@ def create_entry(
         "cwd": cwd, "project": project_root(cwd), "script": script,
         "asker_identity": _jsonb(asker_identity),
         "priority": req["priority"], "mode": mode, "title": req["title"],
-        "summary": req.get("summary"), "detail": req.get("detail"), "html": req.get("html"),
+        "summary": req.get("summary"), "context": req.get("context"), "detail": req.get("detail"), "html": req.get("html"),
         "control": _jsonb(req.get("control")), "source": _jsonb(req.get("source")),
         "expires_at": req.get("expires_at"), "state": state, "topic_path": _jsonb(path),
         "blocker": req.get("blocker"),
     }
+    # Until the one-time renumber, keep old ids. After merge the CLI already loads this
+    # code, while live rows are still `ib-…` and the old service is still running.
+    # Taking a project number here would steal `1` from the oldest historical entry.
+    # The lock is shared with apply: a create during start-up waits, then sees a
+    # migrated store and takes a new id, so apply cannot leave that row as `ib-`.
+    from agent_inbox.migrate_ids import lock_ids_xact, needs_migration
     for _ in range(ID_ATTEMPTS):
-        params["id"] = new_id()
         with conn.transaction():
+            lock_ids_xact(conn)
+            if needs_migration(conn):
+                params["id"] = new_id()
+            else:
+                params["id"] = allocate_id(conn, code_for_project(params["project"], cwd), kind)
             row = _insert_entry(conn, params)
             if row:
                 artifacts.save(conn, row["id"], files or [])
         if row:
             entry = get_entry(conn, row["id"])
-            # The connection autocommits, so the insert is committed before the note names it.
             topics.note(
                 "asked" if kind == "ask" else "posted", entry["id"], path,
                 engine=engine, session_id=session_id, title=entry["title"],
@@ -283,10 +531,10 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
     return conn.execute(
         """
         INSERT INTO entries (id, kind, post_class, engine, model, session_id, cwd, project, script, priority, mode,
-                             title, summary, detail, html, control, source, expires_at, state, topic_path, asker_identity,
-                             blocker)
+                             title, summary, context, detail, html, control, source, expires_at, state, topic_path,
+                             asker_identity, blocker)
         VALUES (%(id)s, %(kind)s, %(post_class)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
-                %(priority)s, %(mode)s, %(title)s, %(summary)s, %(detail)s, %(html)s, %(control)s,
+                %(priority)s, %(mode)s, %(title)s, %(summary)s, %(context)s, %(detail)s, %(html)s, %(control)s,
                 %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s)
         ON CONFLICT (id) DO NOTHING
         RETURNING id
@@ -302,6 +550,7 @@ REVIEW_NOTE_MAX = 4000
 
 def get_entry(conn: psycopg.Connection, entry_id: str) -> dict:
     row = _row(conn, entry_id)
+    entry_id = row["id"]
     events = conn.execute("SELECT * FROM events WHERE entry_id = %s ORDER BY seq", (entry_id,)).fetchall()
     entry = _shape(row, events, artifacts.listing(conn, entry_id))
     entry["review"] = _load_review(conn, entry_id)
@@ -336,7 +585,8 @@ def save_review(
         raise ValidationError("diga o que não funcionou, para as skills")
     kept = [tag for tag in tags if tag in REVIEW_TAGS]
     with conn.transaction():
-        _row(conn, entry_id, lock=True)
+        row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         conn.execute(
             """
             INSERT INTO reviews (entry_id, verdict, note, tags)
@@ -516,6 +766,7 @@ def _entries_where(
     kind: str | None = None,
     states: list[str] | tuple[str, ...] | None = None,
     project: str | None = None,
+    projects: list[str] | None = None,
     engine: str | None = None,
     session_id: str | None = None,
     intent: str | None = None,
@@ -526,11 +777,19 @@ def _entries_where(
     where: list[str] = []
     params: list[Any] = []
     for col, val in (
-        ("kind", kind), ("project", project), ("engine", engine), ("session_id", session_id), ("blocker", blocker),
+        ("kind", kind), ("engine", engine), ("session_id", session_id), ("blocker", blocker),
     ):
         if val is not None:
             where.append(f"{col} = %s")
             params.append(val)
+    if projects is not None:
+        if not projects:
+            return None
+        where.append("project = ANY(%s)")
+        params.append(list(projects))
+    elif project is not None:
+        where.append("project = %s")
+        params.append(project)
     if states is not None:
         if not states:
             return None
@@ -562,6 +821,7 @@ def list_entries(
     newest: bool = False,
     order: str | None = None,
     after: str | dict | None = None,
+    include_context: bool = False,
 ) -> list[dict]:
     """Urgent first, then oldest first; newest=True is plain newest first, for history.
 
@@ -569,8 +829,9 @@ def list_entries(
     if order is not None and order not in ORDERS:
         raise ValidationError(f"order must be one of {', '.join(ORDERS)}")
     order_name = order if order is not None else ("newest" if newest else None)
+    scoped = stored_projects_for(conn, project) if project is not None else None
     built = _entries_where(
-        kind=kind, states=states, project=project, engine=engine,
+        kind=kind, states=states, projects=scoped, engine=engine,
         session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
         exclude_activity=exclude_activity, blocker=blocker,
     )
@@ -590,8 +851,9 @@ def list_entries(
     if limit is not None:
         sql += " LIMIT %s"
         params.append(limit)
+    hidden = set(LIST_HIDDEN) - {"context"} if include_context else LIST_HIDDEN
     return [
-        {k: v for k, v in _shape(r).items() if k not in LIST_HIDDEN}
+        {k: v for k, v in _shape(r).items() if k not in hidden}
         for r in conn.execute(sql, params).fetchall()
     ]
 
@@ -616,8 +878,11 @@ def backfill_activity(conn: psycopg.Connection, *, apply: bool = False) -> int:
 
 def activity_runs(conn: psycopg.Connection, project: str | None = None) -> list[dict]:
     """Run titles and timestamps for the Activity view."""
-    scope = " AND project = %s" if project is not None else ""
-    params = (FAILED_RUN, project) if project is not None else (FAILED_RUN,)
+    scoped = stored_projects_for(conn, project) if project is not None else None
+    if project is not None and not scoped:
+        return []
+    scope = " AND project = ANY(%s)" if scoped is not None else ""
+    params: tuple = (FAILED_RUN, scoped) if scoped is not None else (FAILED_RUN,)
     return conn.execute(
         f"""SELECT id, project, title, created_at, title ~ %s AS failed
             FROM entries WHERE post_class = 'activity'{scope}
@@ -643,8 +908,9 @@ def list_intents(
     if order is not None and order not in ORDERS:
         raise ValidationError(f"order must be one of {', '.join(ORDERS)}")
     order_name = order if order is not None else ("newest" if newest else None)
+    scoped = stored_projects_for(conn, project) if project is not None else None
     built = _entries_where(
-        kind=kind, states=states, project=project, engine=engine,
+        kind=kind, states=states, projects=scoped, engine=engine,
         session_id=session_id, exclude_dismissed=exclude_dismissed, exclude_activity=exclude_activity,
     )
     if built is None:
@@ -671,8 +937,13 @@ def entry_in_feed(
     exclude_activity: bool = False,
 ) -> bool:
     """Whether `entry_id` matches the given feed filters."""
+    try:
+        entry_id = canonical_id(conn, entry_id)
+    except NotFoundError:
+        return False
+    scoped = stored_projects_for(conn, project) if project is not None else None
     built = _entries_where(
-        kind=kind, states=states, project=project, engine=engine,
+        kind=kind, states=states, projects=scoped, engine=engine,
         session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
         exclude_activity=exclude_activity,
     )
@@ -686,11 +957,36 @@ def entry_in_feed(
 
 
 def list_projects(conn: psycopg.Connection) -> list[str]:
-    """Every project that has an entry, most recently active first."""
+    """Every stored project path that has an entry, most recently active first."""
     rows = conn.execute(
         "SELECT project FROM entries WHERE project IS NOT NULL GROUP BY project ORDER BY max(created_at) DESC"
     ).fetchall()
     return [row["project"] for row in rows]
+
+
+def list_picker_projects(conn: psycopg.Connection) -> list[str]:
+    """Picker keys that have an entry, registered first, then unregistered, each by recency."""
+    rows = conn.execute(
+        "SELECT project, max(created_at) AS latest FROM entries "
+        "WHERE project IS NOT NULL GROUP BY project"
+    ).fetchall()
+    latest: dict[str, object] = {}
+    for row in rows:
+        key = picker_key(row["project"])
+        if not key:
+            continue
+        prev = latest.get(key)
+        if prev is None or row["latest"] > prev:
+            latest[key] = row["latest"]
+    registered = sorted(
+        (key for key in latest if picker_group(key) == "registered"),
+        key=lambda key: latest[key], reverse=True,
+    )
+    unregistered = sorted(
+        (key for key in latest if picker_group(key) != "registered"),
+        key=lambda key: latest[key], reverse=True,
+    )
+    return registered + unregistered
 
 
 def same_topic(conn: psycopg.Connection, entry: dict, limit: int = 10) -> list[dict]:
@@ -733,11 +1029,24 @@ def related_entries(conn: psycopg.Connection, entry: dict, limit: int = 10) -> l
 
 
 def entry_states(conn: psycopg.Connection, ids: list[str]) -> dict[str, str]:
-    """The current state of each entry the inbox still has, by id. Unknown ids are left out."""
+    """The current state of each entry the inbox still has, by id. Unknown ids are left out.
+    The returned keys are the ids the caller asked for, so an old alias still matches its topic note."""
     if not ids:
         return {}
-    rows = conn.execute("SELECT id, state FROM entries WHERE id = ANY(%s)", (list(ids),)).fetchall()
-    return {row["id"]: row["state"] for row in rows}
+    wanted: dict[str, str] = {}
+    for given in ids:
+        try:
+            wanted[given] = canonical_id(conn, given)
+        except NotFoundError:
+            continue
+    if not wanted:
+        return {}
+    rows = conn.execute(
+        "SELECT id, state FROM entries WHERE id = ANY(%s)",
+        (list(set(wanted.values())),),
+    ).fetchall()
+    by_id = {row["id"]: row["state"] for row in rows}
+    return {given: by_id[canonical] for given, canonical in wanted.items() if canonical in by_id}
 
 
 def _check_via(via: str) -> None:
@@ -766,6 +1075,7 @@ def answer(
     _check_via(via)
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
         if row["state"] not in ("open", "undelivered"):
@@ -793,7 +1103,7 @@ def answer(
         "answered", entry_id, row["topic_path"], engine=row["engine"], session_id=row["session_id"],
         value=clean, via=via,
     )
-    if via != "telegram":
+    if via != "telegram" and not row["telegram_card"]:
         try:
             from agent_inbox.notify import note_answered
             note_answered(entry_id, via, clean, row["priority"])
@@ -828,6 +1138,7 @@ def answer_blocker(
     take the answer (its errors raise). Another one that cannot (its options differ, its session
     is held, it closed meanwhile) is skipped and stays open, and the result names why."""
     entry = get_entry(conn, entry_id)
+    entry_id = entry["id"]
     others = blocked_with(conn, entry)
     result = answer(conn, entry_id, value, comment=comment, via=via)
     answered, skipped = [entry_id], []
@@ -863,6 +1174,7 @@ def add_followup(
         raise ValidationError("follow-up text is empty")
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] == "ask" and row["state"] not in ASK_LIVE_STATES:
             raise ConflictError(_closed_message(row))
         if row["kind"] == "post":
@@ -889,6 +1201,7 @@ def add_reply(
         raise ValidationError("html exceeds 2 MB")
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["state"] in CLOSED_STATES:
             raise ConflictError(f"{entry_id} is {row['state']}")
         body: dict[str, Any] = {"text": text}
@@ -912,6 +1225,7 @@ def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: li
     fields = validate_update(raw, allow_empty=bool(files))
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] == "ask":
             if row["state"] != "open":
                 raise ConflictError(_closed_message(row))
@@ -936,11 +1250,13 @@ def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: li
 
 
 def max_event_seq(conn: psycopg.Connection, entry_id: str) -> int:
+    entry_id = canonical_id(conn, entry_id)
     row = conn.execute("SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE entry_id = %s", (entry_id,)).fetchone()
     return int(row["m"]) if row else 0
 
 
 def save_improve(conn: psycopg.Connection, entry_id: str, improve_data: dict) -> None:
+    entry_id = canonical_id(conn, entry_id)
     conn.execute(
         "UPDATE entries SET improve = %s, updated_at = now() WHERE id = %s",
         (Jsonb(improve_data), entry_id),
@@ -951,6 +1267,7 @@ def revise(conn: psycopg.Connection, entry_id: str, control: Any) -> dict:
     new = validate_control(control)
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
         if row["state"] != "open":
@@ -963,6 +1280,7 @@ def revise(conn: psycopg.Connection, entry_id: str, control: Any) -> dict:
 def withdraw(conn: psycopg.Connection, entry_id: str, *, note_later: bool = False) -> dict:
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
         if row["state"] != "open":
@@ -973,13 +1291,15 @@ def withdraw(conn: psycopg.Connection, entry_id: str, *, note_later: bool = Fals
 
 
 def supersede(conn: psycopg.Connection, entry_id: str, *, by: str) -> dict:
-    if by == entry_id:
-        raise ValidationError("an entry cannot supersede itself")
     with conn.transaction():
         newer = _row(conn, by)
+        by = newer["id"]
         if newer["kind"] != "ask":
             raise ValidationError(f"{by} is not a question")
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
+        if entry_id == by:
+            raise ValidationError("an entry cannot supersede itself")
         if row["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
         if row["state"] != "open":
@@ -992,6 +1312,7 @@ def supersede(conn: psycopg.Connection, entry_id: str, *, by: str) -> dict:
 def _post_transition(conn: psycopg.Connection, entry_id: str, allowed_from: tuple[str, ...], to: str) -> dict:
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["kind"] != "post":
             raise ValidationError(f"{entry_id} is not an info entry")
         if row["state"] in allowed_from:
@@ -1008,14 +1329,20 @@ def archive(conn: psycopg.Connection, entry_id: str) -> dict:
 
 
 def set_waiter(conn: psycopg.Connection, entry_id: str, pid: int) -> None:
+    entry_id = canonical_id(conn, entry_id)
     conn.execute("UPDATE entries SET waiter_pid = %s, mode = 'wait' WHERE id = %s", (pid, entry_id))
 
 
 def clear_waiter(conn: psycopg.Connection, entry_id: str, pid: int) -> None:
+    try:
+        entry_id = canonical_id(conn, entry_id)
+    except NotFoundError:
+        return
     conn.execute("UPDATE entries SET waiter_pid = NULL WHERE id = %s AND waiter_pid = %s", (entry_id, pid))
 
 
 def switch_to_resume(conn: psycopg.Connection, entry_id: str) -> None:
+    entry_id = canonical_id(conn, entry_id)
     conn.execute("UPDATE entries SET mode = 'resume', waiter_pid = NULL WHERE id = %s", (entry_id,))
 
 
@@ -1026,6 +1353,7 @@ def take_waiter_event(conn: psycopg.Connection, entry_id: str, after: int) -> di
     """
     with conn.transaction():
         row = _row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         if row["state"] in ("answered", "delivered"):
             if row["state"] == "answered":
                 conn.execute("UPDATE entries SET state = 'delivered', updated_at = now() WHERE id = %s", (entry_id,))

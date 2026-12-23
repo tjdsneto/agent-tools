@@ -1,0 +1,4 @@
+{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Sunday, Dec 20, 2026</timestamp>\n<user_query>\nReview the picker\n</user_query>"}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"Reading the item."},{"type":"tool_use","name":"Read","input":{"path":"/tmp/item.md"}},{"type":"tool_use","name":"Read","input":{"path":"/tmp/item.md"}},{"type":"tool_use","name":"Shell","input":{"command":"ls -la","description":"list files"}},{"type":"tool_use","name":"Grep","input":{"pattern":"picker","path":"/tmp"}}]}}
+{"role":"user","message":{"content":[{"type":"text","text":"<user_query>\nShip it\n</user_query>"}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"path":"/tmp/out.md","contents":"done"}}]}}

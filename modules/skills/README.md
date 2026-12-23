@@ -7,14 +7,16 @@ agt skills install [--dry-run]   # link, retarget and clean up; --dry-run prints
 agt skills status                # the same plan, with each link's source and harnesses
 ```
 
-Each line is `<kind> <name> <dest> -> <target>  (<reason>)`, where kind is `create`, `noop`, `adopt`, `migrate`, `retarget`, `skip` or `remove`. Warnings (a missing source, a name two providers both have) go to stderr.
+Each line is `<kind> <name> <dest> -> <target>  (<reason>)`, where kind is `create`, `noop`, `adopt`, `migrate`, `retarget`, `regenerate`, `skip` or `remove`; a line for a generated folder ends with `(from <source skill folder>)`. `status` shows a generated folder that `install` would rebuild as `stale`.
+
+After a skill is changed, removed or added, run `agt skills install`. Nothing refreshes on its own. Warnings (a missing source, a name two providers both have) go to stderr.
 
 ## Config
 
 `$XDG_CONFIG_HOME/agent-tools/config.toml`, default `~/.config/agent-tools/config.toml`, read by `lib/user_config.py`. With no config, `install` detects the harnesses (a binary on `PATH`, or the parent of a skill root exists) and writes a starter. It never rewrites an existing config, file or symlink.
 
 ```toml
-harnesses = ["claude", "cursor"]       # names from manifest.toml [harness.*]
+harnesses = ["claude", "cursor"]       # names from manifest.toml [harness.*]; leave it out and none is enabled
 
 [harness.claude]                       # optional: a different skill root on this machine
 skill_root = "~/elsewhere/skills"
@@ -22,12 +24,25 @@ skill_root = "~/elsewhere/skills"
 [[skills.source]]                      # a folder of <name>/SKILL.md skills
 path = "~/my-skills"                   # relative paths resolve against the config file's real location
 engines = ["claude"]                   # optional; omitted = every enabled harness that takes user sources
+prefix = "amskills"                    # optional; its skills install as amskills:<name> (see Prefixes)
 ```
 
 - agent-tools' own skills go where `[skill.<name>].engines` in `manifest.toml` says.
+- A config without `harnesses` enables no harness, so `install` would remove every link it made; `scripts/manifest config check` and `agt skills install` warn about it. The starter always writes the key.
 - A harness with `user_sources = false` in the manifest (Hermes) takes a source only when the source's `engines` names it. Hermes is linked only when its skill root exists.
 - In a source, only `<name>/SKILL.md` folders count; names starting with `.` and folders without a `SKILL.md` are ignored.
 - The first provider of a name wins at each destination; the later one is skipped with a warning naming both paths.
+
+## Prefixes
+
+A prefix marks where an installed skill came from. agent-tools' own skills take `[skills] prefix` from `manifest.toml` (`agt`), and a source takes its own `prefix`. The installed name is `<prefix>:<name>`, or `<prefix>-<name>` in a harness whose manifest entry sets `prefix_separator = "-"` (dsh, which drops names with `:`). A prefix is lowercase letters, digits and hyphens, starting with a letter or digit; a source with any other prefix is skipped with a warning. A source without one installs as before.
+
+How the name reaches the harness depends on its manifest `skill_name`:
+
+- `skill_name = "folder"` (Claude, Cursor): the harness names a skill after its folder, so the link itself carries the name: `<skill_root>/agt:conversation -> <source>/conversation`. Edits are live.
+- otherwise (Codex, Antigravity, dsh, Hermes): the harness reads `name:` from `SKILL.md`, so the link points at a generated folder, `$XDG_STATE_HOME/agent-tools/generated-skills/<harness>/<installed name>/` (default `~/.local/state/...`). It holds a copy of the source `SKILL.md` with only the frontmatter `name:` value replaced, a symlink to each other top-level entry of the source skill (dotfiles left out), and `.agt-source`, a JSON marker with the source folder, the installed name, the source `SKILL.md` sha256 and the linked entries. A skill whose `SKILL.md` has no frontmatter `name:` is not installed in these harnesses; the run warns.
+
+`install` rebuilds a generated folder (`regenerate`) when its source `SKILL.md` or entry list changed, and deletes it together with its link when the skill is no longer wanted. A folder without a marker is never replaced or deleted. Collisions are checked on the installed name. Ledger entries for generated folders also record `skill` (the source skill folder) and `generated: true`.
 
 ## agt instructions
 

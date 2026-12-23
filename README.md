@@ -11,6 +11,8 @@ cd ~/projects/agent-tools && ./install.sh
 
 macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links each skill into the enabled harnesses it works in, wires the module hooks (registry presence, secret-guard, skill-sauce) into the enabled harnesses, builds the Python modules' virtualenvs, and loads the launchd agents. Claude Code presence needs the `claude` CLI on `PATH` during the install (it runs `claude plugin install agent-registry@agent-registry`); without it, the install prints that command to run later. What another person's Mac still needs, and how to check an install on a fresh account, is in `docs/install-acceptance.md`.
 
+To enable tailnet access to the inbox after installation, run `./install.sh --serve-inbox` from the checkout that installed the inbox, on a signed-in Tailscale node with HTTPS enabled. It configures HTTPS ports 8444 (inbox) and 8445 (sandboxed previews) and reloads the inbox LaunchAgent. The base installer uses loopback origins on a fresh install and retains existing tailnet origins on reinstall.
+
 ## The tools
 
 **Works in** lists the engines whose agents can use the tool: **C** Claude Code, **Cu** Cursor, **Cx** Codex, **H** Hermes, **Ag** Antigravity (`agy`), **Dsh** DeepSeek Harness. A tool's skill tells agents when and how to use it. Bringing the Claude-only ones to Cursor is [#11](https://github.com/tjdsneto/agent-tools/issues/11).
@@ -71,6 +73,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 |---|---|---|---|---|
 | secret-guard | Blocks a shell command that would print a secret file's contents into the transcript (`cat .env`, `grep KEY .env`); value-stripping checks pass. A pre-shell hook in each harness, wired by `install.sh`. | `agt secret-guard` | — | C Ag Dsh |
 | skill-sauce | Layers your own prompt or script onto any skill when the Skill tool loads it, without editing the skill: one folder per skill in your sauce home. A Claude Code hook, wired by `install.sh`. | `agt skill-sauce` | — | C |
+| projects | Machine-local registry of Tiago's projects: unique short code, roots, optional icon and colour; cwd lookup for other tools. | `agt projects` | — | C Cu Cx Ag Dsh |
 
 ### Keep going — across token limits, sleep and full context
 
@@ -86,7 +89,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | closing-session-sweep | Recaps the session (intent, topics, what finished) and lists loose ends before stopping. | — | `closing-session-sweep` | C Cu |
-| end-session | Ends the Claude Code process, on an explicit request only. | — | `end-session` | C |
+| end-session | Ends the Claude Code process, on an explicit request only. In Cursor it says a chat cannot be closed that way. | — | `end-session` | C Cu |
 | session hooks | Titles the session and plays a sound when a turn ends; deregisters from the waker on exit. | `agt sessions autorename`, `agt sessions stop-sound`, `agt waker-deregister` | — | C |
 | park | Parks a session thread for later and recalls it by topic or time: a small parking lot plus a graveyard for stale ideas, in one JSON file in the park home folder. | `agt park`, `park` | `parked-ideas` | C Cu Cx Ag Dsh |
 
@@ -95,7 +98,7 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 | Tool | What it does | CLI | Skill | Works in |
 |---|---|---|---|---|
 | glue-miner | Mines transcripts for glue code that keeps being rewritten and commands that keep failing; weekly report. | `agt glue` | `glue-miner` | C Cu (reads Cx transcripts too) |
-| session-review | Finds redundant reads, excess tool calls and bloated context in a transcript. | `agt sessions review` | `session-review` | C |
+| session-review | Finds redundant reads, excess tool calls and bloated context in a transcript. | `agt sessions review` | `session-review` | C Cu |
 | tool-registry | What CLIs, models and skills are actually available in this environment. | `agt tools` | `tool-registry` | C Cu |
 | audit-skill | Audits one skill for drift (contradictions, duplicated rules, step-number scars, dangling references) and proposes a rewrite that accounts for every rule. | — | `audit-skill` | C Cu Cx Ag Dsh |
 
@@ -103,10 +106,11 @@ macOS only. `install.sh` links `agt` and the shims into `~/.local/bin`, links ea
 
 ## How it fits together
 
-- **`manifest.toml`** is the canonical registry: `[enabled]` names the harnesses this machine uses, and `[harness.*]` defines each one's skill roots, instruction file, engines (binary, provider, session env, model adapter) and project-agent folder/format. `install.sh` links skills only for enabled harnesses, `agt models` lists only their engines, the registry/inbox read their providers, and ana reads the same registry through `agt harnesses`; the tables below are generated from the catalog part (`[group.*]`, `[[tool]]`, `[skill.*]`). `tests/test_manifest.sh` fails when it drifts from `skills/`, `agt/agt` or this README.
+- **`manifest.toml`** is the catalog of what agent-tools supports: `[harness.*]` defines each harness's skill root, instruction destination, engines (binary, provider, session env, model adapter) and project-agent folder/format, and the tables below are generated from `[group.*]`, `[[tool]]` and `[skill.*]`. It holds none of the owner's choices. `tests/test_manifest.sh` fails when it drifts from `skills/`, `agt/agt` or this README.
+- **The user config** (`~/.config/agent-tools/config.toml`, see [`modules/skills/README.md`](modules/skills/README.md#config)) holds them: `harnesses` names the harnesses this machine uses, `[[skills.source]]` the owner's own skill folders, and `[instructions]` their instruction files. `agt skills install` links skills only into enabled harnesses, `agt models` lists only their engines, the registry/inbox read their providers, and ana's autopilot reads the same list through `lib/user_config.py` (setup reads it through `agt harnesses`). With no config, `agt skills install` detects the harnesses and writes a starter.
 - **`agt/agt`** dispatches each subcommand to its module. **`shims/`** keep the old names on `PATH`.
 - **`modules/<name>/`** holds a tool's code, tests and design docs (`docs/`). The Python modules have their own `.venv`.
-- **`skills/<name>/SKILL.md`** is what an agent reads; `install.sh` links each into the `skill_root` of every enabled harness it works in (`manifest.toml [harness.*]`), keeping the `[skill.*].engines` list as the per-skill gate.
+- **`skills/<name>/SKILL.md`** is what an agent reads; `install.sh` runs `agt skills install`, which links each into the `skill_root` of every enabled harness it works in (`manifest.toml [harness.*]`) as `agt:<name>` (`agt-<name>` in dsh; see [Prefixes](modules/skills/README.md#prefixes)), keeping the `[skill.*].engines` list as the per-skill gate. `install.sh` needs Python 3.11+ and finds it with `scripts/find-python` (`AGT_PYTHON` overrides).
 - **Engine hooks:** the registry ships a plugin per harness (`modules/registry/plugin/`), wired by `install.sh` through `modules/registry/plugin/install`: Claude Code, Cursor and Codex keep presence current, Antigravity gets an `agy plugin install` plugin with the bundled skill, and DeepSeek Harness mounts a Cordis plugin into every profile including `desktop`. The conversation core is injected at session start where the harness supports it.
 - **launchd agents:** inbox delivery and backup, the weekly glue-miner, and the waker's monitor (loaded only while a session is registered).
 

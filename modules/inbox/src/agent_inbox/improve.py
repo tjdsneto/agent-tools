@@ -202,6 +202,9 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
         f"- title: {(entry.get('title') or '')[:MAX_ANA_DOC_CHARS]}",
         f"- summary: {(entry.get('summary') or '')[:MAX_ANA_DOC_CHARS]}",
         "",
+        "### Current context",
+        (entry.get("context") or "(empty)")[:16_000],
+        "",
         "### Current detail",
         (entry.get("detail") or "(empty)")[:16_000],
     ])
@@ -262,8 +265,9 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
     lines.extend([
         "",
         "## Rules and allowed actions",
-        '- Return one JSON object: {"update": {"title": "...", "summary": "...", "detail": "...", "html": "..."}}.',
-        "- The inbox validates and applies the update to this entry. Only title, summary, detail, and html are accepted.",
+        '- Return one JSON object: {"update": {"title": "...", "summary": "...", "context": "...", "detail": "...", "html": "..."}}.',
+        "- The inbox validates and applies the update to this entry. Only title, summary, context, detail, and html are accepted.",
+        "- Put the background a reader who remembers nothing needs in `context`. Do not open `detail` with a `## Context` heading.",
         # The crafter cannot run check-ask-clarity, so the brief carries the limits it measures.
         f"- Keep the title to {clarity.LIMITS['title_characters']} characters or fewer, one line ending in `?` for a question, "
         f"and the summary to {clarity.LIMITS['summary_words']} words or fewer.",
@@ -515,6 +519,7 @@ def _launch_and_attach(
 
 def request_improve(conn: psycopg.Connection, entry_id: str, feedback: str | None = None) -> dict[str, Any]:
     """Record a new improve round and start a detached crafter run."""
+    entry_id = store.canonical_id(conn, entry_id)
     advance_entry(conn, entry_id)
     clean_feedback = (feedback or "").strip() or None
     launch_token = uuid.uuid4().hex
@@ -556,6 +561,7 @@ def advance_entry(conn: psycopg.Connection, entry_id: str) -> str | None:
     restart: tuple[int, str | None, str] | None = None
     with conn.transaction():
         row = store._row(conn, entry_id, lock=True)
+        entry_id = row["id"]
         imp = copy.deepcopy(row.get("improve") or {})
         status = imp.get("status")
         rounds = list(imp.get("rounds") or [])

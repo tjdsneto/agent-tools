@@ -119,7 +119,7 @@ def _expires(raw: Any) -> datetime | None:
     return when
 
 
-UPDATE_FIELDS = ("title", "summary", "detail", "html")
+UPDATE_FIELDS = ("title", "summary", "context", "detail", "html")
 
 
 def validate_update(raw: Any, *, allow_empty: bool = False) -> dict:
@@ -131,14 +131,14 @@ def validate_update(raw: Any, *, allow_empty: bool = False) -> dict:
     if extra:
         raise ValidationError(f"update takes only {', '.join(UPDATE_FIELDS)}")
     if not allow_empty and not any(key in raw for key in UPDATE_FIELDS):
-        raise ValidationError("update needs title, summary, detail, or html")
+        raise ValidationError("update needs title, summary, context, detail, or html")
     out: dict[str, str] = {}
     if "title" in raw:
         title = raw["title"]
         if not isinstance(title, str) or not title.strip() or "\n" in title:
             raise ValidationError("title must be one non-empty line")
         out["title"] = title.strip()
-    for key in ("summary", "detail", "html"):
+    for key in ("summary", "context", "detail", "html"):
         if key not in raw:
             continue
         value = raw[key]
@@ -241,6 +241,9 @@ def validate_request(raw: Any, kind: str, *, script: str | None = None, project:
     priority = raw.get("priority") or ("normal" if kind == "ask" else "low")
     if priority not in PRIORITIES:
         raise ValidationError(f"priority must be one of {', '.join(PRIORITIES)}")
+    context = raw.get("context")
+    if context is not None and not isinstance(context, str):
+        raise ValidationError("context must be text")
     html = raw.get("html")
     if html is not None:
         if not isinstance(html, str):
@@ -254,6 +257,7 @@ def validate_request(raw: Any, kind: str, *, script: str | None = None, project:
     out = {
         "title": title,
         "summary": raw.get("summary"),
+        "context": context,
         "detail": raw.get("detail"),
         "html": html,
         "priority": priority,

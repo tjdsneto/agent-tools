@@ -9,6 +9,8 @@ argument-hint: "<path|branch|sha> [--live-only] [--json] [--top N] [-C <repo-dir
 
 Trace a **path / git branch / commit SHA** back to the Claude Code session(s) that worked there, ranked by how much each did, with each session's live-vs-ended state. Read-only; never mutates anything.
 
+This tool reads Claude Code transcripts only. Cursor jsonl lines have no `cwd` field, and this tool cannot see Agents, CLI, or composer stores. The command says so. For a Cursor chat, use `agt sessions search --source cursor` or `agt sessions transcript <id>`.
+
 ```bash
 agt sessions locate <path|branch|sha> [--live-only] [--json] [--top N] [-C <repo-dir>]
 ```

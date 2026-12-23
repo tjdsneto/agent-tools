@@ -1,8 +1,9 @@
 STALE_SECONDS = 3600
-EVICT_SECONDS = 60  # how often the daemon archives hour-old rows; override via AGENT_REGISTRY_EVICT_SECONDS
+EVICT_SECONDS = 60  # how often the daemon archives dead-pid rows and quiet rows whose day is over; override via AGENT_REGISTRY_EVICT_SECONDS
+END_TOMBSTONE_SECONDS = 5  # refuse to re-register a Cursor session this soon after end; override via AGENT_REGISTRY_END_TOMBSTONE_SECONDS
 HEARTBEAT_SECONDS = 60  # min seconds between registry writes; override via AGENT_REGISTRY_HEARTBEAT_SECONDS
 ACTIVE_GAP_SECONDS = 300  # max gap still counted as active continuation; override via AGENT_REGISTRY_ACTIVE_GAP_SECONDS
-STATUSES = frozenset({"idle", "working", "reviewing", "blocked"})
+STATUSES = frozenset({"idle", "working", "reviewing", "blocked", "waiting"})
 ARCHIVE_REASONS = frozenset({"unregister", "prune", "replace", "dead_pid"})
 DASHBOARD_DEFAULT_PORT = 8765
 WAKE_ENV = "AGENT_REGISTRY_WAKE"  # set on sessions wake starts; their launch flags are not recorded
@@ -38,9 +39,9 @@ def _enabled_harnesses(manifest: dict, root) -> set[str]:
     """The harnesses the user config enables, read through ROOT/lib/user_config.py.
 
     A standalone copy without that file, or a config it cannot read, falls back to
-    manifest.toml [enabled]."""
+    every harness manifest.toml defines."""
     from pathlib import Path
-    fallback = set(manifest.get("enabled", {}).get("harnesses", []))
+    fallback = set(manifest.get("harness", {}))
     lib = Path(root) / "lib" / "user_config.py"
     if not lib.is_file():
         return fallback

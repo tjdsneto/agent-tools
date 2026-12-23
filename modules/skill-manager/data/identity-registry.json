@@ -13,17 +13,17 @@
         {
           "harness": "Claude Code",
           "profile": "user",
-          "path": "~/.claude/skills/conversation"
+          "path": "~/.claude/skills/agt:conversation"
         },
         {
           "harness": "Cursor",
           "profile": "user",
-          "path": "~/.cursor/skills/conversation"
+          "path": "~/.cursor/skills/agt:conversation"
         },
         {
           "harness": "Codex",
           "profile": "user",
-          "path": "~/.codex/skills/conversation"
+          "path": "~/.codex/skills/agt:conversation"
         },
         {
           "harness": "Hermes",

@@ -177,6 +177,7 @@ def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch, tmp_path
         validate_request({
             "title": "Approve split?",
             "summary": "Need lease.",
+            "context": "The previous worker crashed after step 1.",
             "detail": "Old detail.",
             "control": CHOICE,
         }, "ask"),
@@ -210,6 +211,9 @@ def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch, tmp_path
     assert "Follow-up is available this attempt." in brief
     assert "The inbox validates and applies the update" in brief
     assert "Approve split?" in brief
+    assert "### Current context" in brief
+    assert "The previous worker crashed after step 1." in brief
+    assert "Only title, summary, context, detail, and html are accepted." in brief
     assert "Why is the current lease broken?" in brief
     assert "Because step 1 clears it." in brief
     assert "Round: 1" in brief or "Improve round: 1" in brief
@@ -308,7 +312,8 @@ def test_followup_waits_for_reply_then_restarts_and_finishes_round(conn, http, m
     monkeypatch.setattr(improve, "_read_result", lambda _: {"update": {
         "title": "Clearer question?",
         "summary": "Plain summary.",
-        "detail": "## Context\n\nWorker 2 crashed after step 1.",
+        "context": "Worker 2 crashed after step 1.",
+        "detail": "Restart from the saved lease.",
     }})
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: False)
     assert improve.advance_entry(conn, ask["id"]) == "done"
@@ -316,9 +321,12 @@ def test_followup_waits_for_reply_then_restarts_and_finishes_round(conn, http, m
     done = store.get_entry(conn, ask["id"])
     assert done["improve"]["status"] == "done"
     assert done["improve"]["rounds"][0]["status"] == "done"
+    assert done["context"] == "Worker 2 crashed after step 1."
     _, page_done = _get(http, f"/e/{ask['id']}")
     assert "Improving… (round 1)" not in page_done
     assert "Clearer question?" in page_done
+    assert '<details class="entry-fold"><summary>Remember the context</summary>' in page_done
+    assert "Worker 2 crashed after step 1." in page_done
 
     # Clicking Improve again starts round 2 with round-2 simplification guidance.
     monkeypatch.setattr("agent_inbox.improve.pid_alive", lambda pid: True)

@@ -50,6 +50,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$query" ] || usage 1
+printf '%s\n' "session-locate reads Claude Code transcripts only. It cannot see Cursor stores: ~/.cursor/projects, ~/.grok/agent-host-daemon/projects, ~/.grok/agent-host-daemon/sessions, ~/.cursor/chats, or the composer database. Use agt sessions search --source cursor or agt sessions transcript <id>." >&2
 [ -d "$PROJECTS_DIR" ] || die "no transcripts dir: $PROJECTS_DIR"
 command -v rg >/dev/null 2>&1 || die "rg (ripgrep) not found"
 command -v jq >/dev/null 2>&1 || die "jq not found"

@@ -46,9 +46,30 @@ fresh; sed -i '' 's|^legacy_skill_roots = .*|legacy_skill_roots = "~/.cursor/ski
 grep -q '^legacy_skill_roots = "' "$COPY/manifest.toml" || { echo "FAIL test setup: legacy_skill_roots not edited"; exit 1; }
 must_fail "legacy_skill_roots that is not a list" "$COPY/scripts/manifest" check
 
-fresh; sed -i '' 's/^personal_skills = false$/personal_skills = "no"/' "$COPY/manifest.toml"
-grep -q '^personal_skills = "no"' "$COPY/manifest.toml" || { echo "FAIL test setup: personal_skills not edited"; exit 1; }
-must_fail "personal_skills that is not a boolean" "$COPY/scripts/manifest" check
+fresh; sed -i '' 's/^user_sources = false$/user_sources = "no"/' "$COPY/manifest.toml"
+grep -q '^user_sources = "no"' "$COPY/manifest.toml" || { echo "FAIL test setup: user_sources not edited"; exit 1; }
+must_fail "user_sources that is not a boolean" "$COPY/scripts/manifest" check
+
+# How a harness names a skill, and the prefix agent-tools' own skills take (agt skills).
+fresh; sed -i '' 's/^skill_name = "folder"\(.*\)$/skill_name = "folders"\1/' "$COPY/manifest.toml"
+grep -q '^skill_name = "folders"' "$COPY/manifest.toml" || { echo "FAIL test setup: skill_name not edited"; exit 1; }
+must_fail "skill_name that is neither folder nor frontmatter" "$COPY/scripts/manifest" check
+fresh; sed -i '' 's/^prefix_separator = "-"\(.*\)$/prefix_separator = "\/"\1/' "$COPY/manifest.toml"
+grep -q '^prefix_separator = "/"' "$COPY/manifest.toml" || { echo "FAIL test setup: prefix_separator not edited"; exit 1; }
+must_fail "prefix_separator that is neither : nor -" "$COPY/scripts/manifest" check
+fresh; sed -i '' 's/^prefix = "agt"\(.*\)$/prefix = "Agt Tools"\1/' "$COPY/manifest.toml"
+grep -q '^prefix = "Agt Tools"' "$COPY/manifest.toml" || { echo "FAIL test setup: [skills] prefix not edited"; exit 1; }
+must_fail "an invalid [skills] prefix" "$COPY/scripts/manifest" check
+
+# The owner's choices live in the user config; the catalog rejects them coming back.
+fresh; printf '\n[enabled]\nharnesses = ["claude"]\n' >> "$COPY/manifest.toml"
+must_fail "an [enabled] table in the manifest" "$COPY/scripts/manifest" check
+fresh; sed -i '' 's|^instruction = "~/.claude/CLAUDE.md"$|&\ninstruction_source = "claude/CLAUDE.md"|' "$COPY/manifest.toml"
+grep -q '^instruction_source = ' "$COPY/manifest.toml" || { echo "FAIL test setup: instruction_source not added"; exit 1; }
+must_fail "instruction_source in the manifest" "$COPY/scripts/manifest" check
+fresh; sed -i '' 's|^skill_root = "~/.cursor/skills"$|&\npersonal_skill_root = "~/.cursor/skills-cursor"|' "$COPY/manifest.toml"
+grep -q '^personal_skill_root = ' "$COPY/manifest.toml" || { echo "FAIL test setup: personal_skill_root not added"; exit 1; }
+must_fail "personal_skill_root in the manifest" "$COPY/scripts/manifest" check
 
 fresh; sed -i '' 's/Reads text or a file aloud/Reads text aloud/' "$COPY/README.md"
 must_fail "README edited by hand" "$COPY/scripts/manifest" readme --check
@@ -58,7 +79,7 @@ mkdir -p "$XDG_CONFIG_HOME/agent-tools"
 CONFIG="$XDG_CONFIG_HOME/agent-tools/config.toml"
 for invalid in '7' '"cursor"' '[["cursor"]]'; do
   printf 'harnesses = %s\n' "$invalid" > "$CONFIG"
-  for subcommand in harnesses skills; do
+  for subcommand in harnesses; do
     status=0
     output=$("$ROOT/scripts/manifest" "$subcommand" 2>&1) || status=$?
     if [[ "$status" != 1 || "$output" != "manifest: harnesses: expected an array of harness names" ]]; then
@@ -71,7 +92,7 @@ done
 check_invalid_override() {
   local override="$1" diagnostic="$2" status output
   printf 'harnesses = ["cursor"]\n%b\n' "$override" > "$CONFIG"
-  for subcommand in harnesses skills; do
+  for subcommand in harnesses; do
     local args=("$subcommand")
     if [[ "$subcommand" == harnesses ]]; then args+=(--json); fi
     status=0
@@ -105,5 +126,10 @@ printf 'harnesses = ["cursor"]\n[harness.cursor]\nskill_root = "~/moved-skills"\
 printf 'harnesses = ["cursor", "unknown-harness"]\n' > "$CONFIG"
 "$ROOT/scripts/manifest" harnesses --json | python3 -c \
   'import json, sys; assert json.load(sys.stdin)["enabled"] == ["cursor"]'
+
+# A bad [instructions] entry must not cost the hook installers their harness list.
+printf 'harnesses = ["cursor"]\ninstructions = "not-a-table"\n' > "$CONFIG"
+[ "$("$ROOT/scripts/manifest" harnesses --tsv | cut -f1)" = cursor ] \
+  || { echo "FAIL harnesses --tsv broke on a bad [instructions]"; exit 1; }
 
 echo "OK test_manifest"

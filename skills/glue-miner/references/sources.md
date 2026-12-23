@@ -19,7 +19,7 @@ So a source that records calls but not results can only ever contribute to secti
 
 ## cursor
 
-- **Root / glob:** `~/.cursor/projects/<flattened-cwd>/agent-transcripts/<id>/<id>.jsonl`.
+- **Root / glob:** classic and CLI jsonl under `~/.cursor/projects/<flattened-cwd>/agent-transcripts/<id>/<id>.jsonl`; Agents jsonl under `~/.grok/agent-host-daemon/projects/<workspace>/agent-transcripts/<id>/<id>.jsonl`. A recorded chat kind skips a later same-id file in the other store. Grok session sqlite, CLI chats sqlite, and the composer database are not opened.
 - **Format:** role-tagged lines (`user` / `assistant` / `turn_ended`) whose `message.content` is a block list. Tool calls are Anthropic-style `tool_use` blocks — the adapter maps Cursor's names/keys onto Claude's: `Shell` → `Bash` (its input is already `command` + `description`), and `Write`'s `contents`/`path` → `content`/`file_path`. Tools with a raw-string input (e.g. `ApplyPatch`) are carried through untouched and simply never match glue extraction. The project is read from the `.cursor/projects/<dirname>`, which encodes the launch cwd.
 - **Yields:** **section 1 only.**
 - **Limit (hard, format-level):** Cursor transcripts record **no tool outputs** — there are zero `tool_result` blocks and the `tool_use` blocks carry no call id, so results cannot be recovered or even paired to calls. Retries and denials/hook errors are therefore impossible for Cursor. An empty sections 2/3 for a Cursor-only pattern is the format, not a clean run.

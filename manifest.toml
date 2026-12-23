@@ -1,17 +1,14 @@
-# Every tool agent-tools offers, once.
-#   [enabled] + [harness.*] are the canonical registry of the harnesses this machine uses.
-#   install.sh links each [skill.*] into the enabled harnesses' skill dirs.
+# Every tool agent-tools offers, once. This is the catalog; the owner's choices are not here.
+#   [harness.*] defines every harness agent-tools supports. Which ones this machine uses,
+#   and the owner's own skill folders and instruction files, come from the user config
+#   (~/.config/agent-tools/config.toml, read by lib/user_config.py).
+#   agt skills install links each [skill.*] into the enabled harnesses' skill dirs.
 #   scripts/manifest readme writes the README's tool tables from [group.*] and [[tool]].
 #   scripts/manifest harnesses prints the enabled registry for tjdsneto-setup and ana.
 #   tests/test_manifest.sh fails when this drifts from skills/, agt/agt or the README.
 #
 # works_in uses the README legend: C Claude Code, Cu Cursor, Cx Codex, H Hermes,
 # Ag Antigravity (agy), Dsh DeepSeek Harness.
-
-[enabled]
-# The one switch. A harness not listed here gets no skills, instructions, hooks,
-# models, or ana agents; its engines disappear from `agt models` and ana's choices.
-harnesses = ["claude", "cursor", "codex", "agy", "dsh", "hermes"]
 
 # ---------------------------------------------------------------------------
 # Harness registry
@@ -24,16 +21,25 @@ harnesses = ["claude", "cursor", "codex", "agy", "dsh", "hermes"]
 # A harness gets a surface from `capabilities` and from which keys it defines:
 #   skill_root + [skill.*].engines  → global skills
 #   legacy_skill_roots              → folders agt skills cleans its old links out of
-#   instruction                     → global instruction file (setup repo)
+#   user_sources = false            → a user skill folder reaches it only when it names it
+#   skill_name = "folder"           → it names a skill after its folder; otherwise after the
+#                                     SKILL.md name:, so a prefixed skill gets a generated folder
+#   prefix_separator = "-"          → it drops names with ":"; the prefix is joined with "-"
+#   instruction                     → where the global instruction file goes; the file
+#                                     itself is the user config's [instructions] entry
 #   [harness.*.engines]             → agt models, registry providers, ana engines
 #   [harness.*.agents]              → ana project subagents
 # ---------------------------------------------------------------------------
 
+# agt skills installs agent-tools' own skills as agt:<name> (agt-<name> where ":" is dropped).
+[skills]
+prefix = "agt"
+
 [harness.claude]
 label = "Claude Code"
 skill_root = "~/.claude/skills"
+skill_name = "folder"
 instruction = "~/.claude/CLAUDE.md"
-instruction_source = "claude/CLAUDE.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.claude.agents]
@@ -63,11 +69,10 @@ family = "claude"
 [harness.cursor]
 label = "Cursor"
 skill_root = "~/.cursor/skills"
-personal_skill_root = "~/.cursor/skills-cursor"
+skill_name = "folder"
 # Where old linkers put links; agt skills moves the ones it owns out of it, never writes into it.
 legacy_skill_roots = ["~/.cursor/skills-cursor"]
 instruction = "~/AGENTS.md"
-instruction_source = "cursor/user-rules.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.cursor.agents]
@@ -89,7 +94,6 @@ family = "cursor"
 label = "Codex"
 skill_root = "~/.codex/skills"
 instruction = "~/.codex/AGENTS.md"
-instruction_source = "codex/AGENTS.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.codex.agents]
@@ -111,7 +115,6 @@ family = "codex"
 label = "Antigravity"
 skill_root = "~/.gemini/config/skills"
 instruction = "~/.gemini/GEMINI.md"
-instruction_source = "antigravity/GEMINI.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.agy.agents]
@@ -132,8 +135,8 @@ family = "agy"
 [harness.dsh]
 label = "DeepSeek Harness"
 skill_root = "~/.dsh/skills"
+prefix_separator = "-"
 instruction = "~/.dsh/AGENTS.md"
-instruction_source = "deepseek/AGENTS.md"
 capabilities = ["skills", "instructions", "hooks", "registry", "models", "ana", "agents"]
 
 [harness.dsh.agents]
@@ -154,7 +157,8 @@ family = "dsh"
 [harness.hermes]
 label = "Hermes"
 skill_root = "~/.hermes/skills"
-personal_skills = false
+# Takes a user skill folder only when the folder names it in its engines.
+user_sources = false
 capabilities = ["skills"]
 
 [group.see]
@@ -413,9 +417,9 @@ works_in = "C Cu"
 [[tool]]
 name = "end-session"
 group = "wrap-up"
-summary = "Ends the Claude Code process, on an explicit request only."
+summary = "Ends the Claude Code process, on an explicit request only. In Cursor it says a chat cannot be closed that way."
 skills = ["end-session"]
-works_in = "C"
+works_in = "C Cu"
 
 [[tool]]
 name = "session hooks"
@@ -440,7 +444,7 @@ group = "learn"
 summary = "Finds redundant reads, excess tool calls and bloated context in a transcript."
 cli = ["agt sessions review"]
 skills = ["session-review"]
-works_in = "C"
+works_in = "C Cu"
 
 [[tool]]
 name = "tool-registry"
@@ -463,6 +467,13 @@ group = "wrap-up"
 summary = "Parks a session thread for later and recalls it by topic or time: a small parking lot plus a graveyard for stale ideas, in one JSON file in the park home folder."
 cli = ["agt park", "park"]
 skills = ["parked-ideas"]
+works_in = "C Cu Cx Ag Dsh"
+
+[[tool]]
+name = "projects"
+group = "steer"
+summary = "Machine-local registry of Tiago's projects: unique short code, roots, optional icon and colour; cwd lookup for other tools."
+cli = ["agt projects"]
 works_in = "C Cu Cx Ag Dsh"
 
 [[tool]]
@@ -605,13 +616,13 @@ engines = ["claude", "cursor", "codex", "agy", "dsh"]   # ChatGPT on the Mac run
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.end-session]
-engines = ["claude"]
+engines = ["claude", "cursor"]
 
 [skill.glue-miner]
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.session-review]
-engines = ["claude"]
+engines = ["claude", "cursor"]
 
 [skill.tool-registry]
 engines = ["claude", "cursor", "agy", "dsh"]

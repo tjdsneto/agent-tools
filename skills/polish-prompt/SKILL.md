@@ -43,7 +43,7 @@ Read the prompt against what a strong prompt of this task type needs, and list â
 
 Keep it to a single round unless an answer exposes a genuinely blocking unknown; then ask one focused follow-up, not a new tree.
 
-**`--deep` (or the user asks for a hard / thorough / relentless grill).** Run the `grilling` skill on the prompt's intent for the full design-tree interview: in Claude Code, call the Skill tool with `grilling`; in another harness, read `../grilling/SKILL.md` (installed next to this skill) and follow it. When it reaches shared understanding, resume at step 5.
+**`--deep` (or the user asks for a hard / thorough / relentless grill).** Run the `grilling` skill on the prompt's intent for the full design-tree interview: in Claude Code, call the Skill tool with `agt:grilling`; in another harness, read its SKILL.md and follow it: `../agt:grilling/SKILL.md` next to this skill (`../agt-grilling/SKILL.md` where names cannot hold a colon), or `../grilling/SKILL.md` if neither exists. When it reaches shared understanding, resume at step 5.
 
 ## 5. Synthesize the polished prompt
 

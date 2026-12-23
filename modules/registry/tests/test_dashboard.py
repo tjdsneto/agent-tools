@@ -358,16 +358,169 @@ def test_linked_session_lookup_includes_live_idle_and_archived_sessions(tmp_regi
             assert sessions["live"]["last_ping"] and sessions["ended"]["last_ping"]
             assert sessions["idle"]["title"] == "Waiting"
             with urllib.request.urlopen(f"{url}/?session=ended") as response:
-                board = response.read().decode()
-            assert 'id="linked-session"' in board
-            assert 'new URLSearchParams(location.search).get("session")' in board
+                page = response.read().decode()
+                assert response.geturl() == f"{url}/session/ended"
+            assert "← Board" in page
+            assert "/api/session" in page
+            assert 'id="projects"' not in page
             assert cli.main(["session-origins", "--", "live", "idle", "ended", "missing"]) == 0
             assert json.loads(capsys.readouterr().out) == {"sessions": sessions}
         finally:
             httpd.shutdown()
 
 
-def test_board_linked_session_uses_matching_status_dot_on_old_daemon():
+def test_session_page_routes_and_redirect(tmp_registry):
+    import http.client
+
+    with make_server("127.0.0.1", 0) as httpd:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        port = httpd.server_address[1]
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/?session=abc-123")
+            resp = conn.getresponse()
+            resp.read()
+            assert resp.status == 302
+            assert resp.getheader("Location") == "/session/abc-123"
+            conn.close()
+
+            for path in ("/session/abc-123", "/session?id=abc-123", "/session"):
+                html = urllib.request.urlopen(f"http://127.0.0.1:{port}{path}").read().decode()
+                assert "← Board" in html
+                assert "/api/session" in html
+                assert 'id="projects"' not in html
+                assert "All Open" not in html
+
+            board = urllib.request.urlopen(f"http://127.0.0.1:{port}/?session=").read().decode()
+            assert 'id="projects"' in board
+        finally:
+            httpd.shutdown()
+
+
+def test_api_session_live_idle_ended_and_unknown(tmp_registry, monkeypatch):
+    from agent_registry import topics, usage
+
+    monkeypatch.setattr(
+        usage,
+        "tokens_for",
+        lambda sess: (
+            {"input_tokens": 1200, "output_tokens": 300, "cache_read_input_tokens": 4000, "cache_creation_input_tokens": 500}
+            if sess.get("agent_type") == "claude"
+            else None
+        ),
+    )
+    monkeypatch.setattr(
+        usage,
+        "sample_process",
+        lambda pid: {"cpu_percent": 2.5, "memory_bytes": 128 * 1024 * 1024} if pid == os.getpid() else None,
+    )
+
+    live = ops.register(
+        agent_type="claude",
+        session_id="live-1",
+        directory="/projects/alpha",
+        model="claude-opus-4",
+        title="Build session page",
+        pid=os.getpid(),
+    )
+    ops.update(live.registry_id, status="working", summary="Implementing endpoint")
+    topics.set_intent("claude", "live-1", "Ship 0163")
+    topics.open_topic("claude", "live-1", "Session API")
+
+    ops.register(
+        agent_type="cursor",
+        session_id="idle-1",
+        directory="/projects/beta",
+        title="Waiting around",
+    )
+
+    ended = ops.register(
+        agent_type="claude",
+        session_id="ended-1",
+        directory="/projects/gamma",
+        model="claude-sonnet-4",
+        title="Finished earlier",
+    )
+    topics.set_intent("claude", "ended-1", "Old intent")
+    ops.unregister(ended.registry_id)
+
+    with make_server("127.0.0.1", 0) as httpd:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{httpd.server_address[1]}"
+        try:
+            live_payload = json.loads(urllib.request.urlopen(f"{url}/api/session?id=live-1").read())
+            assert live_payload["found"] is True
+            s_live = live_payload["session"]
+            assert s_live["state"] == "live"
+            assert s_live["status"] == "working"
+            assert s_live["project"] == "alpha"
+            assert s_live["agent_type"] == "claude"
+            assert s_live["model"] == "claude-opus-4"
+            assert s_live["pid"] == os.getpid()
+            assert s_live["cpu_percent"] == 2.5
+            assert s_live["memory_bytes"] == 128 * 1024 * 1024
+            assert s_live["tokens"]["input_tokens"] == 1200
+            assert s_live["registered_at"]
+            assert s_live["last_ping"]
+            assert s_live["intent"]["title"] == "Ship 0163"
+            assert s_live["topic"]["title"] == "Session API"
+
+            idle_payload = json.loads(urllib.request.urlopen(f"{url}/api/session?id=idle-1").read())
+            assert idle_payload["found"] is True
+            assert idle_payload["session"]["state"] == "idle"
+            assert idle_payload["session"]["project"] == "beta"
+
+            ended_payload = json.loads(urllib.request.urlopen(f"{url}/api/session?id=ended-1").read())
+            assert ended_payload["found"] is True
+            s_ended = ended_payload["session"]
+            assert s_ended["state"] == "ended"
+            assert s_ended["archive_reason"] == "unregister"
+            assert s_ended["ended_at"]
+            assert s_ended["project"] == "gamma"
+            assert s_ended["intent"]["title"] == "Old intent"
+            assert s_ended["tokens"]["input_tokens"] == 1200
+            assert "cpu_percent" not in s_ended
+
+            missing_payload = json.loads(urllib.request.urlopen(f"{url}/api/session?id=unknown-99").read())
+            assert missing_payload == {"found": False, "session_id": "unknown-99", "session": None}
+
+            try:
+                urllib.request.urlopen(f"{url}/api/session")
+                raise AssertionError("expected 400")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 400
+        finally:
+            httpd.shutdown()
+
+
+def test_daemon_api_session_enriches_cursor_and_interrupt(tmp_registry, monkeypatch):
+    from agent_registry import usage
+    from agent_registry.daemon import make_daemon
+
+    monkeypatch.setattr(usage, "open_cursor_chats", lambda: {"cur-open": "/projects/alpha"})
+    monkeypatch.setattr(usage, "cursor_composer_names", lambda sids: {"cur-open": "Cursor chat title"})
+    monkeypatch.setattr(usage, "claude_interrupt_reason", lambda sid: "rate_limit" if sid == "cl-limit" else None)
+
+    cur = ops.register(agent_type="cursor", session_id="cur-open", directory="/projects/alpha")
+    ops.update(cur.registry_id, status="working")
+    ops.register(agent_type="claude", session_id="cl-limit", directory="/projects/alpha", pid=os.getpid())
+
+    daemon = make_daemon("127.0.0.1", 0)
+    port = daemon.server_address[1]
+    threading.Thread(target=daemon.serve_forever, daemon=True).start()
+    try:
+        cur_data = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/session?id=cur-open").read())
+        assert cur_data["session"]["cursor_open"] is True
+        assert cur_data["session"]["title"] == "Cursor chat title"
+
+        cl_data = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/session?id=cl-limit").read())
+        assert cl_data["session"]["interrupt_reason"] == "rate_limit"
+    finally:
+        daemon.shutdown()
+        daemon.server_close()
+
+
+def test_session_html_renders_live_ended_and_unknown():
     import shutil
     import subprocess
 
@@ -378,73 +531,115 @@ def test_board_linked_session_uses_matching_status_dot_on_old_daemon():
         pytest.skip("node not installed")
     from agent_registry.dashboard import _STATIC_DIR
 
-    script = (_STATIC_DIR / "dashboard.html").read_text()
-    functions = "\n".join(
-        ("async " if name in {"lookupLinkedSession", "renderLinkedSession", "poll"} else "")
-        + _js_function(script, name)
-        for name in (
-            "dotStatus", "linkedSessionFromBoard", "lookupLinkedSession",
-            "showLinkedSession", "renderLinkedSession", "poll",
-        )
-    )
+    html = (_STATIC_DIR / "session.html").read_text(encoding="utf-8")
+    assert "All Open" not in html
+    assert 'id="projects"' not in html
+    assert "document.execCommand" in html
+    assert 'href="/"' in html
+
+    script = html[html.index("<script>") + len("<script>") : html.rindex("</script>")]
     program = f"""
-        {functions}
         const assert = require("node:assert/strict");
-        const stale = {{session_id: "stale", status: "blocked"}};
-        const live = {{
-            attention: [{{session_id: "blocked", status: "blocked"}}, stale],
-            stale: [stale],
+        const rootEl = {{ innerHTML: "" }};
+        const freshEl = {{ className: "", classList: {{ add() {{}}, remove() {{}} }} }};
+        const freshText = {{ textContent: "" }};
+        const bannerEl = {{ textContent: "", classList: {{ add() {{}}, remove() {{}} }} }};
+        const modalEl = {{ classList: {{ add() {{}}, remove() {{}}, contains: () => true }}, addEventListener() {{}} }};
+        const noopEl = {{
+            className: "",
+            textContent: "",
+            value: "",
+            classList: {{ add() {{}}, remove() {{}}, toggle() {{}}, contains: () => false }},
+            setAttribute() {{}},
+            addEventListener() {{}},
+            focus() {{}},
+            select() {{}},
         }};
-        const recentArchive = {{ events: [] }};
-        let liveData = live, archiveData = recentArchive;
-        let linkedSession = "blocked", linkedLookupPending = false, linkedArchiveResult;
-        let lastOkAt, pollOk, pollAgain = false, polling = false, revealed = false;
-        let finishHistory, historyRequests = 0, targetedRequests = 0, liveRequests = 0;
-        const watchdog = setTimeout(() => assert.fail("poll waited for the full archive"), 1000);
-        const history = new Promise(resolve => {{ finishHistory = resolve; }});
-        const panel = {{classList: {{remove() {{}}}}}};
-        const document = {{getElementById: () => panel}};
-        const rowHtml = (session, opts) => opts.statusLabel + ":" + dotStatus(session, opts.where);
-        const fetch = async () => {{ targetedRequests++; return {{ok: false, status: 404}}; }};
-        const fetchJson = async (url) => {{
-            if (url === "/api/live") {{ liveRequests++; return live; }}
-            if (url === "/api/archive?limit=100") return recentArchive;
-            assert.equal(url, "/api/archive?limit=" + Number.MAX_SAFE_INTEGER);
-            historyRequests++;
-            return history;
+        global.window = global;
+        global.location = {{ pathname: "/session/live-1", search: "" }};
+        global.document = {{
+            title: "",
+            hidden: false,
+            body: {{ appendChild() {{}}, removeChild() {{}}, addEventListener() {{}} }},
+            createElement: () => ({{ ...noopEl }}),
+            querySelectorAll: () => [],
+            addEventListener() {{}},
+            getElementById(id) {{
+                if (id === "root") return rootEl;
+                if (id === "fresh") return freshEl;
+                if (id === "fresh-text") return freshText;
+                if (id === "banner") return bannerEl;
+                if (id === "send-modal") return modalEl;
+                return noopEl;
+            }},
         }};
-        const reveal = () => {{ revealed = true; }};
-        const noop = () => {{}};
-        const clearError = noop, renderProjects = noop, renderOpen = noop,
-            renderClosed = noop, renderArchive = noop, updateFresh = noop;
-        const showError = (...args) => assert.fail(args.join(" "));
-        (async () => {{
-            await renderLinkedSession();
-            assert.match(panel.innerHTML, /live:working/);
-            assert.equal(linkedSessionFromBoard("stale").state, "idle");
-            assert.equal(targetedRequests, 0);
+        global.fetch = async () => ({{ ok: true, json: async () => ({{ found: false, session: null }}) }});
+        global.setInterval = () => 1;
+        global.clearInterval = () => {{}};
+        {script}
+        const api = global.window.__SESSION_PAGE__;
+        assert.equal(api.sessionIdFromLocation(), "live-1");
+        global.location = {{ pathname: "/session", search: "?id=query-1" }};
+        assert.equal(api.sessionIdFromLocation(), "query-1");
 
-            linkedSession = "ended";
-            await poll();
-            assert.equal(revealed, true);
-            assert.match(panel.innerHTML, /Loading session details/);
-            await poll();
-            assert.equal(liveRequests, 2);
-            assert.equal(historyRequests, 1);
-
-            finishHistory({{events: [{{session: {{session_id: "ended"}}}}]}});
-            await new Promise(setImmediate);
-            assert.match(panel.innerHTML, /ended:archive/);
-            await poll();
-            await poll();
-            assert.equal(targetedRequests, 1);
-            assert.equal(historyRequests, 1);
-            assert.match(panel.innerHTML, /ended:archive/);
-            clearTimeout(watchdog);
-        }})().catch(error => {{
-            console.error(error);
-            process.exitCode = 1;
+        api.renderSession({{
+            session_id: "live-1",
+            agent_type: "claude",
+            project: "agent-tools",
+            model: "claude-opus-4",
+            title: "Build session page",
+            summary: "Adding single session view",
+            state: "live",
+            status: "working",
+            directory: "/Users/x/projects/agent-tools",
+            pid: 4242,
+            cpu_percent: 3.4,
+            memory_bytes: 200 * 1024 * 1024,
+            tokens: {{ input_tokens: 1000, output_tokens: 250, cache_read_input_tokens: 5000, cache_creation_input_tokens: 100 }},
+            registered_at: "2026-12-18T10:00:00Z",
+            last_ping: "2026-12-18T12:00:00Z",
+            intent: {{ id: "tp-1", title: "Session page" }},
+            topic: {{ id: "tp-2", title: "UI card" }},
         }});
+        assert.match(rootEl.innerHTML, /data-state="live"/);
+        assert.match(rootEl.innerHTML, /data-status="working"/);
+        assert.match(rootEl.innerHTML, /Build session page/);
+        assert.match(rootEl.innerHTML, /agent-tools/);
+        assert.match(rootEl.innerHTML, /claude-opus-4/);
+        assert.match(rootEl.innerHTML, /Session page/);
+        assert.match(rootEl.innerHTML, /UI card/);
+        assert.match(rootEl.innerHTML, /4242/);
+        assert.match(rootEl.innerHTML, /3\\.4% CPU/);
+        assert.match(rootEl.innerHTML, /200 MB/);
+        assert.match(rootEl.innerHTML, /1,250 tokens/);
+        assert.match(rootEl.innerHTML, /data-copy="live-1"/);
+        assert.match(rootEl.innerHTML, /data-act="open_workspace"/);
+        assert.match(rootEl.innerHTML, /data-act="send_session"/);
+        assert.match(rootEl.innerHTML, /data-act="kill_session"/);
+        assert.match(rootEl.innerHTML, /\\/inspect\\?session=live-1&agent=claude/);
+
+        api.renderSession({{
+            session_id: "ended-1",
+            agent_type: "cursor",
+            project: "agent-tools",
+            title: "Finished run",
+            state: "ended",
+            archive_reason: "unregister",
+            directory: "/Users/x/projects/agent-tools",
+            registered_at: "2026-12-17T10:00:00Z",
+            last_ping: "2026-12-17T11:00:00Z",
+            ended_at: "2026-12-17T11:05:00Z",
+        }});
+        assert.match(rootEl.innerHTML, /data-state="ended"/);
+        assert.match(rootEl.innerHTML, /unregister/);
+        assert.doesNotMatch(rootEl.innerHTML, /data-act="open_workspace"/);
+        assert.doesNotMatch(rootEl.innerHTML, /data-act="send_session"/);
+        assert.doesNotMatch(rootEl.innerHTML, /data-act="kill_session"/);
+
+        api.renderMissing("missing-123", "");
+        assert.match(rootEl.innerHTML, /No session with this id/);
+        assert.match(rootEl.innerHTML, /missing-123/);
+        assert.match(rootEl.innerHTML, /href="\\/"/);
     """
     result = subprocess.run([node, "-e", program], text=True, capture_output=True, timeout=5)
     assert result.returncode == 0, result.stderr

@@ -291,14 +291,202 @@ def test_a_held_question_shows_when_and_cannot_be_answered(conn, http):
     assert "out of tokens" in body
     assert "<fieldset disabled>" in body
     _, feed = _get(http, "/")
-    assert "Held, answerable at ~02:10" in feed
+    assert "Held until ~02:10" in feed
+
+
+def _row_anchor(body: str, entry_id: str) -> str:
+    match = re.search(rf'<a class="row[^"]*" href="/e/{re.escape(entry_id)}(?:\?[^"]*)?"[^>]*>(.*?)</a>', body, re.S)
+    assert match, entry_id
+    return match.group(1)
+
+
+def test_row_shows_about_line_title_and_suggested_option(conn, http):
+    options = [
+        {"id": "a", "label": "Provide a zero-spend CLI setup", "recommended": True},
+        {"id": "b", "label": "Defer the live matrix"},
+    ]
+    source = {
+        "kind": "ana-issue", "project": "agent-tools", "id": "0079",
+        "title": "Cursor resume experiment matrix",
+    }
+    request = validate_request({
+        "title": "Can you set up a free Cursor CLI login so the resume experiment can run?",
+        "control": {"type": "choice", "options": options},
+        "source": source,
+    }, "ask")
+    asked = store.create_entry(conn, "ask", request, engine="claude", session_id="s-1", cwd="/x/agent-tools")
+    plain = store.create_entry(
+        conn, "ask", validate_request({"title": "A plain question", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-2", cwd="/x/agent-tools",
+    )
+    _, feed = _get(http, "/")
+    row = _row_anchor(feed, asked["id"])
+    assert 'class="ctx" title="agent-tools · 0079 Cursor resume experiment matrix"' in row
+    assert '<span class="ctx-id">agent-tools · 0079</span>' in row
+    assert '<span class="ctx-title">&nbsp;Cursor resume experiment matrix</span>' in row
+    assert "<b>Can you set up a free Cursor CLI login so the resume experiment can run?</b>" in row
+    assert '<span class="sg">Suggested: <span>Provide a zero-spend CLI setup</span></span>' in row
+    assert 'class="row has-ctx has-sg"' in feed
+    # The title clamps to two lines at every width, not only on a phone.
+    assert "-webkit-line-clamp: 2" in feed and "-webkit-box-orient: vertical" in feed
+    # A row with no recommended option has no suggested line.
+    plain_row = _row_anchor(feed, plain["id"])
+    assert 'class="sg"' not in plain_row and "Suggested:" not in plain_row
+
+
+def test_rows_show_only_exception_chips_and_no_deliver_section(conn, http):
+    def ask(title, **kwargs):
+        return store.create_entry(
+            conn, "ask", validate_request({"title": title, "control": CHOICE}, "ask"),
+            engine="claude", session_id=f"s-{title.lower().replace(' ', '-')}", cwd="/x/agent-tools", **kwargs,
+        )
+
+    normal = ask("Normal")
+    resumable = ask("Waiting question")
+    unreachable = ask("Gone question")
+    held = ask("Held question")
+    urgent = store.create_entry(
+        conn, "ask",
+        validate_request({"title": "Burning question", "control": CHOICE, "priority": "urgent"}, "ask"),
+        engine="claude", session_id="s-urgent", cwd="/x/agent-tools",
+    )
+    for entry, reachability in ((resumable, "resumable"), (unreachable, "unreachable")):
+        conn.execute(
+            "UPDATE entries SET delivery = %s WHERE id = %s",
+            (Jsonb({"reachability": reachability}), entry["id"]),
+        )
+    conn.execute(
+        """UPDATE entries SET delivery = delivery || '{"reachability": "held", "reachable_at": "2026-11-24T02:10:00"}'
+           WHERE id = %s""",
+        (held["id"],),
+    )
+    undelivered = ask("Not landed")
+    store.answer(conn, undelivered["id"], "a", via="web")
+    conn.execute("UPDATE entries SET state = 'undelivered' WHERE id = %s", (undelivered["id"],))
+    _, feed = _get(http, "/")
+    for entry in (normal, resumable, unreachable):
+        assert '<span class="chips"></span>' in _row_anchor(feed, entry["id"])
+    assert '<span class="chip amber"><i></i>Held until ~02:10</span>' in _row_anchor(feed, held["id"])
+    assert '<span class="chip red"><i></i>Not delivered</span>' in _row_anchor(feed, undelivered["id"])
+    assert '<span class="chip red">Urgent</span>' in _row_anchor(feed, urgent["id"])
+    for gone in ("Needs answer", "Resumable", "Unreachable", "Can't deliver yet"):
+        assert gone not in feed
+
+
+def test_row_omits_entry_id_and_engine_but_entry_page_keeps_them(conn, http):
+    entry = store.create_entry(
+        conn, "ask", validate_request({"title": "Which split?", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-1", cwd="/x/agent-tools",
+    )
+    _, feed = _get(http, "/")
+    row = _row_anchor(feed, entry["id"])
+    assert entry["id"] not in row
+    assert "claude" not in row
+    assert 'class="rid"' not in row and '<span class="id">' not in row
+    _, page = _get(http, f"/e/{entry['id']}")
+    assert f'<span class="id">{entry["id"]}</span>' in page
+    assert '<div class="entry-origin">' in page and "<span>claude</span>" in page
+
+
+def test_projects_sharing_an_initial_get_two_letter_avatars(conn, http):
+    asks = {}
+    for name in ("ana", "agent-tools", "obra"):
+        asks[name] = store.create_entry(
+            conn, "ask", validate_request({"title": f"Question from {name}", "control": CHOICE}, "ask"),
+            engine="claude", session_id=f"s-{name}", cwd=f"/x/{name}",
+        )
+    _, feed = _get(http, "/")
+    assert 'role="img" aria-label="Question">An<i class="kb q">' in _row_anchor(feed, asks["ana"]["id"])
+    assert 'role="img" aria-label="Question">Ag<i class="kb q">' in _row_anchor(feed, asks["agent-tools"]["id"])
+    assert 'role="img" aria-label="Question">O<i class="kb q">' in _row_anchor(feed, asks["obra"]["id"])
+    _, page = _get(http, f"/e/{asks['ana']['id']}")
+    assert '<span class="av av' in page and ' sm" aria-hidden="true">An</span>' in page
+
+
+def test_avatar_initials_know_a_source_project_outside_the_store_projects(conn, http):
+    # Only agent-tools has entries of its own; the question's source is ana, which shares the A.
+    sourced = store.create_entry(
+        conn, "ask",
+        validate_request({
+            "title": "Question about an ana issue", "control": CHOICE,
+            "source": {"kind": "ana-issue", "project": "ana", "id": "0001", "title": "An ana issue"},
+        }, "ask"),
+        engine="claude", session_id="s-ana", cwd="/x/agent-tools",
+    )
+    plain = store.create_entry(
+        conn, "ask", validate_request({"title": "Question from tools", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-tools", cwd="/x/agent-tools",
+    )
+    _, feed = _get(http, "/")
+    assert 'role="img" aria-label="Question">An<i class="kb q">' in _row_anchor(feed, sourced["id"])
+    assert 'role="img" aria-label="Question">Ag<i class="kb q">' in _row_anchor(feed, plain["id"])
+    # The entry page's own avatar follows the same map.
+    _, page = _get(http, f"/e/{sourced['id']}")
+    assert ' sm" aria-hidden="true">An</span>' in page
+
+
+def test_avatar_uses_registry_icon_when_present(conn, http, tmp_path, monkeypatch):
+    from agent_projects.store import add_project, save
+
+    reg = tmp_path / "registry.json"
+    monkeypatch.setenv("AGT_PROJECTS_STORE", str(reg))
+    data = {"version": 1, "projects": []}
+    add_project(
+        data, name="agent-tools", code="at",
+        roots=["/x/agent-tools"], icon="🧰",
+    )
+    save(data)
+    with_icon = store.create_entry(
+        conn, "ask", validate_request({"title": "Has registry icon", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-icon", cwd="/x/agent-tools",
+    )
+    no_icon = store.create_entry(
+        conn, "ask", validate_request({"title": "Initials only", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-plain", cwd="/x/other-project",
+    )
+    _, feed = _get(http, "/")
+    assert 'class="av emoji"' in _row_anchor(feed, with_icon["id"])
+    assert "🧰" in _row_anchor(feed, with_icon["id"])
+    assert "🧰" not in _row_anchor(feed, no_icon["id"])
+    assert ">O<" in _row_anchor(feed, no_icon["id"]) or ">Ot<" in _row_anchor(feed, no_icon["id"])
+
+def test_updates_rows_keep_a_file_source_off_the_about_line(conn, http):
+    post = store.create_entry(
+        conn, "post", validate_request({"title": "Worker finished", "summary": "Done."}, "post"),
+        script="cron", cwd="/x/agent-tools",
+    )
+    path = "/Users/tjdsneto/projects/agent-tools/.ana/issues/0104-inbox-row-anatomy.md"
+    conn.execute(
+        "UPDATE entries SET source = %s::jsonb WHERE id = %s",
+        (Jsonb({"kind": "file", "project": "agent-tools", "id": path, "title": ""}), post["id"]),
+    )
+    status, updates = _get(http, "/?kind=post")
+    assert status == 200
+    row = _row_anchor(updates, post["id"])
+    assert path not in row and "/Users/" not in row and 'class="ctx' not in row
+    assert "<small>agent-tools</small>" in row
+    tag = re.search(rf'<a class="[^"]*" href="/e/{re.escape(post["id"])}[^"]*"', updates).group(0)
+    assert 'class="row unread"' in tag and "has-ctx" not in tag
+    # A post with a canonical source also keeps the source line off its row.
+    sourced = store.create_entry(
+        conn, "post",
+        validate_request({
+            "title": "A report about an issue", "summary": "Done.",
+            "source": {"kind": "ana-issue", "project": "agent-tools", "id": "0099", "title": "Question source"},
+        }, "post"),
+        script="cron", cwd="/x/agent-tools",
+    )
+    _, updates = _get(http, "/?kind=post")
+    post_row = _row_anchor(updates, sourced["id"])
+    assert "Question source" not in post_row and 'class="ctx' not in post_row
+    assert "<small>agent-tools</small>" in post_row
 
 
 def test_a_resumable_question_can_be_answered(conn, http):
     e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     conn.execute("""UPDATE entries SET delivery = delivery || '{"reachability": "resumable"}' WHERE id = %s""", (e["id"],))
     _, body = _get(http, f"/e/{e['id']}")
-    assert '<span class="chip blue">Resumable</span>' in body
+    assert "Resumable" not in body
     assert "<fieldset>" in body
 
 
@@ -400,8 +588,11 @@ def test_answered_questions_leave_the_default_view_for_history(conn, http):
     # The row says it was answered, and what with, like a chat preview.
     label = next(o["label"] for o in CHOICE["options"] if o["id"] == "a")
     assert f"You: {label}" in history
+    # A normal row carries no state chip; the entry page carries the Answered delivery mark.
+    assert '<span class="chip green"><svg class="ticks"' not in history
     assert 'aria-label="Delivered"></svg>' not in history  # ticks are drawn, not empty
-    assert '<span class="chip green"><svg class="ticks"' in history and "Answered</span>" in history
+    _, done_page = _get(http, f"/e/{done['id']}")
+    assert '<span class="chip green"><svg class="ticks"' in done_page and "Answered</span>" in done_page
     # An explicit state filter still finds them.
     _, filtered = _get(http, "/?state=delivered")
     assert done["id"] in filtered
@@ -974,7 +1165,7 @@ def test_on_this_topic_lists_the_other_entries_newest_first(conn, http, fake_reg
     section = body[body.index('<section class="ontopic"'):]
     assert section.index(f'href="/e/{newer["id"]}"') < section.index(f'href="/e/{older["id"]}"')
     assert elsewhere["id"] not in section and f'href="/e/{here["id"]}"' not in section
-    assert "2 h ago" in section and "Needs answer" in section
+    assert "2 h ago" in section and "Unread" in section and "Needs answer" not in section
 
 
 def test_on_this_topic_stops_at_ten(conn, fake_registry):
@@ -1206,7 +1397,9 @@ def test_held_delivery_shows_why_and_what_to_do(conn, http):
     }
     conn.execute("UPDATE entries SET state = 'undelivered', delivery = %s WHERE id = %s", (Jsonb(delivery), e["id"]))
     _, feed = _get(http, "/")
-    assert "Answered, held" in feed
+    row = feed.split(f'href="/e/{e["id"]}"', 1)[1].split("</a>", 1)[0]
+    assert '<span class="chip red"><i></i>Not delivered</span>' in row
+    assert "Answered, held" not in row
     _, page = _get(http, f"/e/{e['id']}")
     assert '<span class="chip amber"><i></i>Answered, held</span>' in page
     assert '<span class="chip amber"><i></i>Not delivered: held by the session</span>' in page
@@ -1236,6 +1429,46 @@ def _get_raw(http, path, headers=None):
     conn.request("GET", path, headers=headers or {})
     resp = conn.getresponse()
     return resp.status, dict(resp.getheaders()), resp.read()
+
+
+@pytest.mark.parametrize(("kind", "detail", "folded"), [
+    ("ask", "é" * 600, False),
+    ("ask", "é" * 601, True),
+    ("post", "One short paragraph.", True),
+])
+def test_entry_detail_folding(conn, http, kind, detail, folded):
+    request = {"title": "Entry with detail", "detail": detail}
+    if kind == "ask":
+        request["control"] = CHOICE
+        request["source"] = {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"}
+    entry = store.create_entry(conn, kind, validate_request(request, kind), script="fixture")
+    status, page = _get(http, f"/e/{entry['id']}")
+    assert status == 200
+    assert detail in page
+    assert ('<details class="entry-fold"><summary>Details</summary>' in page) == folded
+    assert ('<div class="md detail">' in page) != folded
+
+
+def test_entry_context_folds_links_and_artifacts_below_summary(conn, http, tmp_path):
+    notes = tmp_path / "background.md"
+    notes.write_text("# Previous result")
+    req = validate_request({
+        "title": "Review the result",
+        "summary": "The first run passed.",
+        "context": "Read [the notes](artifact:background.md) and [the guide](https://example.com/guide).",
+        "control": CHOICE,
+        "source": {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"},
+    }, "ask")
+    entry = store.create_entry(conn, "ask", req, script="fixture", files=artifacts.to_items([str(notes)], None))
+    status, page = _get(http, f"/e/{entry['id']}")
+    assert status == 200
+    fold = '<details class="entry-fold"><summary>Remember the context</summary>'
+    assert page.index("The first run passed.") < page.index(fold)
+    folded_html = page.split(fold, 1)[1].split("</details>", 1)[0]
+    path = f'/e/{entry["id"]}/a/background.md'
+    assert f'href="{path}" data-artifact="background.md"' in folded_html
+    assert 'href="https://example.com/guide"' in folded_html
+    assert _get_raw(http, path)[-1] == b"# Previous result"
 
 
 def test_text_artifact_mentions_open_in_entry_viewer_and_keep_access_checks(conn, http, tmp_path, monkeypatch):
@@ -1468,10 +1701,10 @@ def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
         for markup in (row, detail):
             assert f'aria-label="{attendance}"' in markup and text in markup
             if sid:
-                assert f'href="http://127.0.0.1:8765/?session={sid}"' in markup
+                assert f'href="http://127.0.0.1:8765/session/{sid}"' in markup
                 assert f'data-state="{state}"' in markup
             else:
-                assert "data-state=" not in markup and "?session=" not in markup
+                assert "data-state=" not in markup and "/session/" not in markup
         if sid:
             assert 'Release prep · agent-tools · <span class="nw">Seen 12 min ago</span>' in detail
 
@@ -1829,3 +2062,87 @@ def test_a_text_file_the_frame_shows_is_not_listed_again(conn, http, tmp_path):
     _, page = _get(http, f"/e/{e['id']}")
     attached = page[page.index('<section class="attachments"'):]
     assert 'data-image="shot.png"' in attached and "notes.md" not in attached[:attached.index("</section>")]
+
+
+def test_feed_row_hover_highlights_whole_item_css(conn, http):
+    status, page = _get(http, "/")
+    assert status == 200
+    assert ".item:hover { background: var(--surf); }" in page
+    assert ".item:hover .kb { box-shadow: 0 0 0 2px var(--surf); }" in page
+    assert ".row:hover" not in page
+    assert '.pane .row-body:has(.row[aria-current="page"]) { background: var(--line); }' in page
+    assert '.pane .row-body:has(.row[aria-current="page"]) .kb { box-shadow: 0 0 0 2px var(--line); }' in page
+
+
+def test_every_feed_row_and_entry_page_shows_copyable_id_outside_row_anchor(conn, http):
+    from html.parser import HTMLParser
+
+    class RowInteractiveCheck(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.in_row = 0
+            self.nested_interactive: list[str] = []
+
+        def handle_starttag(self, tag, attrs):
+            attr_map = dict(attrs)
+            cls = (attr_map.get("class") or "").split()
+            if tag == "a" and "row" in cls:
+                self.in_row += 1
+                return
+            if self.in_row:
+                if tag in {"a", "button", "input", "select", "textarea", "details", "summary"} or "tabindex" in attr_map:
+                    self.nested_interactive.append(tag)
+
+        def handle_endtag(self, tag):
+            if tag == "a" and self.in_row:
+                self.in_row -= 1
+
+    ask = store.create_entry(
+        conn, "ask", validate_request({"title": "Open question", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-ask", cwd="/x/agent-tools",
+    )
+    post = store.create_entry(
+        conn, "post", validate_request({"title": "Unread report", "summary": "All good."}, "post"),
+        script="cron", cwd="/x/agent-tools",
+    )
+    done = store.create_entry(
+        conn, "ask", validate_request({"title": "Answered question", "control": CHOICE}, "ask"),
+        engine="claude", session_id="s-done", cwd="/x/agent-tools",
+    )
+    store.answer(conn, done["id"], "a", via="web")
+    b1 = store.create_entry(
+        conn, "ask", validate_request({"title": "Blocker 1", "control": CHOICE, "blocker": "shared:lock"}, "ask"),
+        engine="claude", session_id="s-b1", cwd="/x/agent-tools",
+    )
+    b2 = store.create_entry(
+        conn, "ask", validate_request({"title": "Blocker 2", "control": CHOICE, "blocker": "shared:lock"}, "ask"),
+        engine="claude", session_id="s-b2", cwd="/x/agent-tools",
+    )
+
+    for path, expected_ids in (
+        ("/", [ask["id"], b1["id"], b2["id"]]),
+        ("/?kind=post", [post["id"]]),
+        ("/?history=1", [done["id"]]),
+        (f"/e/{ask['id']}", [ask["id"], b1["id"], b2["id"]]),
+    ):
+        status, body = _get(http, path)
+        assert status == 200, path
+        checker = RowInteractiveCheck()
+        checker.feed(body)
+        assert checker.nested_interactive == [], (path, checker.nested_interactive)
+        for eid in expected_ids:
+            assert f'class="copy-id" data-copy="{eid}"' in body, (path, eid)
+            assert f'<span class="id">{eid}</span>' in body, (path, eid)
+
+    # Blocker cluster row renders a copy button for every question in the cluster.
+    _, feed = _get(http, "/")
+    items = re.findall(r'<li class="item">.*?</li>', feed, flags=re.S)
+    cluster_item = next(item for item in items if b1["id"] in item)
+    assert re.findall(r'class="copy-id" data-copy="([^"]+)"', cluster_item) == [b1["id"], b2["id"]]
+
+    # Entry page header meta line uses the same copy control and includes the clipboard fallback.
+    _, entry_page = _get(http, f"/e/{ask['id']}")
+    meta_sub = re.search(r'<div class="meta sub">.*?</div>', entry_page, flags=re.S).group(0)
+    assert f'class="copy-id" data-copy="{ask["id"]}"' in meta_sub
+    assert 'document.execCommand("copy")' in entry_page
+    assert "navigator.clipboard" in entry_page

@@ -23,3 +23,10 @@ def test_active_duration_shown_in_hours_and_minutes():
 def test_active_duration_hidden_when_under_a_minute():
     out = format_list([_view(active_seconds=30.0)], [])
     assert "active:" not in out
+
+
+def test_conversation_id_shown_only_when_different():
+    shown = format_list([_view(agent_type="agy", session_id="ana-1", conversation_id="conv-1")], [])
+    assert "conv:conv-1" in shown
+    hidden = format_list([_view(agent_type="agy", session_id="conv-1", conversation_id="conv-1")], [])
+    assert "conv:" not in hidden

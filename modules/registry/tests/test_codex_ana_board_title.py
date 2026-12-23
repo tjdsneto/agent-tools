@@ -120,6 +120,8 @@ def test_registry_hook_applies_env_title_for_codex(tmp_path):
         "AGENT_REGISTRY_DAEMON_PORT": str(port),
         "AGENT_REGISTRY_DAEMON_START_TIMEOUT": "5",
     }
+    env.pop("ANA_RUN_DIR", None)
+    env.pop("ANA_SESSION_ID", None)
     payload = {
         "session_id": "codex-env-title",
         "cwd": str(tmp_path),

@@ -27,7 +27,7 @@ from agent_registry.constants import (
     EXIT_OK,
     EXIT_USAGE,
 )
-from agent_registry.dashboard import DashboardHandler
+from agent_registry.dashboard import DashboardHandler, _request_hostname
 from agent_registry.store import CorruptRegistryError, registry_path
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -60,19 +60,6 @@ def _is_json_content_type(value: str | None) -> bool:
     return media_type == "application/json"
 
 
-def _request_hostname(value: str | None) -> str:
-    if not value:
-        return ""
-    host = value.strip()
-    if host.startswith("["):
-        end = host.find("]")
-        return host[1:end] if end != -1 else host
-    if host.count(":") == 1:
-        name, port = host.split(":", 1)
-        if port.isdigit():
-            return name.lower()
-    return host.lower()
-
 
 def _require_str(params: dict, name: str) -> str:
     value = params[name]
@@ -93,6 +80,57 @@ def _session_by_id(session_id: str):
         if session.session_id == session_id:
             return session
     return None
+
+
+def _apply_harness_models(models: dict[str, str]) -> bool:
+    changed = False
+    for session_id, model in models.items():
+        session = _session_by_id(session_id)
+        if session is None:
+            continue
+        current = (session.model or "").strip() or None
+        if current == model:
+            continue
+        try:
+            ops.update(session.registry_id, model=model, touch_ping=False)
+            changed = True
+        except Exception:
+            continue
+    return changed
+
+
+def _sync_claude_models_for_rows(rows: list[dict]) -> bool:
+    """Fill or refresh Claude models from the newest jsonl assistant turn.
+
+    Claude hooks often omit model in the payload. Both /api/live and the ``list``
+    op (used by ``poll``) call this helper so models stay fresh without a live
+    board. Cap scans per poll; prefer sessions with a pid.
+    """
+    seen: set[str] = set()
+    candidates: list[dict] = []
+    for view in rows:
+        if view.get("agent_type") != "claude":
+            continue
+        session_id = view.get("session_id")
+        if not session_id or session_id in seen:
+            continue
+        seen.add(session_id)
+        candidates.append(view)
+    if not candidates:
+        return False
+    candidates.sort(key=lambda v: (0 if v.get("pid") else 1))
+    models: dict[str, str] = {}
+    for view in candidates[:40]:
+        session_id = view["session_id"]
+        try:
+            model = usage.claude_session_model(session_id)
+        except Exception:
+            continue
+        if model:
+            models[session_id] = model
+    if not models:
+        return False
+    return _apply_harness_models(models)
 
 
 def _intent_title(view: dict) -> str:
@@ -158,6 +196,10 @@ def _prepare_command(op: str, params: Any):
             "pid": params.get("pid"),
             "peer_status": params.get("peer_status"),
             "provider": params.get("provider"),
+            "conversation_id": params.get("conversation_id"),
+            "cursor_chat_kind": params.get("cursor_chat_kind"),
+            "cursor_version": params.get("cursor_version"),
+            "transcript_path": params.get("transcript_path"),
             "record_launch": bool(params.get("record_launch")),
             "launch_pid": params.get("launch_pid"),
         }
@@ -174,6 +216,8 @@ def _prepare_command(op: str, params: Any):
 
         def run() -> tuple[int, Any, str | None]:
             active, stale = ops.list_split()
+            if _sync_claude_models_for_rows(active + stale):
+                active, stale = ops.list_split()
             return EXIT_OK, {"active": active, "stale": stale}, None
 
         return run
@@ -182,7 +226,14 @@ def _prepare_command(op: str, params: Any):
         session_id = params["session_id"]
 
         def run() -> tuple[int, Any, str | None]:
-            return EXIT_OK, lifecycle.end(agent_type, session_id), None
+            return EXIT_OK, lifecycle.end(
+                agent_type,
+                session_id,
+                directory=params.get("directory"),
+                model=params.get("model"),
+                cursor_version=params.get("cursor_version"),
+                transcript_path=params.get("transcript_path"),
+            ), None
 
         return run
     if op == "register":
@@ -203,6 +254,8 @@ def _prepare_command(op: str, params: Any):
                 pid=params.get("pid"),
                 peer_status=params.get("peer_status"),
                 provider=params.get("provider"),
+                conversation_id=params.get("conversation_id"),
+                cursor_chat_kind=params.get("cursor_chat_kind"),
                 replace=params.get("replace", False),
             )
             return EXIT_OK, session.to_dict(), None
@@ -223,6 +276,8 @@ def _prepare_command(op: str, params: Any):
                 "directory",
                 "model",
                 "provider",
+                "conversation_id",
+                "cursor_chat_kind",
                 "goflow_timer_id",
                 "parent_session_id",
             )
@@ -237,6 +292,7 @@ def _prepare_command(op: str, params: Any):
             "clear_model",
             "clear_title",
             "clear_provider",
+            "clear_conversation_id",
         ):
             patches[key] = params.get(key, False)
 
@@ -253,6 +309,8 @@ def _prepare_command(op: str, params: Any):
                 model=params.get("model"),
                 title=params.get("title"),
                 provider=params.get("provider"),
+                conversation_id=params.get("conversation_id"),
+                cursor_chat_kind=params.get("cursor_chat_kind"),
             )
             return EXIT_OK, session.to_dict(), None
 
@@ -289,6 +347,10 @@ def _prepare_command(op: str, params: Any):
                 peer_status=params.get("peer_status"),
                 status=params.get("status"),
                 provider=params.get("provider"),
+                conversation_id=params.get("conversation_id"),
+                cursor_chat_kind=params.get("cursor_chat_kind"),
+                cursor_version=params.get("cursor_version"),
+                transcript_path=params.get("transcript_path"),
             ), None
 
         return run
@@ -680,6 +742,38 @@ class DaemonHandler(DashboardHandler):
     def _serve_live(self) -> None:
         self._json_bytes(shared_live_body(self._build_live_body))
 
+    def _build_session_payload(self, sid: str) -> dict[str, Any]:
+        payload = super()._build_session_payload(sid)
+        if not payload.get("found"):
+            return payload
+        sess = payload.get("session")
+        if not isinstance(sess, dict) or sess.get("state") == "ended":
+            return payload
+        agent_type = str(sess.get("agent_type") or "").lower()
+        if agent_type == "cursor":
+            try:
+                if sid in usage.open_cursor_chats():
+                    sess["cursor_open"] = True
+            except Exception:
+                pass
+            if not sess.get("title"):
+                try:
+                    title = usage.cursor_composer_names({sid}).get(sid)
+                    if title:
+                        sess["title"] = title
+                except Exception:
+                    pass
+        elif agent_type == "claude":
+            attach_interrupt_reasons({"active": [sess], "stale": [], "attention": []})
+            if not sess.get("model"):
+                try:
+                    model = usage.claude_session_model(sid)
+                    if model:
+                        sess["model"] = model
+                except Exception:
+                    pass
+        return payload
+
     def _build_live_body(self) -> bytes:
         return json.dumps(self._live_payload()).encode("utf-8")
 
@@ -897,27 +991,13 @@ class DaemonHandler(DashboardHandler):
         Claude hooks often omit model in the payload. Cap scans per live poll;
         prefer sessions with a pid.
         """
-        candidates = [
-            view
-            for name in ("active", "stale", "attention")
-            for view in views[name]
-            if view.get("agent_type") == "claude" and view.get("session_id")
-        ]
-        if not candidates:
+        rows = [view for name in ("active", "stale", "attention") for view in views[name]]
+        if not _sync_claude_models_for_rows(rows):
             return views
-        candidates.sort(key=lambda v: (0 if v.get("pid") else 1))
-        models: dict[str, str] = {}
-        for view in candidates[:40]:
-            session_id = view["session_id"]
-            try:
-                model = usage.claude_session_model(session_id)
-            except Exception:
-                continue
-            if model:
-                models[session_id] = model
-        if not models:
+        try:
+            return ops.live_views()
+        except CorruptRegistryError:
             return views
-        return self._apply_harness_models(views, models)
 
     def _apply_harness_titles(
         self, views: dict[str, list], names: dict[str, str]
@@ -945,20 +1025,7 @@ class DaemonHandler(DashboardHandler):
     def _apply_harness_models(
         self, views: dict[str, list], models: dict[str, str]
     ) -> dict[str, list]:
-        changed = False
-        for session_id, model in models.items():
-            session = _session_by_id(session_id)
-            if session is None:
-                continue
-            current = (session.model or "").strip() or None
-            if current == model:
-                continue
-            try:
-                ops.update(session.registry_id, model=model, touch_ping=False)
-                changed = True
-            except Exception:
-                continue
-        if not changed:
+        if not _apply_harness_models(models):
             return views
         try:
             return ops.live_views()
@@ -1126,7 +1193,7 @@ def _evict_loop() -> None:
 
 
 def start_background() -> None:
-    """Watch the registry file and archive hour-old rows. One pair per process."""
+    """Watch the registry file, and archive dead-pid rows and quiet rows whose day is over. One pair per process."""
     global _background_started, _feed_signature
     with _feed_condition:
         if _background_started:

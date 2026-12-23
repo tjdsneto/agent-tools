@@ -37,6 +37,9 @@ _cache: dict[tuple[str, str], tuple[float, dict[str, Any] | None]] = {}
 _cache_lock = threading.Lock()
 _claude_path_cache: dict[tuple[Path, str], tuple[float, tuple[Path, ...]]] = {}
 _claude_path_lock = threading.Lock()
+_claude_model_cache: dict[
+    tuple[Path, str], tuple[tuple[tuple[str, int, int], ...], str | None]
+] = {}
 
 
 def _ps(pid: int) -> str | None:
@@ -332,33 +335,66 @@ def claude_session_model(
     """Latest Claude Code model slug from the session jsonl, if any.
 
     Reads ``message.model`` on the newest assistant turn. Claude hooks often
-    omit model in the payload, so the board backfills from transcript.
+    omit model in the payload, so the daemon and lifecycle backfill from
+    transcript. Default-home reads cache by the transcript file signature
+    ``(path, mtime_ns, size)`` so unchanged files are not re-read while a new
+    turn or model switch is visible immediately.
     """
     if projects_root is not None:
         return _claude_model_from_root(session_id, Path(projects_root))
     root = Path.home() / ".claude" / "projects"
-
-    def load() -> dict[str, Any] | None:
-        model = _claude_model_from_root(session_id, root)
-        return {"model": model} if model else None
-
-    wrapped = _cached("claude-model", session_id, load)
-    if not isinstance(wrapped, dict):
+    paths = _claude_files(root, session_id)
+    if not paths:
         return None
-    model = wrapped.get("model")
-    return model if isinstance(model, str) and model else None
+    paths = _sort_paths_newest_first(paths)
+    sig = _paths_signature(paths)
+    key = (root.absolute(), session_id)
+    if sig is not None:
+        with _cache_lock:
+            hit = _claude_model_cache.get(key)
+            if hit is not None and hit[0] == sig:
+                return hit[1]
+    model = _claude_model_from_paths(paths)
+    if sig is not None:
+        with _cache_lock:
+            _claude_model_cache[key] = (sig, model)
+    return model
+
+
+def _sort_paths_newest_first(paths: list[Path]) -> list[Path]:
+    def mtime(p: Path) -> float:
+        try:
+            return p.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    return sorted(paths, key=mtime, reverse=True)
+
+
+def _paths_signature(paths: list[Path]) -> tuple[tuple[str, int, int], ...] | None:
+    sig: list[tuple[str, int, int]] = []
+    for p in paths:
+        try:
+            st = p.stat()
+        except OSError:
+            return None
+        sig.append((str(p), st.st_mtime_ns, st.st_size))
+    return tuple(sig)
+
+
+def _claude_model_from_paths(paths: list[Path]) -> str | None:
+    for path in paths:
+        model = _model_from_claude_jsonl(path)
+        if model:
+            return model
+    return None
 
 
 def _claude_model_from_root(session_id: str, root: Path) -> str | None:
     paths = _claude_files(root, session_id)
     if not paths:
         return None
-    paths.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
-    for path in paths:
-        model = _model_from_claude_jsonl(path)
-        if model:
-            return model
-    return None
+    return _claude_model_from_paths(_sort_paths_newest_first(paths))
 
 
 def _model_from_claude_jsonl(path: Path) -> str | None:
@@ -374,8 +410,10 @@ def _model_from_claude_jsonl(path: Path) -> str | None:
             if not isinstance(message, dict):
                 continue
             model = message.get("model")
-            if isinstance(model, str) and model.strip():
-                return model.strip()
+            if isinstance(model, str):
+                cleaned = model.strip()
+                if cleaned and cleaned != "<synthetic>":
+                    return cleaned
     except OSError:
         return None
     return None

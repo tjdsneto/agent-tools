@@ -14,7 +14,7 @@ It reads three transcript sources, each via its own adapter into one normalized 
 | Source | Root | What it yields |
 |---|---|---|
 | `claude` | `~/.claude/projects/**/*.jsonl` | calls + results + hooks → all three sections |
-| `cursor` | `~/.cursor/projects/**/agent-transcripts/**/*.jsonl` | calls only — **glue section only** (Cursor records no tool outputs) |
+| `cursor` | classic/CLI jsonl under `~/.cursor/projects/`, Agents jsonl under `~/.grok/agent-host-daemon/projects/` | calls only — **glue section only** (Cursor records no tool outputs). Sqlite stores are not opened. |
 | `codex` | `~/.codex/sessions/**/rollout-*.jsonl` | shell lifted from its JS `exec` wrapper; outputs lack an error flag, so **retries are best-effort** |
 
 **Full per-source spec** — each format, *why* every limit exists, how to choose `--source`, and how to read a `[Claude+Cursor]`-style tag (including which instruction file it routes a fix to) — is in [`references/sources.md`](references/sources.md). Read it once; the summary above is the at-a-glance version.

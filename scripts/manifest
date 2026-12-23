@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """manifest — read manifest.toml, the one registry of what agent-tools offers.
 
-  scripts/manifest skills           name<TAB>dest roots, for install.sh to link
   scripts/manifest harnesses [--all] [--json]  enabled harnesses + engines for setup/ana
   scripts/manifest readme [--check] write the README's tool tables (--check: exit 1 if stale)
   scripts/manifest config check     check the per-user configuration
@@ -39,7 +38,7 @@ def enabled_harness_names(m):
     return user_config.enabled_harnesses(m, cfg, Path.home())
 
 
-def harness_skill_root(m, harness, personal=False):
+def harness_skill_root(m, harness):
     cfg = user_config.load(user_config.config_path())
     root = user_config.skill_root(m, cfg, harness, Path.home())
     return str(root) if root is not None else None
@@ -57,24 +56,6 @@ def enabled_engines(m):
     return out
 
 
-def cmd_skills(m):
-    enabled = set(enabled_harness_names(m))
-    for name, sk in m["skill"].items():
-        roots = []
-        for harness in sk["engines"]:
-            if harness not in enabled:
-                continue
-            root = harness_skill_root(m, harness)
-            if not root:
-                continue
-            # Hermes is linked only when it is installed.
-            if harness == "hermes" and not os.path.isdir(root):
-                continue
-            roots.append(root)
-        if roots:
-            print("\t".join([name] + roots))
-
-
 def registry(m, all_harnesses=False):
     """The enabled registry as a JSON-ready dict; --all also includes disabled harnesses."""
     enabled = enabled_harness_names(m)
@@ -84,7 +65,8 @@ def registry(m, all_harnesses=False):
         spec = dict(m["harness"][harness])
         spec["enabled"] = harness in enabled
         spec["skill_root"] = harness_skill_root(m, harness)
-        spec["personal_skill_root"] = harness_skill_root(m, harness, personal=True)
+        # One skill root per harness now; the old personal-root key repeats it for old readers.
+        spec["personal_skill_root"] = spec["skill_root"]
         harnesses[harness] = spec
         if harness in enabled or all_harnesses:
             for engine, route in spec.get("engines", {}).items():
@@ -92,24 +74,36 @@ def registry(m, all_harnesses=False):
     return {"enabled": enabled, "harnesses": harnesses, "engines": engines}
 
 
+def instruction_sources():
+    """The user config's instruction files, or {} when it names none or they do not parse.
+
+    Shell installers read the TSV only for its harness names; `config check` reports a bad entry."""
+    config_file = user_config.config_path()
+    try:
+        return user_config.instruction_files(user_config.load(config_file), config_file)
+    except (user_config.ConfigError, AttributeError, TypeError, ValueError, OSError, RuntimeError):
+        return {}
+
+
 def cmd_harnesses(m, args):
     if "--json" in args or "--tsv" not in args:
         import json
         print(json.dumps(registry(m, all_harnesses="--all" in args), indent=2))
         return 0
-    # TSV for shell installers: harness, enabled, personal root, skill root, instruction,
-    # instruction source, capabilities.
+    # TSV for shell installers: harness, enabled, personal root (the skill root again),
+    # skill root, instruction, instruction source (from the user config), capabilities.
     enabled = set(enabled_harness_names(m))
+    sources = instruction_sources()
     for harness, spec in m.get("harness", {}).items():
         if "--all" not in args and harness not in enabled:
             continue
         print("\t".join([
             harness,
             "1" if harness in enabled else "0",
-            harness_skill_root(m, harness, personal=True) or "",
+            harness_skill_root(m, harness) or "",
             harness_skill_root(m, harness) or "",
             spec.get("instruction", ""),
-            spec.get("instruction_source", ""),
+            str(sources[harness]) if harness in sources else "",
             ",".join(spec.get("capabilities", [])),
         ]))
     return 0
@@ -153,35 +147,40 @@ def cmd_check(m):
     errors = []
     groups, skills = set(m["group"]), set(m["skill"])
     harnesses = m.get("harness", {})
-    enabled = m.get("enabled", {}).get("harnesses", [])
     used = set()
 
-    for harness in enabled:
-        if harness not in harnesses:
-            errors.append(f"[enabled]: unknown harness {harness}")
-    if len(enabled) != len(set(enabled)):
-        errors.append("[enabled]: duplicate harness")
-    if not enabled:
-        errors.append("[enabled]: no enabled harness")
+    # The owner's choices live in the user config (lib/user_config.py), not in the catalog.
+    if "enabled" in m:
+        errors.append("[enabled]: the enabled harnesses belong in the user config's harnesses")
+
+    # agt skills: the prefix agent-tools' own skills take, and how each harness names a skill.
+    own_prefix = m.get("skills", {}).get("prefix")
+    if own_prefix is not None and not (isinstance(own_prefix, str) and user_config.valid_prefix(own_prefix)):
+        errors.append(f"[skills]: prefix {own_prefix!r} must match {user_config.PREFIX_RE.pattern}")
 
     seen_engines = {}
     for harness, spec in harnesses.items():
         if not spec.get("skill_root"):
             errors.append(f"[harness.{harness}]: no skill_root")
+        if spec.get("skill_name", "frontmatter") not in ("folder", "frontmatter"):
+            errors.append(f"[harness.{harness}]: skill_name must be \"folder\" or \"frontmatter\"")
+        if spec.get("prefix_separator", ":") not in (":", "-"):
+            errors.append(f"[harness.{harness}]: prefix_separator must be \":\" or \"-\"")
         capabilities = spec.get("capabilities", [])
         for cap in capabilities:
             if cap not in SURFACES:
                 errors.append(f"[harness.{harness}]: unknown capability {cap}")
-        if spec.get("personal_skill_root") and not spec.get("skill_root"):
-            errors.append(f"[harness.{harness}]: personal_skill_root without skill_root")
+        for key, home in (("personal_skill_root", "skill_root"), ("instruction_source", "[instructions]"),
+                          ("personal_skills", "user_sources")):
+            if key in spec:
+                errors.append(f"[harness.{harness}]: {key} is gone; use {home}")
         legacy = spec.get("legacy_skill_roots", [])
         if not isinstance(legacy, list) or not all(isinstance(path, str) and path for path in legacy):
             errors.append(f"[harness.{harness}]: legacy_skill_roots must be a list of paths")
         elif legacy and not spec.get("skill_root"):
             errors.append(f"[harness.{harness}]: legacy_skill_roots without skill_root")
-        for key in ("user_sources", "personal_skills"):
-            if key in spec and not isinstance(spec[key], bool):
-                errors.append(f"[harness.{harness}]: {key} must be true or false")
+        if "user_sources" in spec and not isinstance(spec["user_sources"], bool):
+            errors.append(f"[harness.{harness}]: user_sources must be true or false")
         for engine, route in spec.get("engines", {}).items():
             if engine in seen_engines:
                 errors.append(f"engine {engine} is under both {seen_engines[engine]} and {harness}")
@@ -280,9 +279,6 @@ def main(argv):
     m = load()
     if argv[:1] == ["harnesses"]:
         return cmd_harnesses(m, argv[1:])
-    if argv[:1] == ["skills"]:
-        cmd_skills(m)
-        return 0
     if argv[:1] == ["readme"]:
         return cmd_readme(m, "--check" in argv)
     if argv == ["config", "check"]:

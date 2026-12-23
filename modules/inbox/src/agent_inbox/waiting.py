@@ -24,8 +24,10 @@ def wait_for(
     conn = connect()
     pid = os.getpid()
     try:
-        if store.get_entry(conn, entry_id)["kind"] != "ask":
+        entry = store.get_entry(conn, entry_id)
+        if entry["kind"] != "ask":
             raise ValidationError(f"{entry_id} is not a question")
+        entry_id = entry["id"]
         # LISTEN before the first check, so a change between check and sleep still wakes us.
         conn.execute(f"LISTEN {NOTIFY_CHANNEL}")
         store.set_waiter(conn, entry_id, pid)

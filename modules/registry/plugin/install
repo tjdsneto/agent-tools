@@ -293,7 +293,7 @@ if [[ " $ENABLED_HARNESSES " == *" agy "* ]]; then
     echo "agy not on PATH; install $AGY_PLUGIN later with: agy plugin install <staged copy>"
   fi
 else
-  echo "antigravity not enabled in manifest.toml; skipping its registry plugin"
+  echo "antigravity not enabled in the agent-tools user config; skipping its registry plugin"
 fi
 
 echo "agent-registry plugin applied from $ROOT for: $ENABLED_HARNESSES"

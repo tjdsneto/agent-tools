@@ -4,6 +4,7 @@ import html
 import json
 import os
 import re
+from collections import Counter
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -150,12 +151,15 @@ main {{ max-width: var(--col); margin: 0 auto; padding: 20px max(16px, env(safe-
 .chip .ticks {{ width: 15px; height: 14px; margin-left: -2px; }}
 .av {{ flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; font-size: 16px; font-weight: 650; }}
 .av {{ position: relative; }}
+.av.emoji {{ font-size: 22px; font-weight: 400; line-height: 1; background: var(--surf); }}
+.av.sm.emoji {{ font-size: 16px; }}
+.av img {{ width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; }}
 .kb {{ position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
   box-shadow: 0 0 0 2px var(--bg); }}
 .kb svg {{ width: 12px; height: 12px; }}
 .kb.q {{ background: var(--accent); color: #fff; }}
 .kb.r {{ background: var(--grey-i); color: var(--bg); }}
-.row:hover .kb {{ box-shadow: 0 0 0 2px var(--surf); }}
+.item:hover .kb {{ box-shadow: 0 0 0 2px var(--surf); }}
 .av.sm {{ width: 28px; height: 28px; font-size: 13px; }}
 .av0 {{ background: #fde2e1; color: #9f1c1c; }} .av1 {{ background: #feebc8; color: #8a4b08; }} .av2 {{ background: #dcfce7; color: #166534; }}
 .av3 {{ background: #dbeafe; color: #1d4ed8; }} .av4 {{ background: #e0f2fe; color: #075985; }} .av5 {{ background: #ccfbf1; color: #115e59; }}
@@ -255,19 +259,36 @@ form.dismiss .btn {{ width: 100%; min-height: 50px; }}
   border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }}
 @keyframes spin {{ to {{ transform: rotate(360deg); }} }}
 .list {{ list-style: none; margin: 0 -16px; padding: 0; }}
-.item {{ display: flex; align-items: center; border-bottom: 1px solid var(--line); }}
+.item {{ display: flex; align-items: center; min-height: 72px; border-bottom: 1px solid var(--line); }}
 .row-body {{ flex: 1; min-width: 0; }}
-.row-body.has-origin .row {{ padding-bottom: 4px; }}
-.row-origin {{ padding: 0 16px 12px 56px; }}
+.row-body.has-foot .row {{ min-height: 0; padding-bottom: 6px; }}
+.row-foot {{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 2px 16px 10px 56px; }}
+.row-foot > .copy-id:first-child {{ margin-left: -6px; }}
+.copy-id {{ position: relative; display: inline-flex; align-items: center; gap: 5px;
+  min-height: 26px; padding: 2px 6px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--mute); font: inherit; line-height: 1.2; cursor: pointer; }}
+.copy-id::after {{ content: ""; position: absolute; inset: -9px 0; }}
+.copy-id:hover {{ background: rgb(127 127 127 / .14); color: var(--ink); }}
+.copy-id:active {{ transform: translateY(1px); }}
+.copy-id .id {{ font: 13px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; }}
+.copy-id svg {{ width: 13px; height: 13px; flex: none; }}
+.copy-id .copy-ic {{ display: inline-flex; align-items: center; opacity: .75; }}
+.copy-id:hover .copy-ic {{ opacity: 1; }}
+.copy-id .copy-ok {{ display: none; align-items: center; gap: 3px;
+  font: 600 12px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--green-i); }}
+.copy-id.copied .copy-ic {{ display: none; }}
+.copy-id.copied .copy-ok {{ display: inline-flex; }}
+.sr-only {{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }}
 .blocked {{ display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; padding: 0 16px 10px 56px;
   color: var(--mute); font-size: 13px; }}
 .blocked a {{ display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); font-weight: 600;
   font-variant-numeric: tabular-nums; text-decoration: none; }}
 .blocked a:hover {{ text-decoration: underline; }}
-.blocked:has(+ .row-origin) {{ padding-bottom: 2px; }}
+.blocked:has(+ .row-foot) {{ padding-bottom: 2px; }}
 .pane .blocked {{ padding-left: 68px; }}
-.pane .row-origin {{ padding-left: 68px; }}
+.pane .row-foot {{ padding-left: 68px; }}
 .pane .row-body:has(.row[aria-current="page"]) {{ background: var(--line); }}
+.pane .row-body:has(.row[aria-current="page"]) .kb {{ box-shadow: 0 0 0 2px var(--line); }}
 .entry-origin {{ margin: 0 0 12px; }}
 .origin-pill {{ display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 6px;
   max-width: 100%; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px;
@@ -284,11 +305,15 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
 .pick input {{ width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }}
 .row {{ flex: 1; min-width: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "av title time" "av meta meta" "av chips chips";
   column-gap: 12px; row-gap: 2px; align-items: center; min-height: 72px; padding: 12px 16px 12px 4px; color: inherit; text-decoration: none; }}
-.row:hover {{ background: var(--surf); }}
+.item:hover {{ background: var(--surf); }}
 .row .av {{ grid-area: av; align-self: center; }}
-.row b {{ grid-area: title; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.row b {{ grid-area: title; font-weight: 600; line-height: 1.35; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }}
 .row.unread b::before {{ content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 8px 2px 0; border-radius: 50%; background: var(--accent); }}
 .row small {{ grid-area: meta; color: var(--mute); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.row .sg {{ grid-area: sg; min-width: 0; color: var(--mute); font-size: 14px; line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.row .sg span {{ color: var(--grey-i); }}
 .row time {{ grid-area: time; justify-self: end; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
 .row .ctx {{ grid-area: ctx; display: flex; min-width: 0; color: var(--mute); font-size: 12px; line-height: 1.3; white-space: nowrap; }}
 .row .ctx-id {{ flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }}
@@ -300,10 +325,8 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
 .row .ctx-lead + .ctx-last {{ max-width: calc(100% - 1.5em); }}
 .row .ctx-more + .ctx-lead + .ctx-last {{ max-width: calc(100% - 3.5em); }}
 .row.has-ctx {{ grid-template-areas: "av ctx ctx" "av title time" "av meta meta" "av chips chips"; }}
-@media (max-width: 759px) {{
-  .row b {{ white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }}
-  .row .rid {{ display: none; }}
-}}
+.row.has-sg {{ grid-template-areas: "av title time" "av sg sg" "av meta meta" "av chips chips"; }}
+.row.has-ctx.has-sg {{ grid-template-areas: "av ctx ctx" "av title time" "av sg sg" "av meta meta" "av chips chips"; }}
 .day h2 {{ position: sticky; top: calc(var(--bar-h) - 1px); z-index: 1; margin: 0 -16px; padding: 16px 16px 8px; background: var(--bg);
   color: var(--mute); font-size: 13px; font-weight: 650; line-height: 1.2; }}
 .day:first-child h2 {{ padding-top: 4px; }}
@@ -381,7 +404,11 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .md pre code {{ padding: 0; background: none; }}
 .md table {{ border-collapse: collapse; display: block; overflow-x: auto; }}
 .md th, .md td {{ border: 1px solid var(--line); padding: 6px 10px; text-align: left; }}
-.detail {{ margin: 0 0 20px; }}
+.detail, .entry-fold {{ margin: 0 0 20px; }}
+.entry-fold {{ border: 1px solid var(--line); border-radius: 10px; }}
+.entry-fold > summary {{ padding: 12px 14px; min-height: 44px; cursor: pointer; font-weight: 600; }}
+.entry-fold > summary:hover {{ background: var(--surf); border-radius: 9px; }}
+.entry-fold > .md {{ padding: 0 14px 12px; }}
 .frame {{ margin: 0 0 20px; }}
 .frame iframe {{ display: block; width: 100%; height: 0; border: 0; background: transparent; color-scheme: light dark; overflow: hidden; }}
 .frame p {{ margin: 6px 0 0; color: var(--mute); font-size: 14px; }}
@@ -551,6 +578,8 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
 @media (min-width: 760px) {{
   .row {{ grid-template-areas: "av title time" "av meta chips"; }}
   .row.has-ctx {{ grid-template-areas: "av ctx ctx" "av title time" "av meta chips"; }}
+  .row.has-sg {{ grid-template-areas: "av title time" "av sg sg" "av meta chips"; }}
+  .row.has-ctx.has-sg {{ grid-template-areas: "av ctx ctx" "av title time" "av sg sg" "av meta chips"; }}
   .row .chips {{ justify-content: flex-end; margin-top: 0; }}
   .list {{ margin: 0; border-top: 1px solid var(--line); }}
   .day h2 {{ margin: 0; padding-inline: 0; }}
@@ -585,8 +614,8 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
   .pane .list {{ margin: 0; border-top: 0; }}
   .pane .row {{ grid-template-areas: "av title time" "av meta meta" "av chips chips"; padding-left: 16px; }}
   .pane .row.has-ctx {{ grid-template-areas: "av ctx ctx" "av title time" "av meta meta" "av chips chips"; }}
-  .pane .row b {{ white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }}
-  .pane .row .rid {{ display: none; }}
+  .pane .row.has-sg {{ grid-template-areas: "av title time" "av sg sg" "av meta meta" "av chips chips"; }}
+  .pane .row.has-ctx.has-sg {{ grid-template-areas: "av ctx ctx" "av title time" "av sg sg" "av meta meta" "av chips chips"; }}
   .pane .row .chips {{ justify-content: flex-start; margin-top: 4px; }}
   .pane .row[aria-current="page"] {{ background: var(--line); }}
   .pane .row[aria-current="page"] .kb {{ box-shadow: 0 0 0 2px var(--line); }}
@@ -631,7 +660,7 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
   body:has(form .send) #stale {{ bottom: calc(90px + env(safe-area-inset-bottom)); }}
 }}
 @media (prefers-reduced-motion: reduce) {{
-  .btn:active {{ transform: none; }}
+  .btn:active, .copy-id:active {{ transform: none; }}
   .btn.busy::after, .improve-status .spin {{ animation: none; border-right-color: currentColor; }}
   .landed .ticks .t2, .answered.landed {{ animation: none; }}
   .node .tw, .bg .tw {{ transition: none; }}
@@ -646,6 +675,7 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
 # Opening an unread post marks it read, which is a store change: the page being
 # left must stop listening first, or its reload cancels the navigation.
 _SCRIPT = """<p id="stale" role="status" hidden>This page changed. <a href="">Reload</a></p>
+<span id="copy-status" class="sr-only" role="status"></span>
 <script>
 const es = new EventSource("/events");
 let open = false, dirty = false, leaving = false;
@@ -1034,13 +1064,66 @@ if (frame) {
 es.onmessage = () => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open]")) {
+  if (dirty || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open], .entry-fold[open]")) {
     document.getElementById("stale").hidden = false;
     catchUp();
     return;
   }
   location.reload();
 };
+// Copy entry id with one click; fall back to selecting + execCommand("copy") on non-secure origins.
+(function () {
+  const timers = new WeakMap();
+  const status = document.getElementById("copy-status");
+  const fallbackCopy = (text, sourceEl) => {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;font-size:16px;opacity:0";
+    document.body.appendChild(ta);
+    const prev = document.activeElement;
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    ta.remove();
+    if (!ok && sourceEl) {
+      try {
+        const sel = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(sourceEl);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        ok = document.execCommand("copy");
+        sel.removeAllRanges();
+      } catch (e) {}
+    }
+    if (prev && prev !== document.body && typeof prev.focus === "function") prev.focus({ preventScroll: true });
+    return ok;
+  };
+  const showCopied = (btn, text) => {
+    btn.classList.add("copied");
+    clearTimeout(timers.get(btn));
+    timers.set(btn, setTimeout(() => btn.classList.remove("copied"), 1500));
+    if (status) status.textContent = "Copied " + text;
+  };
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest(".copy-id");
+    if (!btn || !btn.dataset.copy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const text = btn.dataset.copy;
+    const src = btn.querySelector(".id");
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(
+        () => showCopied(btn, text),
+        () => { if (fallbackCopy(text, src)) showCopied(btn, text); }
+      );
+      return;
+    }
+    if (fallbackCopy(text, src)) showCopied(btn, text);
+  });
+})();
 </script>
 </body></html>
 """
@@ -1065,6 +1148,34 @@ _CHECK = (
     'stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5 8 14l7.5-8"/></svg>'
 )
 
+_COPY_ICON = (
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>'
+    '<path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7"/>'
+    '</svg>'
+)
+
+_COPY_OK_ICON = (
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>'
+    '</svg>'
+)
+
+
+def _copy_id(eid: str) -> str:
+    """Muted monospace entry id with one-click copy and brief 'Copied' feedback."""
+    safe = _esc(eid)
+    return (
+        f'<button type="button" class="copy-id" data-copy="{safe}" '
+        f'aria-label="Copy id {safe}" title="Copy {safe}">'
+        f'<span class="id">{safe}</span>'
+        f'<span class="copy-ic" aria-hidden="true">{_COPY_ICON}</span>'
+        f'<span class="copy-ok" aria-hidden="true">{_COPY_OK_ICON}Copied</span>'
+        f'</button>'
+    )
+
 def _back(vq: str = "") -> str:
     """Back to the feed, in the view the entry was opened from."""
     return (
@@ -1077,7 +1188,7 @@ def _esc(value: object) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
 
-# Agents write summary and detail as Markdown. Raw HTML stays escaped (html=False), and
+# Agents write summary, context and detail as Markdown. Raw HTML stays escaped (html=False), and
 # markdown-it drops javascript:, vbscript: and file: links. The sandboxed frame is the
 # only place agent HTML runs.
 _MD = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table").enable("strikethrough")
@@ -1427,9 +1538,11 @@ def _project_choice(qs: dict, cookie_header: str | None, projects: list[str] = (
     if asked == ALL_PROJECTS:
         return None, f"{PROJECT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax"
     if asked:
+        asked = store.picker_key(asked) or asked
         # Quoted: a path may hold a space or a semicolon, which would end the cookie.
         return asked, f"{PROJECT_COOKIE}={quote(asked, safe='')}; Path=/; Max-Age={GROUP_MAX_AGE}; SameSite=Lax"
     value = unquote(_cookie(cookie_header, PROJECT_COOKIE) or "")
+    value = store.picker_key(value) or value
     return (value if value in projects else None), None
 
 
@@ -1540,7 +1653,7 @@ def next_entry(listed: list[dict], entry_id: str, after: str | None = None) -> s
 
 LOCAL = ZoneInfo("America/Sao_Paulo")
 CLOSED_REACH = ("held", "unreachable")
-REACH_CHIP = {"live": ("Live", "green"), "resumable": ("Resumable", "blue"), "held": ("Held", "amber")}
+REACH_CHIP = {"held": ("Held", "amber")}
 STATE_CHIP = {
     "answered": ("Answered", "blue"), "delivered": ("Answered", "green"), "undelivered": ("Answered, not delivered", "red"),
     "expired": ("Expired", "grey"), "withdrawn": ("Withdrawn", "grey"), "superseded": ("Superseded", "grey"),
@@ -1589,7 +1702,7 @@ def _day(value) -> str:
     return label if when.year == today.year else f"{label}, {when.year}"
 
 
-def _by_day(rows: list[dict], vq: str = "") -> str:
+def _by_day(rows: list[dict], vq: str = "", initials: dict[str, str] | None = None) -> str:
     """History, one list per day under a heading that sticks below the bar."""
     groups: list[tuple[str, list[dict]]] = []
     for row in rows:
@@ -1599,16 +1712,19 @@ def _by_day(rows: list[dict], vq: str = "") -> str:
         groups[-1][1].append(row)
     return "".join(
         f'<section class="day"><h2>{_esc(label)}</h2><ul class="list">'
-        + "".join(_card(row, by_day=True, vq=vq) for row in items)
+        + "".join(_card(row, by_day=True, vq=vq, initials=initials) for row in items)
         + "</ul></section>"
         for label, items in groups
     )
 
 
-def _grouped(groups: list[grouping.Group], vq: str = "", *, show_project: bool = True) -> str:
+def _grouped(
+    groups: list[grouping.Group], vq: str = "", *, show_project: bool = True,
+    initials: dict[str, str] | None = None,
+) -> str:
     """Group by: one section per group with a one-line heading; tree nests forked intents one level."""
     def rows(items: list[dict]) -> str:
-        return ('<ul class="list">' + _cards(items, vq) + "</ul>") if items else ""
+        return ('<ul class="list">' + _cards(items, vq, initials) + "</ul>") if items else ""
 
     def heading(group: grouping.Group, tag: str) -> str:
         project = _who(group.lead) if show_project and group.key and tag == "h2" else ""
@@ -1659,8 +1775,11 @@ def _chip(row: dict) -> str:
     state = row["state"]
     delivery = row.get("delivery") or {}
     if row["kind"] == "ask" and state == "open":
-        word = delivery.get("reachability")
-        label, tone = (_reach(delivery), REACH_CHIP[word][1]) if word in REACH_CHIP else ("Needs answer", "blue")
+        # A normal answerable question carries no state chip; only a held one is an exception.
+        if delivery.get("reachability") == "held":
+            label, tone = _reach(delivery), "amber"
+        else:
+            return ""
     elif row["kind"] == "ask" and state == "undelivered" and _delivery_held(row):
         label, tone = "Answered, held", "amber"
     else:
@@ -1676,10 +1795,51 @@ def _urgent(row: dict) -> str:
     return '<span class="chip red">Urgent</span>' if row.get("priority") == "urgent" else ""
 
 
+def _held_until(delivery: dict) -> str:
+    when = delivery.get("reachable_at")
+    if not when:
+        return "Held"
+    raw = str(when)
+    clock = raw.split("T", 1)[1][:5] if "T" in raw else raw
+    return f"Held until ~{clock}"
+
+
+def _row_chips(row: dict) -> str:
+    """A row's chips: only the exceptions (Urgent, Held until …, Not delivered)."""
+    chips = [_urgent(row)]
+    if row["kind"] == "ask":
+        delivery = row.get("delivery") or {}
+        if row["state"] == "open" and delivery.get("reachability") == "held":
+            chips.append(f'<span class="chip amber"><i></i>{_esc(_held_until(delivery))}</span>')
+        elif row["state"] == "undelivered":
+            chips.append('<span class="chip red"><i></i>Not delivered</span>')
+    return "".join(chips)
+
+
+def _suggested(row: dict) -> str:
+    """The recommended option's label for an open question, or "" when none is marked."""
+    if row["kind"] != "ask" or row["state"] != "open":
+        return ""
+    options = (row.get("control") or {}).get("options") or []
+    option = next((opt for opt in options if isinstance(opt, dict) and opt.get("recommended")), None)
+    label = (option or {}).get("label")
+    if not label:
+        return ""
+    return f'<span class="sg">Suggested: <span>{_esc(label)}</span></span>'
+
+
+def _mapped_project_name(project: str | None) -> str:
+    """The name the picker uses for this stored path: registry name, Other, or folder name."""
+    if not project:
+        return ""
+    key = store.picker_key(project) or project
+    return store.picker_label(key)
+
+
 def _who(row: dict) -> str:
     asker = row.get("asker") or {}
     project = asker.get("project")
-    return Path(project).name if project else (asker.get("script") or "")
+    return _mapped_project_name(project) if project else (asker.get("script") or "")
 
 
 _ORIGIN_ICON = {
@@ -1710,14 +1870,14 @@ def _session_pill(entry: dict, *, detail: bool = False) -> str:
     if state not in ("live", "idle", "ended"):
         state = "unknown"
     pill = (
-        f'<a class="origin-pill" href="{reach.REGISTRY_BOARD}/?{_esc(urlencode({"session": sid}))}" '
+        f'<a class="origin-pill" href="{reach.REGISTRY_BOARD}/session/{_esc(quote(sid, safe=""))}" '
         f'target="_blank" rel="noopener" title="Open in Agent Registry">{icon}{text}<span class="origin-state" '
         f'data-state="{state}">{state.capitalize()}</span></a>'
     )
     if detail:
         project = session.get("project") or asker.get("agent_project")
         if not project and asker.get("project"):
-            project = Path(asker["project"]).name
+            project = _mapped_project_name(asker["project"])
         age = _ago(session.get("last_ping"))
         seen = f"Seen {age}" if age else "Last seen unknown"
         details = " · ".join([*(_esc(bit) for bit in (session.get("title"), project) if bit),
@@ -1739,19 +1899,107 @@ _KIND_BADGE = {
 }
 
 
-def _avatar(row: dict, small: bool = False, kind: bool = False) -> str:
-    """The project's initial. kind adds a corner badge: a question mark for a question, an i for a report."""
-    name = _who(row) or (row.get("asker") or {}).get("engine") or "?"
-    tone = sum(name.encode()) % 7
-    size = " sm" if small else ""
-    initial = _esc(name[:1].upper())
-    if not kind or row.get("kind") not in _KIND_BADGE:
-        return f'<span class="av av{tone}{size}" aria-hidden="true">{initial}</span>'
-    cls, label, icon = _KIND_BADGE[row["kind"]]
-    return (
-        f'<span class="av av{tone}{size}" role="img" aria-label="{label}">{initial}'
-        f'<i class="kb {cls}"><svg viewBox="0 0 12 12" aria-hidden="true">{icon}</svg></i></span>'
-    )
+def _avatar_name(row: dict) -> str:
+	"""The display name a row's avatar stands for: the question's source project, else the asker's
+	project, script or engine, else "?"."""
+	source = row.get("source") or {}
+	if row.get("kind") == "ask" and source.get("project"):
+		project = source["project"]
+		return Path(project).name or project
+	return _who(row) or (row.get("asker") or {}).get("engine") or "?"
+
+
+def _avatar_project_path(row: dict) -> str | None:
+	"""Absolute or bare project path used to look the row up in the project registry."""
+	source = row.get("source") or {}
+	if row.get("kind") == "ask" and source.get("project"):
+		return str(source["project"])
+	asker = row.get("asker") or {}
+	project = asker.get("project")
+	return str(project) if project else None
+
+
+def _registry_icon(row: dict) -> tuple[str | None, str | None]:
+	"""Optional (icon, colour) from the agent-tools project registry."""
+	path = _avatar_project_path(row) or _avatar_name(row)
+	project = store._registry_match(path)
+	if not project:
+		return None, None
+	icon = project.get("icon")
+	colour = project.get("colour")
+	return (str(icon) if icon else None), (str(colour) if colour else None)
+
+
+def _icon_is_image(icon: str) -> bool:
+	path = Path(icon).expanduser()
+	return path.is_file() and path.suffix.casefold() in {
+		".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
+	}
+
+
+def _icon_data_uri(icon: str) -> str | None:
+	"""Embed a small local image as a data URI so the inbox page can show it."""
+	import base64
+	path = Path(icon).expanduser()
+	suffix = path.suffix.casefold()
+	mime = {
+		".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+		".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+	}.get(suffix)
+	if not mime or not path.is_file():
+		return None
+	try:
+		raw = path.read_bytes()
+	except OSError:
+		return None
+	if len(raw) > 256_000:
+		return None
+	return f"data:{mime};base64,{base64.standard_b64encode(raw).decode('ascii')}"
+
+
+def _avatar_initials(names: list[str]) -> dict[str, str]:
+	"""Avatar display name -> initials: the first letter, or the first two when two distinct names share it."""
+	unique = {name for name in names if name}
+	counts = Counter(name[:1].casefold() for name in unique)
+	return {
+		name: (name[:2].capitalize() if counts[name[:1].casefold()] > 1 and len(name) > 1 else name[:1].upper())
+		for name in unique
+	}
+
+
+def _initials_for(rows: list[dict], projects: list[str] = ()) -> dict[str, str]:
+	"""Initials for every avatar a page renders: the picker's projects and each rendered row's avatar."""
+	names = [Path(path).name or path for path in projects]
+	names.extend(_avatar_name(row) for row in rows)
+	return _avatar_initials(names)
+
+
+def _avatar(row: dict, small: bool = False, kind: bool = False, initials: dict[str, str] | None = None) -> str:
+	"""Project icon from the registry when set; otherwise initials. kind adds a corner badge."""
+	name = _avatar_name(row)
+	tone = sum(name.encode()) % 7
+	size = " sm" if small else ""
+	reg_icon, reg_colour = _registry_icon(row)
+	style = ""
+	image_uri = _icon_data_uri(reg_icon) if reg_icon and _icon_is_image(reg_icon) else None
+	if image_uri:
+		inner = f'<img src="{image_uri}" alt="">'
+		classes = f"av{size}"
+	elif reg_icon and not _icon_is_image(reg_icon):
+		inner = _esc(reg_icon)
+		classes = f"av emoji{size}"
+		if reg_colour:
+			style = f' style="background:{_esc(reg_colour)}"'
+	else:
+		inner = _esc((initials or {}).get(name) or name[:1].upper())
+		classes = f"av av{tone}{size}"
+	if not kind or row.get("kind") not in _KIND_BADGE:
+		return f'<span class="{classes}"{style} aria-hidden="true">{inner}</span>'
+	cls, label, icon = _KIND_BADGE[row["kind"]]
+	return (
+		f'<span class="{classes}"{style} role="img" aria-label="{label}">{inner}'
+		f'<i class="kb {cls}"><svg viewBox="0 0 12 12" aria-hidden="true">{icon}</svg></i></span>'
+	)
 
 
 def _bar(
@@ -1773,28 +2021,41 @@ def _bar(
 
 
 def _project_labels(projects: list[str]) -> dict[str, str]:
-    """Each project's name in the picker: the folder name, or parent/name when two projects share it."""
-    names = [Path(path).name or path for path in projects]
-    return {
-        path: (f"{Path(path).parent.name}/{name}" if names.count(name) > 1 else name)
+    """Each picker key's name: the registry name, Other, or the folder name (parent/name on a clash)."""
+    names = [store.picker_label(path) for path in projects]
+    folder = {
+        path: (f"{Path(path).parent.name}/{name}" if names.count(name) > 1 and path != store.OTHER_PROJECT else name)
         for path, name in zip(projects, names)
     }
+    return folder
 
 
 def _project_picker(qs: dict, projects: list[str], base: str = "/") -> str:
-    """The bar's project picker: All projects, then every project with an entry, most recently active first.
+    """The bar's project picker: All projects, registered projects, then unregistered ones.
 
     It submits to base, the feed or an entry page, and keeps the tab's filters. The server remembers the
     pick and drops it from the address, so every tab and page after it lists that project."""
     project = _query_value(qs, "project")
+    if project:
+        project = store.picker_key(project) or project
     if project and project not in projects:
         projects = [project, *projects]
     labels = _project_labels(list(projects))
     hidden = "".join(f'<input type="hidden" name="{key}" value="{_esc(value)}">' for key, value in _view(qs).items())
-    opts = f'<option value="{ALL_PROJECTS}"{"" if project else " selected"}>All projects</option>' + "".join(
-        f'<option value="{_esc(path)}"{" selected" if path == project else ""}>{_esc(labels[path])}</option>'
-        for path in projects
-    )
+    registered = [path for path in projects if store.picker_group(path) == "registered"]
+    unregistered = [path for path in projects if store.picker_group(path) != "registered"]
+
+    def options(paths: list[str]) -> str:
+        return "".join(
+            f'<option value="{_esc(path)}"{" selected" if path == project else ""}>{_esc(labels[path])}</option>'
+            for path in paths
+        )
+
+    opts = f'<option value="{ALL_PROJECTS}"{"" if project else " selected"}>All projects</option>'
+    if registered:
+        opts += f'<optgroup label="Registered">{options(registered)}</optgroup>'
+    if unregistered:
+        opts += f'<optgroup label="Unregistered">{options(unregistered)}</optgroup>'
     on = " on" if project else ""
     return (
         f'<form class="proj{on}" method="get" action="{_esc(base)}">{hidden}'
@@ -1811,9 +2072,12 @@ _PANE_TOGGLE = (
 )
 
 
-def _cards(rows: list[dict], vq: str = "") -> str:
+def _cards(rows: list[dict], vq: str = "", initials: dict[str, str] | None = None) -> str:
     """Feed rows, with open questions on the same blocker folded into one row (grouping.clusters)."""
-    return "".join(_card(lead, vq=vq, members=members) for lead, members in grouping.clusters(rows))
+    return "".join(
+        _card(lead, vq=vq, members=members, initials=initials)
+        for lead, members in grouping.clusters(rows)
+    )
 
 
 def _blocked_line(members: list[dict], vq: str = "") -> str:
@@ -1828,7 +2092,7 @@ def _blocked_line(members: list[dict], vq: str = "") -> str:
 
 def _card(
     row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "",
-    members: list[dict] | None = None,
+    members: list[dict] | None = None, initials: dict[str, str] | None = None,
 ) -> str:
     """One feed row. vq is the view its link keeps, so the entry page lists the same feed.
     members: the open questions on this row's blocker, itself first; more than one makes it a cluster."""
@@ -1836,10 +2100,10 @@ def _card(
     pill = _session_pill(row)
     answer = row.get("answer") or {}
     said = f"You: {_shown(row, answer.get('value'))}" if row["kind"] == "ask" and answer else ""
+    # The about line comes from the question's source; a post shows its project and topic path instead.
     source = row.get("source") if row["kind"] == "ask" else None
     project = (row.get("asker") or {}).get("project") if not source else None
-    meta = " · ".join(_esc(bit) for bit in (Path(project).name if project else "", said) if bit)
-    separator = " · " if meta else ""
+    meta = " · ".join(_esc(bit) for bit in (_mapped_project_name(project), said) if bit)
     unread = " unread" if row["kind"] == "post" and row["state"] == "unread" else ""
     path = grouping.path_of(row)
     ctx = grouping.context(path) if (
@@ -1863,6 +2127,8 @@ def _card(
         last = f'<span class="ctx-last">{"&nbsp;› " if lead else ""}{_esc(names[-1])}</span>'
         line = f'<span class="ctx" title="{_esc(ctx[1])}">{more}{lead}{last}</span>'
     has = " has-ctx" if source or ctx else ""
+    suggested = _suggested(row)
+    has += " has-sg" if suggested else ""
     if cluster:
         # One box for the whole cluster: /batch splits the comma-joined ids.
         ids, label = ",".join(m["id"] for m in cluster), f"Select the {len(cluster)} questions on this blocker"
@@ -1875,14 +2141,15 @@ def _card(
     here = ' aria-current="page"' if current else ""
     blocked = _blocked_line(cluster, vq) if cluster else ""
     count = f'<span class="chip">{len(cluster)} questions</span>' if cluster else ""
-    origin = f'<div class="row-origin">{pill}</div>' if pill else ""
-    wrapper = "row-body has-origin" if pill or cluster else "row-body"
+    id_buttons = "".join(_copy_id(m["id"]) for m in (cluster or [row]))
+    foot = f'<div class="row-foot">{id_buttons}{pill}</div>'
     return (
-        f'<li class="item">{box}<div class="{wrapper}">'
-        f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>{_avatar(row, kind=True)}<b>{_esc(row["title"])}</b>{line}'
+        f'<li class="item">{box}<div class="row-body has-foot">'
+        f'<a class="row{unread}{has}" href="/e/{_esc(row["id"])}{_esc(vq)}"{here}>'
+        f'{_avatar(row, kind=True, initials=initials)}<b>{_esc(row["title"])}</b>{line}{suggested}'
         f'<time>{_esc(_hour(row.get("created_at")) if by_day else _clock(row.get("created_at")))}</time>'
-        f'<small>{meta}<span class="rid">{separator}<span class="id">{_esc(row["id"])}</span></span></small>'
-        f'<span class="chips">{_urgent(row)}{_chip(row)}{count}</span></a>{blocked}{origin}</div>'
+        f'<small>{meta}</small>'
+        f'<span class="chips">{_row_chips(row)}{count}</span></a>{blocked}{foot}</div>'
         "</li>"
     )
 
@@ -2047,14 +2314,15 @@ def _activity_page(rows: list[dict], qs: dict, counts: tuple[int, int], projects
     for row in rows:
         when = _local(row["created_at"])
         groups = days.setdefault(when.date(), {})
-        groups.setdefault(row["project"], []).append(row)
+        groups.setdefault(store.picker_key(row["project"]) or row["project"], []).append(row)
     labels = _project_labels(projects)
     sections = []
     for groups in days.values():
         first = next(iter(groups.values()))[0]
         sections.append(f'<section class="day"><h2>{_esc(_day(first["created_at"]))}</h2>')
         for project, runs in groups.items():
-            label = labels.get(project, "Unknown project")
+            key = store.picker_key(project) or project
+            label = labels.get(key, labels.get(project, "Unknown project"))
             failed = sum(run["failed"] for run in runs)
             count = f'{len(runs)} {"run" if len(runs) == 1 else "runs"} · {failed} failed'
             links = "".join(
@@ -2086,12 +2354,13 @@ def _feed_page(
     line = f'<p class="notice warn">{_esc(banner)}</p>' if banner else ""
     if rows:
         rows = _with_session_origins(rows)
+        initials = _initials_for(rows, projects)
         if group != "none":
-            listing = _grouped(grouping.group_rows(rows, group), vq, show_project=(group != "project"))
+            listing = _grouped(grouping.group_rows(rows, group), vq, show_project=(group != "project"), initials=initials)
         elif _query_value(qs, "history") == "1":
-            listing = _by_day(rows, vq)
+            listing = _by_day(rows, vq, initials)
         else:
-            listing = '<ul class="list">' + _cards(rows, vq) + "</ul>"
+            listing = '<ul class="list">' + _cards(rows, vq, initials) + "</ul>"
         more = ""
         if next_cursor:
             params = {**_view(qs), "after": next_cursor}
@@ -2133,7 +2402,7 @@ def clarify_text(kind: str, entry_id: str) -> str:
     """What More info and Simplify send to the session. The same words land in the thread."""
     command = (
         f"Run `agt inbox update {entry_id}` with JSON on stdin "
-        '(any of "summary", "detail", "html", "title"; omit a field to leave it). '
+        '(any of "summary", "context", "detail", "html", "title"; omit a field to leave it). '
         "Do not point me at a file, and do not open a second question."
     )
     if kind == "more":
@@ -2527,7 +2796,7 @@ def _entry_page(
     created = entry.get("created_at")
     # Each piece wraps as a unit, so a narrow screen never splits "3 min / ago".
     project = (entry.get("asker") or {}).get("project")
-    project_name = Path(project).name if project and not reach.origin_session_id(entry) else ""
+    project_name = _mapped_project_name(project) if project and not reach.origin_session_id(entry) else ""
     bits = (project_name, _clock(created), _ago(created))
     meta = " · ".join(f'<span class="nw">{_esc(bit)}</span>' for bit in bits if bit)
     # An urgent entry already carries the Urgent chip.
@@ -2551,12 +2820,15 @@ def _entry_page(
     picker = _project_picker(qs or {}, projects, base)
     parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
-    if sidebar is not None:
+    if sidebar is not None and not any(row["id"] == entry["id"] for row in listed):
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
-        listed = listed if any(row["id"] == entry["id"] for row in listed) else [entry, *listed]
+        listed = [entry, *listed]
+    initials = _initials_for([entry, *listed], list(projects))
+    if sidebar is not None:
         # The pane folds a blocker's questions into one row like the feed; it is current when this entry is in it.
         rows = "".join(
-            _card(lead, pick=False, current=any(m["id"] == entry["id"] for m in members), vq=vq, members=members)
+            _card(lead, pick=False, current=any(m["id"] == entry["id"] for m in members), vq=vq,
+                  members=members, initials=initials)
             for lead, members in grouping.clusters(listed)
         )
         parts.append(
@@ -2585,9 +2857,9 @@ def _entry_page(
     parts.append(
         (_question_context(entry) if entry["kind"] == "ask" else _crumbs(entry))
         + f'<h1 class="title">{_esc(entry["title"])}</h1>'
-        f'<p class="meta who">{_avatar(entry, small=True)}<span>{meta}</span></p>'
+        f'<p class="meta who">{_avatar(entry, small=True, initials=initials)}<span>{meta}</span></p>'
         + origin_meta
-        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · <span class="id">{eid}</span></span>{actions_html}</div>'
+        + f'<div class="meta sub">{chips}<span>{_esc(kind)} · {_copy_id(entry["id"])}</span>{actions_html}</div>'
     )
     if improve_status:
         parts.append(improve_status)
@@ -2600,6 +2872,9 @@ def _entry_page(
     in_frame = set(_ART_BARE.findall(page_html)) if page_html else set()
     if entry.get("summary"):
         parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+    if entry.get("context"):
+        context = _md_with_artifacts(entry["context"], entry["id"], by_name, origin, seen_artifacts)
+        parts.append(f'<details class="entry-fold"><summary>Remember the context</summary><div class="md">{context}</div></details>')
     has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
     material = []
     where = "above" if answering else "below"
@@ -2617,7 +2892,11 @@ def _entry_page(
             f"{_frame_fail(entry['id'], items, src, origin)}<p>{_esc(note)}</p></div>"
         )
     if entry.get("detail"):
-        material.append(f'<div class="md detail">{_md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+        detail = _md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)
+        if entry["kind"] == "post" or len(entry["detail"]) > 600:
+            material.append(f'<details class="entry-fold"><summary>Details</summary><div class="md">{detail}</div></details>')
+        else:
+            material.append(f'<div class="md detail">{detail}</div>')
     thread_html = _thread(entry, origin, by_name, seen_artifacts)
     files = _attachments(entry, seen_artifacts, origin, in_frame)
     material.append(files)
@@ -2842,8 +3121,11 @@ def _topics_page(
 
 def tab_counts(conn, project: str | None = None) -> tuple[int, int]:
     """Counts for To answer (open questions answerable now) and Updates (unread posts)."""
-    where_proj = " AND project = %s" if project else ""
-    params = (project,) if project else ()
+    scoped = store.stored_projects_for(conn, project) if project else None
+    if project and not scoped:
+        return (0, 0)
+    where_proj = " AND project = ANY(%s)" if scoped else ""
+    params = (scoped,) if scoped else ()
     row = conn.execute(
         f"""
         SELECT
@@ -2864,10 +3146,13 @@ def new_since_count(conn, since: datetime | None, project: str | None = None) ->
     """Active entries created after `since`, scoped to `project` when picked."""
     if since is None:
         return 0
-    where_proj = " AND project = %s" if project else ""
+    scoped = store.stored_projects_for(conn, project) if project else None
+    if project and not scoped:
+        return 0
+    where_proj = " AND project = ANY(%s)" if scoped else ""
     params: list = [since, list(ACTIVE_STATES)]
-    if project:
-        params.append(project)
+    if scoped:
+        params.append(scoped)
     row = conn.execute(
         f"""
         SELECT count(*) AS n FROM entries
@@ -2884,6 +3169,10 @@ def dismiss(conn, entry_id: str) -> None:
     """Clear an entry from the feed. A report is archived. An open question is withdrawn, so its waiter
     and the waiting count clear (hiding it alone would leave it open). Any other question is marked
     dismissed: it leaves the feed and stays in History."""
+    try:
+        entry_id = store.canonical_id(conn, entry_id)
+    except NotFoundError:
+        raise NotFoundError(f"no entry {entry_id}")
     row = conn.execute("SELECT id, kind, state, delivery FROM entries WHERE id = %s", (entry_id,)).fetchone()
     if row is None:
         raise NotFoundError(f"no entry {entry_id}")
@@ -2935,6 +3224,19 @@ class InboxHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
+        from agent_inbox.boot import ready
+        if not ready.is_set():
+            if method == "GET" and path == "/":
+                self._html(
+                    200,
+                    "<!doctype html>\n<meta charset=\"utf-8\">\n"
+                    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+                    "<title>Inbox</title>\n"
+                    "<p>Updating inbox entry ids.</p>\n",
+                )
+                return
+            self._bytes(503, b"inbox is updating entry ids", "text/plain; charset=utf-8")
+            return
         if method == "GET" and path in _ICONS:
             filename, content_type = _ICONS[path]
             self._bytes(200, (_ICON_DIR / filename).read_bytes(), content_type)
@@ -2956,7 +3258,7 @@ class InboxHandler(BaseHTTPRequestHandler):
             since, seen_cookie = _seen_choice(self.headers.get("Cookie"))
             with db.connect() as conn:
                 from agent_inbox.notify import urgent_counts
-                projects = store.list_projects(conn)
+                projects = store.list_picker_projects(conn)
                 project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
                 qs = _scoped(qs, project)
                 if _query_value(qs, "activity") == "1":
@@ -2985,7 +3287,7 @@ class InboxHandler(BaseHTTPRequestHandler):
                 if tree is not None:
                     views = topic_graph.build(tree, store.entry_states(conn, topic_graph.asked_entries(tree)))
                 # The outline is every project's; the counts, like every tab's, are the picked project's.
-                project, _ = _project_choice({}, self.headers.get("Cookie"), store.list_projects(conn))
+                project, _ = _project_choice({}, self.headers.get("Cookie"), store.list_picker_projects(conn))
                 new_n = new_since_count(conn, since, project)
                 since_info = (new_n, _hour(since)) if (since and new_n > 0) else None
                 self._html(200, _topics_page(views, finished, counts=tab_counts(conn, project), since=since_info), cookie=cookie)
@@ -3010,6 +3312,11 @@ class InboxHandler(BaseHTTPRequestHandler):
     def _artifact_text(self, entry_id: str, name: str) -> None:
         """Bounded UTF-8 text from the entry's stored artifacts only; never reads disk."""
         with db.connect() as conn:
+            try:
+                entry_id = store.canonical_id(conn, entry_id)
+            except NotFoundError:
+                self._bytes(404, b"not found", "text/plain; charset=utf-8")
+                return
             result = artifacts.read_text_preview(conn, entry_id, name)
         if result is None:
             self._bytes(404, b"not found", "text/plain; charset=utf-8")
@@ -3033,10 +3340,16 @@ class InboxHandler(BaseHTTPRequestHandler):
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         sort, cookie = _sort_choice(qs or {}, self.headers.get("Cookie"))
         with db.connect() as conn:
-            projects = store.list_projects(conn)
+            projects = store.list_picker_projects(conn)
             project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
             view = _scoped(view, project)
             spec = _feed_spec(view, sort)
+            canonical = store.canonical_id(conn, entry_id)
+            if canonical != entry_id:
+                query = urlencode([(k, v) for k, values in (qs or {}).items() for v in values], doseq=True)
+                self._redirect(f"/e/{quote(canonical)}" + (f"?{query}" if query else ""))
+                return
+            entry_id = canonical
             # Check the feed before opening marks a report read, so the entry keeps its place in it.
             pre_entry = store.get_entry(conn, entry_id)
             if pre_entry.get("class") == "activity":
@@ -3092,6 +3405,7 @@ class InboxHandler(BaseHTTPRequestHandler):
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         try:
             with db.connect() as conn:
+                entry_id = store.canonical_id(conn, entry_id)
                 if action == "answer":
                     entry = store.get_entry(conn, entry_id)
                     values = form.get("value") or []
@@ -3165,7 +3479,7 @@ class InboxHandler(BaseHTTPRequestHandler):
                 from agent_inbox.notify import urgent_counts
                 group, _ = _group_choice(view, self.headers.get("Cookie"))
                 sort, _ = _sort_choice(view, self.headers.get("Cookie"))
-                projects = store.list_projects(conn)
+                projects = store.list_picker_projects(conn)
                 project, _ = _project_choice({}, self.headers.get("Cookie"), projects)
                 view = _scoped(view, project)
                 rows, next_cursor = load_feed_page(conn, view, sort)

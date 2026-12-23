@@ -34,6 +34,28 @@ def test_ask_answer_get_roundtrip(inbox_db, monkeypatch, capsys):
     assert got["answer"]["value"] == "b" and got["state"] == "answered"
 
 
+@pytest.mark.parametrize("verb", ["ask", "post", "update"])
+def test_context_roundtrips(inbox_db, monkeypatch, capsys, verb):
+    context = "## Background\n\nThe previous run worked."
+    payload = {"title": "Run report", "context": context}
+    if verb == "update":
+        stdin(monkeypatch, {"title": "Run report", "control": CHOICE, "context": "old"})
+        assert main(["ask", *ASKER]) == EXIT_OK
+        eid = out(capsys)["entry"]
+        stdin(monkeypatch, {"context": context})
+        assert main(["update", eid]) == EXIT_OK
+        assert out(capsys)["fields"] == ["context"]
+    else:
+        if verb == "ask":
+            payload["control"] = CHOICE
+            payload["source"] = {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"}
+        stdin(monkeypatch, payload)
+        assert main([verb, "--script", "fixture"]) == EXIT_OK
+        eid = out(capsys)["entry"]
+    assert main(["get", eid]) == EXIT_OK
+    assert out(capsys)["context"] == context
+
+
 @pytest.mark.parametrize("kind, flags", [("ask", ASKER), ("post", ["--script", "nightly"])])
 def test_send_warns_about_bare_local_file_without_blocking(kind, flags, inbox_db, monkeypatch, capsys):
     payload = {"title": "Rollout needs review", "detail": "Item: `/Users/example/projects/rollout.md`"}
@@ -204,14 +226,11 @@ def test_ask_and_post_print_the_entry_link(inbox_db, monkeypatch, capsys):
     assert posted["url"] == f"https://inbox.example:8444/e/{posted['entry']}"
 
 
-def test_the_link_falls_back_to_localhost_without_tailscale(monkeypatch):
+def test_the_link_falls_back_to_localhost_without_installed_origin(monkeypatch, tmp_path):
     from agent_inbox import links
+
     monkeypatch.delenv("INBOX_UI_ORIGIN", raising=False)
-
-    def no_tailscale(*args, **kwargs):
-        raise OSError("no tailscale")
-
-    monkeypatch.setattr(links.subprocess, "run", no_tailscale)
+    monkeypatch.setenv("HOME", str(tmp_path))
     assert links.entry_url("ib-abcd") == "http://127.0.0.1:8797/e/ib-abcd"
 
 

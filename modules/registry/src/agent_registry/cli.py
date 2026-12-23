@@ -10,7 +10,7 @@ from pathlib import Path
 # directory on sys.path[0], so the import needs `src/`, which contains the package.
 if __name__ == "__main__" and __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agent_registry import applog, archive, client, doctor, launch, origins, process_parent, topic_cli
+from agent_registry import applog, archive, claude_tasks, client, cursor_transcripts, doctor, launch, origins, process_parent, store, topic_cli
 from agent_registry.constants import (
     DASHBOARD_DEFAULT_PORT,
     EXIT_IO,
@@ -67,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     p_reg.add_argument("--model", default=None)
     p_reg.add_argument("--title", default=None)
     p_reg.add_argument("--provider", default=None)
+    p_reg.add_argument("--conversation-id", default=None)
+    p_reg.add_argument("--cursor-chat-kind", default=None)
     _add_address_args(p_reg)
     p_reg.add_argument("--replace", action="store_true")
 
@@ -82,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     p_up.add_argument("--directory")
     p_up.add_argument("--model")
     p_up.add_argument("--provider")
+    p_up.add_argument("--conversation-id")
+    p_up.add_argument("--cursor-chat-kind")
     p_up.add_argument("--goflow-timer", dest="goflow_timer_id")
     p_up.add_argument("--parent-session", dest="parent_session_id")
     p_up.add_argument("--clear-issue", action="store_true")
@@ -93,12 +97,14 @@ def main(argv: list[str] | None = None) -> int:
     p_up.add_argument("--clear-model", action="store_true")
     p_up.add_argument("--clear-title", action="store_true")
     p_up.add_argument("--clear-provider", action="store_true")
+    p_up.add_argument("--clear-conversation-id", action="store_true")
 
     p_ping = sub.add_parser("ping")
     p_ping.add_argument("registry_id")
     p_ping.add_argument("--model", default=None)
     p_ping.add_argument("--title", default=None)
     p_ping.add_argument("--provider", default=None)
+    p_ping.add_argument("--conversation-id", default=None)
     p_un = sub.add_parser("unregister")
     p_un.add_argument("registry_id")
     p_list = sub.add_parser("list")
@@ -119,6 +125,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ens.add_argument("--model", default=None)
     p_ens.add_argument("--title", default=None)
     p_ens.add_argument("--provider", default=None)
+    p_ens.add_argument("--conversation-id", default=None)
+    p_ens.add_argument("--cursor-chat-kind", default=None)
+    p_ens.add_argument("--cursor-version", default=None)
+    p_ens.add_argument("--transcript-path", default=None)
     _add_address_args(p_ens)
     p_ens.add_argument("--no-replace", action="store_true")
 
@@ -128,12 +138,20 @@ def main(argv: list[str] | None = None) -> int:
     p_hb.add_argument("--model", default=None)
     p_hb.add_argument("--title", default=None)
     p_hb.add_argument("--provider", default=None)
+    p_hb.add_argument("--conversation-id", default=None)
+    p_hb.add_argument("--cursor-chat-kind", default=None)
+    p_hb.add_argument("--cursor-version", default=None)
+    p_hb.add_argument("--transcript-path", default=None)
     p_hb.add_argument("--status", default=None)
     _add_address_args(p_hb)
 
     p_end = sub.add_parser("end")
     p_end.add_argument("--type", required=True, dest="agent_type")
     p_end.add_argument("--session-id", required=True)
+    p_end.add_argument("--directory", default=None)
+    p_end.add_argument("--model", default=None)
+    p_end.add_argument("--cursor-version", default=None)
+    p_end.add_argument("--transcript-path", default=None)
 
     p_self = sub.add_parser("self")
     p_self.add_argument("--type", required=True, dest="agent_type")
@@ -168,6 +186,10 @@ def main(argv: list[str] | None = None) -> int:
     p_resolve = sub.add_parser("resolve")
     p_resolve.add_argument("session_id")
 
+    p_ct = sub.add_parser("cursor-transcript")
+    p_ct.add_argument("session_id")
+    p_ct.add_argument("--kind", default=None)
+
     p_origins = sub.add_parser("session-origins")
     p_origins.add_argument("session_ids", nargs="+")
 
@@ -195,6 +217,13 @@ def main(argv: list[str] | None = None) -> int:
     p_log.add_argument("--hook", default=None, help="host hook event name, e.g. SessionEnd")
     p_log.add_argument("--session-id", default=None)
 
+    p_bg = sub.add_parser("background-check", help="check whether a Claude session has background tasks")
+    p_bg.add_argument("--session-id", required=True)
+    p_bg.add_argument("--transcript", default=None)
+    p_bg.add_argument("--pid", type=int, default=None)
+    p_bg.add_argument("--started-at-ms", type=float, default=None)
+    p_bg.add_argument("--format", choices=("json", "status"), default="json")
+
     topic_cli.add_parsers(sub)
     args = parser.parse_args(argv)
     if args.cmd in topic_cli.COMMANDS:
@@ -219,6 +248,32 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "session-origins":
             print(json.dumps({"sessions": origins.lookup(set(args.session_ids))}))
+            return EXIT_OK
+
+        if args.cmd == "cursor-transcript":
+            kind = args.kind
+            directory = None
+            recorded = cursor_transcripts.recorded_session(args.session_id)
+            if recorded is not None:
+                directory = recorded.get("directory")
+                if kind is None:
+                    kind = recorded.get("cursor_chat_kind")
+            print(json.dumps(cursor_transcripts.resolve_transcript(
+                args.session_id, kind=kind, directory=directory
+            )))
+            return EXIT_OK
+
+        if args.cmd == "background-check":
+            res = claude_tasks.has_background_tasks(
+                args.session_id,
+                transcript_path=args.transcript,
+                pid=args.pid,
+                started_at_ms=args.started_at_ms,
+            )
+            if args.format == "status":
+                print("waiting" if res.get("waiting") else "idle")
+            else:
+                print(json.dumps(res))
             return EXIT_OK
 
         op, params = _build_command(args)
@@ -266,6 +321,34 @@ def _launch_pid(agent_type: str) -> int | None:
     return None
 
 
+def _agy_pid(agent_type: str) -> int | None:
+    """The agy process this hook runs under, so dead-pid eviction tracks its lifetime."""
+    if agent_type != "agy":
+        return None
+    try:
+        return launch.find_agy_pid(os.getpid())
+    except Exception:
+        return None
+
+
+def _cursor_pid(agent_type: str) -> int | None:
+    """The headless cursor-agent process this hook runs under.
+
+    The IDE is not matched (`find_cursor_pid`). Recording the pid lets
+    dead-pid eviction archive a row whose end hook never fired.
+    """
+    if agent_type != "cursor":
+        return None
+    try:
+        return launch.find_cursor_pid(os.getpid())
+    except Exception:
+        return None
+
+
+def _lifetime_pid(agent_type: str) -> int | None:
+    return _agy_pid(agent_type) or _cursor_pid(agent_type)
+
+
 def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
     cmd = args.cmd
     if cmd == "register":
@@ -277,6 +360,8 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "model": args.model,
             "title": args.title,
             "provider": args.provider,
+            "conversation_id": args.conversation_id,
+            "cursor_chat_kind": args.cursor_chat_kind,
             "replace": args.replace,
             **_address(args),
         }
@@ -293,6 +378,8 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "directory": args.directory,
             "model": args.model,
             "provider": args.provider,
+            "conversation_id": args.conversation_id,
+            "cursor_chat_kind": args.cursor_chat_kind,
             "goflow_timer_id": args.goflow_timer_id,
             "parent_session_id": args.parent_session_id,
             "clear_issue": args.clear_issue,
@@ -304,6 +391,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "clear_model": args.clear_model,
             "clear_title": args.clear_title,
             "clear_provider": args.clear_provider,
+            "clear_conversation_id": args.clear_conversation_id,
         }
     if cmd == "ping":
         return "ping", {
@@ -311,6 +399,7 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "model": args.model,
             "title": args.title,
             "provider": args.provider,
+            "conversation_id": args.conversation_id,
         }
     if cmd == "unregister":
         return "unregister", {"registry_id": args.registry_id}
@@ -319,8 +408,11 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
     if cmd == "prune":
         return "prune", {"dry_run": args.dry_run or not args.yes, "yes": args.yes}
     if cmd == "ensure":
+        addr = _address(args)
+        if addr["pid"] is None:
+            addr["pid"] = _lifetime_pid(args.agent_type)
         parent = args.parent_session or _parent_from_process(
-            args.agent_type, args.session_id, getattr(args, "pid", None)
+            args.agent_type, args.session_id, addr["pid"]
         )
         # The hook runs inside the agent's process tree, so a session wake started carries WAKE_ENV.
         record_launch = os.environ.get(WAKE_ENV) != "1"
@@ -332,23 +424,41 @@ def _build_command(args: argparse.Namespace) -> tuple[str, dict]:
             "model": args.model,
             "title": args.title,
             "provider": args.provider,
+            "conversation_id": args.conversation_id,
+            "cursor_chat_kind": args.cursor_chat_kind,
+            "cursor_version": args.cursor_version,
+            "transcript_path": args.transcript_path,
             "no_replace": args.no_replace,
             "record_launch": record_launch,
             "launch_pid": _launch_pid(args.agent_type) if record_launch else None,
-            **_address(args),
+            **addr,
         }
     if cmd == "heartbeat":
+        addr = _address(args)
+        if addr["pid"] is None:
+            addr["pid"] = _lifetime_pid(args.agent_type)
         return "heartbeat", {
             "agent_type": args.agent_type,
             "session_id": args.session_id,
             "model": args.model,
             "title": args.title,
             "provider": args.provider,
+            "conversation_id": args.conversation_id,
+            "cursor_chat_kind": args.cursor_chat_kind,
+            "cursor_version": args.cursor_version,
+            "transcript_path": args.transcript_path,
             "status": args.status,
-            **_address(args),
+            **addr,
         }
     if cmd == "end":
-        return "end", {"agent_type": args.agent_type, "session_id": args.session_id}
+        return "end", {
+            "agent_type": args.agent_type,
+            "session_id": args.session_id,
+            "directory": args.directory,
+            "model": args.model,
+            "cursor_version": args.cursor_version,
+            "transcript_path": args.transcript_path,
+        }
     if cmd == "self":
         return "self", {"agent_type": args.agent_type, "session_id": args.session_id}
     if cmd == "summarize":

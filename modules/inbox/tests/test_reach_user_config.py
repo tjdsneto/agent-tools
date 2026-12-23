@@ -19,9 +19,9 @@ def _config(tmp_path, monkeypatch, text):
 
 
 def _enabled_providers():
-    """Provider per harness listed in manifest [enabled], the fallback's expected result."""
+    """Provider per harness the manifest defines, the fallback's expected result."""
     manifest = tomllib.loads((ROOT / "manifest.toml").read_text(encoding="utf-8"))
-    listed = manifest["enabled"]["harnesses"]
+    listed = list(manifest["harness"])
     want = {}
     for harness, spec in manifest["harness"].items():
         if harness not in listed:
