@@ -493,6 +493,19 @@ dialog.review menu .btn.primary {{ width: auto; }}
 .attachments a:hover b {{ text-decoration: underline; }}
 .attachments b {{ min-width: 0; font-weight: 550; color: var(--link); overflow-wrap: anywhere; }}
 .attachments small {{ flex: none; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
+.gallery {{ margin: 0 0 20px; }}
+.gallery h2 {{ margin: 0 0 8px; font-size: 16px; }}
+.gal-grid {{ display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); align-items: start; }}
+.gal {{ margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surf); min-width: 0; }}
+.gal > a {{ display: block; cursor: zoom-in; }}
+.gal img, .gal video {{ display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; border-radius: 6px;
+  background: #ffffff; }}
+.gal video {{ background: #000000; }}
+.gal audio {{ display: block; width: 100%; }}
+.gal figcaption {{ display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px;
+  margin: 8px 2px 0; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
+.gal figcaption b {{ min-width: 0; color: var(--ink); font: 600 13px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere; }}
 dialog.viewer {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
   width: min(46rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: min(85dvh, 760px); margin: auto; }}
 dialog.viewer[open] {{ display: flex; flex-direction: column; }}
@@ -1353,15 +1366,19 @@ def _media_href(entry_id: str, item: dict, frame_origin: str) -> str:
     return f"{frame_origin.rstrip('/')}{artifacts.url_for(entry_id, item)}"
 
 
-def _attachments(entry: dict, seen: set[str], frame_origin: str = "", in_frame: set[str] = frozenset()) -> str:
+def _attachments(
+    entry: dict, seen: set[str], frame_origin: str = "", in_frame: set[str] = frozenset(),
+    in_gallery: set[str] = frozenset(),
+) -> str:
     """Files the text does not mention, by name. A text file the frame shows as a button is mentioned;
-    a picture is listed even when the frame draws it, so its name is on the page if the frame fails."""
+    a picture is listed even when the frame draws it, so its name is on the page if the frame fails,
+    unless the gallery already draws it on the page."""
     rows = []
     eid = quote(entry["id"])
     for item in entry.get("artifacts") or []:
         name, size = item["name"], int(item.get("size") or 0)
         kind = item.get("kind")
-        if name in seen or (kind == "text" and name in in_frame):
+        if name in seen or name in in_gallery or (kind == "text" and name in in_frame):
             continue
         if kind == "text":
             rows.append(
@@ -1379,6 +1396,42 @@ def _attachments(entry: dict, seen: set[str], frame_origin: str = "", in_frame: 
     if not rows:
         return ""
     return f'<section class="attachments" aria-label="Attached files"><h2>Attached files</h2><ul>{"".join(rows)}</ul></section>'
+
+
+GALLERY_KINDS = ("image", "video", "audio")
+
+
+def _gallery(entry_id: str, items: list[dict], frame_origin: str) -> tuple[str, set[str]]:
+    """Every picture, clip and sound of an entry with an html page, drawn by the entry page itself.
+    The frame can fail (a host down, a refused request, a browser that blocks a sandboxed frame),
+    and a visual question must still show its pictures. Returns the markup and the names it drew."""
+    cards, names = [], set()
+    for item in items:
+        kind = item.get("kind")
+        if kind not in GALLERY_KINDS or item["name"] in names:
+            continue
+        name, size = item["name"], int(item.get("size") or 0)
+        names.add(name)
+        href = _esc(_media_href(entry_id, item, frame_origin))
+        if kind == "image":
+            media = (
+                f'<a href="{href}" target="_blank" rel="noopener" data-image="{_esc(name)}" data-image-size="{size}">'
+                f'<img src="{href}" alt="{_esc(name)}"></a>'
+            )
+        elif kind == "video":
+            media = f'<video src="{href}" controls playsinline preload="metadata"></video>'
+        else:
+            media = f'<audio src="{href}" controls preload="metadata"></audio>'
+        label = _KIND_LABEL[kind] + (f" · {_fmt_size(size)}" if size else "")
+        cards.append(
+            f'<figure class="gal">{media}<figcaption><b>{_esc(name)}</b><span>{_esc(label)}</span></figcaption></figure>'
+        )
+    if not cards:
+        return "", names
+    return (
+        '<section class="gallery" aria-label="Pictures and clips"><h2>Pictures and clips</h2>'
+        f'<div class="gal-grid">{"".join(cards)}</div></section>'
+    ), names
 
 
 def _frame_images(entry_id: str, items: list[dict], frame_origin: str) -> str:
@@ -2891,6 +2944,8 @@ def _entry_page(
             f'{_frame_images(entry["id"], items, origin)} title="Agent attachment"></iframe>'
             f"{_frame_fail(entry['id'], items, src, origin)}<p>{_esc(note)}</p></div>"
         )
+    gallery, in_gallery = _gallery(entry["id"], items, origin) if page_html else ("", set())
+    material.append(gallery)
     if entry.get("detail"):
         detail = _md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)
         if entry["kind"] == "post" or len(entry["detail"]) > 600:
@@ -2898,12 +2953,12 @@ def _entry_page(
         else:
             material.append(f'<div class="md detail">{detail}</div>')
     thread_html = _thread(entry, origin, by_name, seen_artifacts)
-    files = _attachments(entry, seen_artifacts, origin, in_frame)
+    files = _attachments(entry, seen_artifacts, origin, in_frame, in_gallery)
     material.append(files)
     background = "".join(material)
     if answering and background:
         background = _background(
-            background, len((entry.get("detail") or "").split()), has_frame, files.count("<li>"),
+            background, len((entry.get("detail") or "").split()), has_frame, files.count("<li>") + len(in_gallery),
         )
     else:
         # A report, or a question already answered: the material is the page, in its old place.
