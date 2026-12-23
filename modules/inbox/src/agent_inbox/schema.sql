@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS entries (
     superseded_by text REFERENCES entries (id),
     blocker       text,
     post_class    text NOT NULL DEFAULT 'report'
-                  CHECK (post_class = 'report' OR (post_class = 'activity' AND kind = 'post' AND state <> 'unread'))
+                  CHECK (post_class = 'report' OR (post_class = 'activity' AND kind = 'post' AND state <> 'unread')),
+    change        jsonb
 );
 
 CREATE INDEX IF NOT EXISTS entries_state ON entries (state);
@@ -88,3 +89,22 @@ CREATE TABLE IF NOT EXISTS entry_aliases (
 );
 
 CREATE INDEX IF NOT EXISTS entry_aliases_entry ON entry_aliases (entry_id);
+
+-- Line comments on a change under review, kept while the question is open. Not an event and with
+-- no notify trigger: a saved draft must not reload the page it was typed on, or wake the asker.
+-- whole: made on the branch's whole diff (commit_sha is then its head), not on one commit's.
+CREATE TABLE IF NOT EXISTS change_comments (
+    id         bigserial PRIMARY KEY,
+    entry_id   text NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    path       text NOT NULL,
+    side       text NOT NULL CHECK (side IN ('old', 'new')),
+    start_line integer NOT NULL CHECK (start_line >= 1),
+    end_line   integer NOT NULL CHECK (end_line >= start_line),
+    commit_sha text NOT NULL,
+    whole      boolean NOT NULL,
+    body       text NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS change_comments_entry ON change_comments (entry_id, id);

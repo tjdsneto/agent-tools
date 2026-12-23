@@ -411,6 +411,7 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "improve": row.get("improve") or {},
         "topic_path": row.get("topic_path"),
         "blocker": row.get("blocker"),
+        "change": row.get("change"),
     }
     if row["kind"] == "post":
         entry["class"] = row.get("post_class", "report")
@@ -499,7 +500,7 @@ def create_entry(
         "summary": req.get("summary"), "context": req.get("context"), "detail": req.get("detail"), "html": req.get("html"),
         "control": _jsonb(req.get("control")), "source": _jsonb(req.get("source")),
         "expires_at": req.get("expires_at"), "state": state, "topic_path": _jsonb(path),
-        "blocker": req.get("blocker"),
+        "blocker": req.get("blocker"), "change": _jsonb(req.get("change")),
     }
     # Until the one-time renumber, keep old ids. After merge the CLI already loads this
     # code, while live rows are still `ib-…` and the old service is still running.
@@ -532,10 +533,10 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
         """
         INSERT INTO entries (id, kind, post_class, engine, model, session_id, cwd, project, script, priority, mode,
                              title, summary, context, detail, html, control, source, expires_at, state, topic_path,
-                             asker_identity, blocker)
+                             asker_identity, blocker, change)
         VALUES (%(id)s, %(kind)s, %(post_class)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
                 %(priority)s, %(mode)s, %(title)s, %(summary)s, %(context)s, %(detail)s, %(html)s, %(control)s,
-                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s)
+                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s, %(change)s)
         ON CONFLICT (id) DO NOTHING
         RETURNING id
         """,
@@ -1089,8 +1090,12 @@ def answer(
             if reach.status in ("held", "unreachable"):
                 when = f" until {reach.reachable_at}" if reach.reachable_at else ""
                 raise ConflictError(f"{entry_id} is {reach.status}{when}")
-        clean = validate_answer(row["control"], value, comment)
+        # A change under review answers with its line comments: they are the reason for a revise.
+        comments = [_answer_comment(c) for c in _comment_rows(conn, entry_id)] if row.get("change") else None
+        clean = validate_answer(row["control"], value, comment, comments=bool(comments))
         payload = {"value": clean, "comment": (comment or "").strip() or None, "via": via, "at": _now_iso()}
+        if comments is not None:
+            payload["comments"] = comments
         state = "delivered" if via == "chat" else "answered"
         conn.execute(
             "UPDATE entries SET state = %s, answer = %s, updated_at = now(),"
@@ -1110,6 +1115,141 @@ def answer(
         except OSError as exc:
             print(f"telegram note failed: {exc}", file=sys.stderr)
     return {"entry": entry_id, "state": state, **payload}
+
+
+COMMENT_MAX = 4000
+COMMENTS_PER_ENTRY = 200
+COMMENT_SPAN_MAX = 2000
+
+
+def _comment_rows(conn: psycopg.Connection, entry_id: str) -> list[dict]:
+    return conn.execute(
+        "SELECT * FROM change_comments WHERE entry_id = %s ORDER BY path, start_line, id", (entry_id,),
+    ).fetchall()
+
+
+def _shape_comment(row: dict) -> dict:
+    return {
+        "id": row["id"], "path": row["path"], "side": row["side"], "start": row["start_line"],
+        "end": row["end_line"], "commit": row["commit_sha"], "whole": row["whole"], "text": row["body"],
+    }
+
+
+def _whole_flag(value: Any, commit: Any, head: str) -> bool:
+    """Whether this comment belongs to the whole-branch view.
+
+    The latest commit's own page sends that commit's hash, which is also `head`. Inferring
+    "whole" from `commit == head` mixed those two views, so a comment written on the latest
+    commit's page vanished from under its lines. The page sends `whole` itself. A save with
+    no `whole` still treats `commit == head` as the whole-branch view, so an older caller
+    keeps working."""
+    if value is None or value == "":
+        return commit == head
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("0", "false", "no", "off"):
+        return False
+    raise ValidationError("whole must be true or false")
+
+
+def _answer_comment(row: dict) -> dict:
+    """A comment as the answer carries it: where it is, on which commit, and what it says."""
+    return {key: value for key, value in _shape_comment(row).items() if key not in ("id", "whole")}
+
+
+def list_comments(conn: psycopg.Connection, entry_id: str) -> list[dict]:
+    entry_id = canonical_id(conn, entry_id)
+    return [_shape_comment(row) for row in _comment_rows(conn, entry_id)]
+
+
+def _commentable(conn: psycopg.Connection, entry_id: str) -> dict:
+    row = _row(conn, entry_id, lock=True)
+    if row["kind"] != "ask" or not row.get("change"):
+        raise ValidationError(f"{row['id']} is not a change under review")
+    if row["state"] != "open":
+        raise ConflictError(_closed_message(row))
+    return row
+
+
+def _line(value: Any, name: str) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValidationError(f"{name} must be a line number") from None
+    if number < 1:
+        raise ValidationError(f"{name} must be a line number")
+    return number
+
+
+def save_comment(
+    conn: psycopg.Connection, entry_id: str, *, path: Any, side: Any, start: Any, end: Any,
+    commit: Any, text: Any, comment_id: Any = None, whole: Any = None,
+) -> list[dict]:
+    """Add or edit a line comment on an open change question; return them all.
+
+    `whole` says the comment was written on the whole-branch view. When it is omitted, a
+    `commit` equal to the change's head still means that view. A comment on one commit,
+    including the latest, stores that commit and shows on that commit's page. The path
+    must be a file that diff shows."""
+    from agent_inbox import changes
+    with conn.transaction():
+        row = _commentable(conn, entry_id)
+        entry_id, change = row["id"], row["change"]
+        if side not in ("old", "new"):
+            raise ValidationError("side must be old or new")
+        first, last = _line(start, "start"), _line(end, "end")
+        if last < first:
+            first, last = last, first
+        if last - first >= COMMENT_SPAN_MAX:
+            raise ValidationError("a comment covers at most 2000 lines")
+        body = text.strip() if isinstance(text, str) else ""
+        if not body:
+            raise ValidationError("the comment is empty")
+        if len(body) > COMMENT_MAX:
+            raise ValidationError("a comment is at most 4000 characters")
+        whole = _whole_flag(whole, commit, change["head"])
+        if whole:
+            if commit not in (None, "") and changes.in_range(change, str(commit)) != change["head"]:
+                raise ValidationError("commit is not one of this change's commits")
+            sha = change["head"]
+        else:
+            sha = changes.in_range(change, str(commit or ""))
+            if not sha:
+                raise ValidationError("commit is not one of this change's commits")
+        if path not in changes.paths(change, None if whole else sha):
+            raise ValidationError("path is not a file in this diff")
+        if comment_id not in (None, ""):
+            updated = conn.execute(
+                "UPDATE change_comments SET path = %s, side = %s, start_line = %s, end_line = %s, commit_sha = %s,"
+                " whole = %s, body = %s, updated_at = now() WHERE entry_id = %s AND id = %s RETURNING id",
+                (path, side, first, last, sha, whole, body, entry_id, _line(comment_id, "id")),
+            ).fetchone()
+            if updated is None:
+                raise NotFoundError(f"no comment {comment_id} on {entry_id}")
+        else:
+            count = conn.execute(
+                "SELECT count(*) AS n FROM change_comments WHERE entry_id = %s", (entry_id,),
+            ).fetchone()["n"]
+            if count >= COMMENTS_PER_ENTRY:
+                raise ValidationError("this change already has 200 comments")
+            conn.execute(
+                "INSERT INTO change_comments (entry_id, path, side, start_line, end_line, commit_sha, whole, body)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (entry_id, path, side, first, last, sha, whole, body),
+            )
+        return [_shape_comment(r) for r in _comment_rows(conn, entry_id)]
+
+
+def delete_comment(conn: psycopg.Connection, entry_id: str, comment_id: Any) -> list[dict]:
+    with conn.transaction():
+        row = _commentable(conn, entry_id)
+        conn.execute(
+            "DELETE FROM change_comments WHERE entry_id = %s AND id = %s", (row["id"], _line(comment_id, "id")),
+        )
+        return [_shape_comment(r) for r in _comment_rows(conn, row["id"])]
 
 
 def blocked_with(conn: psycopg.Connection, entry: dict) -> list[dict]:

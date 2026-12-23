@@ -43,6 +43,10 @@ def render_message(entry: dict, event: dict) -> str:
     lines = [f'Inbox {label} for {entry["id"]} ("{entry["title"]}"): {value}']
     if event.get("comment"):
         lines.append(f"Comment: {event['comment']}")
+    for c in event.get("comments") or []:
+        # A line comment on a change under review: where it is, then what Tiago wrote.
+        at = f"{c['start']}" if c["start"] == c["end"] else f"{c['start']}-{c['end']}"
+        lines.append(f"Line comment {c['path']}:{at} ({c['side']}, {c['commit'][:7]}): {c['text']}")
     lines.append(json.dumps({"entry": entry["id"], **event}, default=str))
     lines.append(f"Full entry: agt inbox get {entry['id']}")
     return "\n".join(lines) + "\n"

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from markdown_it import MarkdownIt
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, db, grouping, improve, reach, store, topic_graph, topics
+from agent_inbox import artifacts, change_view, changes, db, grouping, improve, reach, store, topic_graph, topics
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT, NOTIFY_CHANNEL
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.frame import QueuedServer, bridged
@@ -680,6 +680,67 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
   .landed .ticks .t2, .answered.landed {{ animation: none; }}
   .node .tw, .bg .tw {{ transition: none; }}
 }}
+/* A change under review (change_view.py): the header on its entry and the diff page. */
+.chg {{ display: grid; gap: 8px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }}
+.chg p {{ margin: 0; }}
+.chg code, .chg-h code, .chg-commits code, .chg-files code, .df-path, .cmt-list code {{
+  font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }}
+.chg-item {{ font-weight: 600; }}
+.chg-filed {{ color: var(--mute); font-weight: 400; }}
+.chg-tree {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }}
+.chg-tree code {{ min-width: 0; }}
+.chg-removed {{ color: var(--mute); }}
+.chg-stats {{ color: var(--mute); font-size: 14px; font-variant-numeric: tabular-nums; }}
+.chg-gone {{ margin: 0; }}
+.add-n {{ color: var(--green-i); font-variant-numeric: tabular-nums; }}
+.del-n {{ color: var(--red-i); font-variant-numeric: tabular-nums; }}
+.chg-h {{ margin: 20px 0 8px; font-size: 17px; line-height: 1.3; }}
+.chg-commits, .chg-files {{ list-style: none; margin: 0 0 16px; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }}
+.chg-commits li, .chg-files li {{ display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 10px 12px; border-top: 1px solid var(--line); }}
+.chg-commits li:first-child, .chg-files li:first-child {{ border-top: 0; }}
+.chg-commits li.on {{ background: var(--blue-t); }}
+.chg-commits a, .chg-files a {{ flex: 1; min-width: 0; }}
+.chg-ago {{ flex: none; color: var(--mute); font-size: 14px; }}
+.df {{ margin: 0 0 16px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }}
+.df > summary {{ display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; background: var(--surf); cursor: pointer; }}
+.df-path {{ flex: 1; min-width: 0; }}
+.df-st {{ color: var(--mute); }}
+.df-n {{ flex: none; font-size: 14px; }}
+.df-note {{ margin: 0; padding: 12px; color: var(--mute); }}
+.df-code {{ overflow-x: auto; }}
+.dt {{ min-width: 100%; border-collapse: collapse; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }}
+.dt td {{ padding: 0 8px; vertical-align: top; }}
+.dt .no {{ width: 1%; min-width: 48px; padding: 0 6px; text-align: right; color: var(--mute); font-variant-numeric: tabular-nums; user-select: none; }}
+.dt .sg {{ width: 1%; padding: 0 4px; text-align: center; user-select: none; }}
+.dt .tx {{ white-space: pre; overflow-wrap: normal; }}
+.dt.prose {{ width: 100%; }}
+.dt.prose .tx {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
+.ln.del {{ background: var(--red-t); }}
+.ln.add {{ background: var(--green-t); }}
+.ln.del .sg {{ color: var(--red-i); }}
+.ln.add .sg {{ color: var(--green-i); }}
+.ln del {{ background: rgb(220 38 38 / .28); color: inherit; text-decoration: none; border-radius: 2px; }}
+.ln ins {{ background: rgb(22 163 74 / .3); color: inherit; text-decoration: none; border-radius: 2px; }}
+.ln.sel > td {{ background-image: linear-gradient(rgb(37 99 235 / .2), rgb(37 99 235 / .2)); }}
+.noeol {{ color: var(--mute); }}
+.lno {{ width: 100%; min-height: 20px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: right; cursor: pointer; }}
+.lno:hover {{ color: var(--link); text-decoration: underline; }}
+.hk td {{ padding: 4px 8px; background: var(--surf); color: var(--mute); white-space: pre; }}
+.fold {{ display: block; width: 100%; min-height: 36px; padding: 6px 12px; border: 0; background: var(--surf); color: var(--link);
+  font: 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: left; cursor: pointer; }}
+/* A comment box or card sits in the table, so it is kept to the visible width and pinned left. */
+.cbox > td, .cmt > td {{ padding: 8px; background: var(--bg); white-space: normal; }}
+.cbox-in, .cmt-in {{ position: sticky; left: 8px; display: grid; gap: 8px; max-width: calc(min(100vw, var(--col)) - 52px);
+  padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--pop);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }}
+.cbox-in p, .cmt-in p {{ margin: 0; }}
+.cbox-at, .cmt-at {{ font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mute); }}
+.cmt-tx {{ white-space: pre-wrap; }}
+.cmt-block {{ margin: 0 0 12px; }}
+.cmt-h {{ margin: 0 0 6px; font-weight: 600; }}
+.cmt-list {{ margin: 0 0 12px; padding-left: 20px; }}
+.cmt-list li {{ margin: 0 0 4px; }}
+.chg-answer {{ margin-top: 24px; }}
 </style>
 </head>
 <body{body}>
@@ -2534,11 +2595,13 @@ def _control_fields(control: dict) -> str:
     return ""
 
 
-def _control_buttons(control: dict) -> str:
+def _control_buttons(control: dict, *, change: bool = False) -> str:
+    """change: the question approves a change under review, so revising is asking for changes."""
     if control.get("type") == "approve":
+        revise = "Request changes" if change else "Revise"
         return (
             '<div class="pair send"><button class="btn primary" type="submit" name="value" value="approve">Approve</button>'
-            '<button class="btn" type="submit" name="value" value="revise">Revise</button></div>'
+            f'<button class="btn" type="submit" name="value" value="revise">{revise}</button></div>'
         )
     return '<div class="send"><button class="btn primary" type="submit">Send answer</button></div>' if control.get("type") else ""
 
@@ -2658,6 +2721,11 @@ def _answered(entry: dict) -> str:
         words = "Delivering to the session" if delivery.get("inflight") else "Sent, waiting to deliver"
         mark, state = f'<span class="sent">{_ticks("sent")}{_esc(words)}</span>', "sent"
     comment = f"<p>{_esc(answer['comment'])}</p>" if answer.get("comment") else ""
+    if answer.get("comments"):
+        lines = "".join(
+            f"<li><code>{_esc(change_view.comment_label(c))}</code> {_esc(c['text'])}</li>" for c in answer["comments"]
+        )
+        comment += f'<ul class="cmt-list">{lines}</ul>'
     via = answer.get("via")
     sent = " · ".join(bit for bit in (f"From {VIA.get(via, via)}" if via else "", _clock(answer.get("at"))) if bit)
     return (
@@ -2883,9 +2951,11 @@ def _entry_page(
     entry: dict, error: str | None = None, frame_origin: str | None = None, counts: tuple[int, int] = (0, 0),
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
     qs: dict | None = None, projects: list[str] = (), intents: list[tuple[str, str]] = (), sort: str = "needs",
-    blocked: list[dict] | None = None, page_host: str | None = None,
+    blocked: list[dict] | None = None, comments: list[dict] | None = None,
+    page_host: str | None = None,
 ) -> str:
     """One entry. sidebar is the feed, shown beside the entry on wide screens only.
+    comments: the line comments drafted on its change, listed above the answer buttons.
     blocked: the other open questions on this one's blocker (store.blocked_with); the answer goes to them too.
 
     qs is the view it was opened in (parse_qs form): the side list, the bar's pills and filters,
@@ -2968,6 +3038,9 @@ def _entry_page(
     )
     if improve_status:
         parts.append(improve_status)
+    change = entry.get("change")
+    if change:
+        parts.append(change_view.header(entry["id"], change, changes.summary(change)))
     review_button, review_saved, review_dialog = _review_box(entry, then)
     origin = (frame_origin or _frame_origin()).rstrip("/")
     items = entry.get("artifacts") or []
@@ -2982,7 +3055,8 @@ def _entry_page(
         parts.append(f'<details class="entry-fold"><summary>Remember the context</summary><div class="md">{context}</div></details>')
     has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
     material = []
-    where = "above" if answering else "below"
+    # A change question keeps its picture above the answer (R-6 of 0177); others move it below.
+    where = "above" if answering and not change else "below"
     if has_frame:
         # The version in the address makes a newer page a new src, which a touched page swaps in place.
         src = f"{origin}/h/{eid}?v={entry.get('html_version') or 0}"
@@ -2991,11 +3065,16 @@ def _entry_page(
             ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
             choices = f' data-choices="{_esc(json.dumps(ids))}"'
             note = f"Click a choice in the picture to pick it {where}. Nothing is sent until you send the answer."
-        material.append(
+        picture = (
             f'<div class="frame"><iframe sandbox="{_frame_sandbox(origin, page_host)}" scrolling="no" src="{_esc(src)}"{choices}'
             f'{_frame_images(entry["id"], items, origin)} title="Agent attachment"></iframe>'
             f"{_frame_fail(entry['id'], items, src, origin)}<p>{_esc(note)}</p></div>"
         )
+        # A change question is judged on its picture too: it stays in the flow, not in Background.
+        if answering and change:
+            parts.append(picture)
+        else:
+            material.append(picture)
     gallery, in_gallery = _gallery(entry["id"], items, origin) if page_html else ("", set())
     material.append(gallery)
     if entry.get("detail"):
@@ -3010,7 +3089,7 @@ def _entry_page(
     background = "".join(material)
     if answering and background:
         background = _background(
-            background, len((entry.get("detail") or "").split()), has_frame, files.count("<li>") + len(in_gallery),
+            background, len((entry.get("detail") or "").split()), has_frame and not change, files.count("<li>") + len(in_gallery),
         )
     else:
         # A report, or a question already answered: the material is the page, in its old place.
@@ -3040,7 +3119,9 @@ def _entry_page(
             closed = " disabled" if delivery.get("reachability") in CLOSED_REACH else ""
             control = entry.get("control") or {}
             ids = [opt.get("id") for opt in control.get("options") or []]
-            if control.get("type") == "approve":
+            if control.get("type") == "approve" and change:
+                hint = "Note (needed to request changes without line comments)"
+            elif control.get("type") == "approve":
                 hint = "Comment (a reason is required to revise)"
             elif control.get("type") == "choice" and "other" not in ids:
                 hint = "Comment (this alone is the reply)"
@@ -3053,11 +3134,12 @@ def _entry_page(
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="more">More info</button>'
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="simpler">Simplify</button>'
                 )
+            drafted = change_view.comment_list(entry["id"], comments or []) if change else ""
             parts.append(
                 f'<form method="post" action="/e/{eid}/answer{then}"><fieldset{closed}><legend>Your answer</legend>'
-                f"{_control_fields(control)}"
+                f"{_control_fields(control)}{drafted}"
                 f'<input class="field" name="comment" placeholder="{hint}" aria-label="Comment">'
-                f"{_control_buttons(control)}</fieldset>"
+                f"{_control_buttons(control, change=bool(change))}</fieldset>"
                 f'<div class="pair clarify">{clarify}{review_button}</div>{review_saved}</form>'
             )
             review_button = ""
@@ -3087,6 +3169,40 @@ def _entry_page(
     parts.append(_on_topic(related or [], vq, label=label))
     parts.append("</main>" + ("</div>" if sidebar is not None else "") + _SCRIPT)
     return "".join(parts)
+
+
+def _change_answer(entry: dict, comments: list[dict]) -> str:
+    """The answer form under the diff, with the line comments listed above its buttons."""
+    control = entry.get("control") or {}
+    delivery = entry.get("delivery") or {}
+    closed = " disabled" if delivery.get("reachability") in CLOSED_REACH else ""
+    hint = "Note (needed to request changes without line comments)" if control.get("type") == "approve" else "Comment (optional)"
+    return (
+        f'{_closed_notice(delivery)}<form class="chg-answer" method="post" action="/e/{_esc(quote(entry["id"]))}/answer">'
+        f'<fieldset{closed}><legend>Your answer</legend>{_control_fields(control)}'
+        f'{change_view.comment_list(entry["id"], comments)}'
+        f'<input class="field" name="comment" placeholder="{hint}" aria-label="Note">'
+        f"{_control_buttons(control, change=True)}</fieldset></form>"
+    )
+
+
+def _change_page(
+    entry: dict, summary: changes.Summary, diff: changes.Diff | None, commit: str | None,
+    comments: list[dict], commenting: bool,
+) -> str:
+    """/e/<id>/change: the branch's commits and diff, line comments while the question is open."""
+    back = (
+        f'<a class="back" href="/e/{_esc(quote(entry["id"]))}"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>Entry</a>'
+    )
+    form = _change_answer(entry, comments) if commenting else ""
+    inner = change_view.body(
+        entry, summary, diff, commit=commit, comments=comments, commenting=commenting, ago=_ago, answer_form=form,
+    )
+    return (
+        _HEAD.format(title=_esc(f"Changes · {entry['title']}"), body=' class="chg-page"')
+        + _bar(back) + f'<main class="chg-main">{inner}</main></body></html>'
+    )
 
 
 TOPIC_CHIP = {"open": ("Open", "blue"), "done": ("Done", "grey"), "parked": ("Parked", "grey"), "forked": ("Not picked up", "amber")}
@@ -3408,6 +3524,14 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and match:
             self._show(match.group(1), 200, None, _query_value(qs, "next"), qs)
             return
+        match = re.fullmatch(r"/e/([^/]+)/change", path)
+        if method == "GET" and match:
+            self._change(unquote(match.group(1)), qs)
+            return
+        match = re.fullmatch(r"/e/([^/]+)/comments", path)
+        if method == "POST" and match:
+            self._comment(unquote(match.group(1)))
+            return
         match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss|review|improve)", path)
         if method == "POST" and match:
             self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"), qs)
@@ -3500,11 +3624,57 @@ class InboxHandler(BaseHTTPRequestHandler):
                 next_id = default_next
             counts, related = tab_counts(conn, project), store.related_entries(conn, entry)
             blocked = store.blocked_with(conn, entry)
+            comments = store.list_comments(conn, entry_id) if entry.get("change") and entry["kind"] == "ask" else []
         self._html(status, _entry_page(
             entry, error, _frame_origin(self.headers.get("Host")), counts, sidebar=listed,
             next_id=next_id, related=related, qs=view, projects=projects, intents=intents, sort=sort,
-            blocked=blocked, page_host=self.headers.get("Host"),
+            blocked=blocked, comments=comments, page_host=self.headers.get("Host"),
         ), cookie=cookie)
+
+    def _change(self, entry_id: str, qs: dict) -> None:
+        """The change's diff page: the whole branch against its target, or ?commit= one of its commits."""
+        with db.connect() as conn:
+            entry_id = store.canonical_id(conn, entry_id)
+            entry = store.get_entry(conn, entry_id)
+            change = entry.get("change")
+            if not change:
+                raise NotFoundError(f"{entry_id} has no change")
+            commit = _query_value(qs, "commit")
+            sha = changes.in_range(change, commit) if commit else None
+            if commit and not sha:
+                raise NotFoundError(f"{commit} is not a commit of this change")
+            open_ask = entry["kind"] == "ask" and entry["state"] == "open"
+            comments = store.list_comments(conn, entry_id) if open_ask else []
+        summary = changes.summary(change)
+        diff = None if summary.missing or summary.base_missing else changes.diff(change, sha)
+        commenting = open_ask and diff is not None and (entry.get("delivery") or {}).get("reachability") != "unreachable"
+        self._html(200, _change_page(entry, summary, diff, sha, comments, commenting))
+
+    def _comment(self, entry_id: str) -> None:
+        """Save, edit or delete one line comment on an open change question; answer with them all."""
+        form = self._form()
+        first = lambda key: (form.get(key) or [""])[0]
+        status, payload = 200, {}
+        try:
+            with db.connect() as conn:
+                entry_id = store.canonical_id(conn, entry_id)
+                if first("action") == "delete":
+                    payload = {"comments": store.delete_comment(conn, entry_id, first("id"))}
+                elif first("action") == "save":
+                    payload = {"comments": store.save_comment(
+                        conn, entry_id, path=first("path"), side=first("side"), start=first("start"),
+                        end=first("end"), commit=first("commit"), text=first("text"), comment_id=first("id") or None,
+                        whole=first("whole") or None,
+                    )}
+                else:
+                    raise ValidationError("action must be save or delete")
+        except ValidationError as exc:
+            status, payload = 400, {"error": str(exc)}
+        except ConflictError as exc:
+            status, payload = 409, {"error": str(exc)}
+        except NotFoundError as exc:
+            status, payload = 404, {"error": str(exc)}
+        self._bytes(status, json.dumps(payload).encode(), "application/json")
 
     def _post_entry(
         self, entry_id: str, action: str, after: str | None = None, qs: dict | None = None,

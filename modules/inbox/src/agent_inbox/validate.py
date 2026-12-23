@@ -76,7 +76,8 @@ def validate_control(control: Any) -> dict:
     return {"type": "approve"}
 
 
-def validate_answer(control: dict, value: Any, comment: str | None) -> Any:
+def validate_answer(control: dict, value: Any, comment: str | None, *, comments: bool = False) -> Any:
+    """comments: the answer carries line comments on a change, which are a revise's reason."""
     ctype = control["type"]
     ids = [o["id"] for o in control.get("options", [])]
     if ctype == "choice":
@@ -102,8 +103,8 @@ def validate_answer(control: dict, value: Any, comment: str | None) -> Any:
         return value
     if value not in ("approve", "revise"):
         raise ValidationError("value must be approve or revise")
-    if value == "revise" and not (comment or "").strip():
-        raise ValidationError("revise needs a reason in --comment")
+    if value == "revise" and not (comment or "").strip() and not comments:
+        raise ValidationError("revise needs a reason in --comment, or line comments on the change")
     return value
 
 
@@ -265,6 +266,9 @@ def validate_request(raw: Any, kind: str, *, script: str | None = None, project:
         "expires_at": _expires(raw.get("expires_at")),
         "topic": topic,
     }
+    if raw.get("change") is not None:
+        from agent_inbox.changes import validate_change
+        out["change"] = validate_change(raw["change"])
     blocker = raw.get("blocker")
     if blocker is not None:
         if kind != "ask":
