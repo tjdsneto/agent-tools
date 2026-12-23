@@ -17,7 +17,7 @@ from psycopg.types.json import Jsonb
 from agent_inbox import artifacts, db, grouping, improve, reach, store, topic_graph, topics
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT, NOTIFY_CHANNEL
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
-from agent_inbox.frame import bridged
+from agent_inbox.frame import QueuedServer, bridged
 
 HISTORY_STATES = ("answered", "delivered", "read", "expired", "withdrawn", "superseded", "undelivered", "archived")
 # Answered questions and read reports are done from the visitor's side; the
@@ -3405,4 +3405,4 @@ class InboxHandler(BaseHTTPRequestHandler):
 def make_server(host: str = "127.0.0.1", port: int | None = None) -> ThreadingHTTPServer:
     if port is None:
         port = int(os.environ.get("INBOX_HTTP_PORT", str(HTTP_PORT)))
-    return ThreadingHTTPServer((host, port), InboxHandler)
+    return QueuedServer((host, port), InboxHandler)
