@@ -1525,6 +1525,8 @@ def _env_origins(name: str) -> list[str]:
 
 
 _LOCAL_HOSTS = ("127.0.0.1", "localhost")
+# The inbox's names from local-sites' Caddy: the Tailnet name and its loopback twin.
+_PRETTY_UI_ORIGINS = ("http://inbox.home", "https://inbox.home", "http://inbox.localhost", "https://inbox.localhost")
 
 
 def _frame_origin(host_header: str | None = None) -> str:
@@ -1532,6 +1534,11 @@ def _frame_origin(host_header: str | None = None) -> str:
     # Pretty Tailnet names via local-sites / dnsmasq (inbox.home → frame.home).
     if host == "inbox.home" or host.endswith(".home"):
         return os.environ.get("INBOX_FRAME_HOME_ORIGIN", "https://frame.home").rstrip("/")
+    # Their loopback twins via local-sites' Caddy (inbox.localhost → frame.localhost). The Claude
+    # browser pane blocks every request a page on a private-network address makes, *.home and the
+    # tailnet host included, and lets loopback names through.
+    if host.endswith(".localhost"):
+        return os.environ.get("INBOX_FRAME_LOCALHOST_ORIGIN", "https://frame.localhost").rstrip("/")
     configured = _env_origins("INBOX_FRAME_ORIGIN")
     if host in _LOCAL_HOSTS:
         # A page opened on this machine gets its frame from this machine. Claude's browser pane
@@ -1564,7 +1571,7 @@ def _frame_sandbox(frame_origin: str, page_host: str | None = None) -> str:
     port = int(os.environ.get("INBOX_HTTP_PORT", str(HTTP_PORT)))
     page = {
         *_env_origins("INBOX_UI_ORIGIN"),
-        f"http://127.0.0.1:{port}", f"http://localhost:{port}", "http://inbox.home", "https://inbox.home",
+        f"http://127.0.0.1:{port}", f"http://localhost:{port}", *_PRETTY_UI_ORIGINS,
         *([page_host] if page_host else []),
     }
     own = set().union(*(_host_ports(o) for o in page))
@@ -1589,8 +1596,7 @@ def _allowed_origins(handler: BaseHTTPRequestHandler) -> set[str]:
     origins = {
         f"http://127.0.0.1:{port}",
         f"http://localhost:{port}",
-        "http://inbox.home",
-        "https://inbox.home",
+        *_PRETTY_UI_ORIGINS,
     }
     origins.update(_env_origins("INBOX_UI_ORIGIN"))
     return origins

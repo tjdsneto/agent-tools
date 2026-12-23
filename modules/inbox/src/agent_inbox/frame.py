@@ -29,6 +29,8 @@ def _ancestors() -> str:
         f"http://localhost:{HTTP_PORT}",
         "http://inbox.home",
         "https://inbox.home",
+        "http://inbox.localhost",
+        "https://inbox.localhost",
     ):
         if origin not in ancestors:
             ancestors.append(origin)
