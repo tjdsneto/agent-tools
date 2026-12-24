@@ -21,7 +21,8 @@ from agent_inbox.ids import code_for_project, format_id, new_id
 from agent_inbox.validate import normalize_source, validate_answer, validate_control, validate_update
 
 ID_ATTEMPTS = 10
-LIST_HIDDEN = ("html", "summary", "detail", "context", "improve")
+# links stay in lists: the Telegram card is built from a listed row and names them.
+LIST_HIDDEN = ("html", "summary", "detail", "context", "improve", "digest")
 NEEDS_BUCKET = (
     "CASE WHEN kind = 'ask' AND state = 'open' THEN 0 "
     "WHEN kind = 'post' AND state = 'unread' THEN 1 ELSE 2 END"
@@ -412,6 +413,9 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "topic_path": row.get("topic_path"),
         "blocker": row.get("blocker"),
         "change": row.get("change"),
+        "links": row.get("links"),
+        "digest": row.get("digest"),
+        "picture": row.get("picture"),
     }
     if row["kind"] == "post":
         entry["class"] = row.get("post_class", "report")
@@ -501,6 +505,7 @@ def create_entry(
         "control": _jsonb(req.get("control")), "source": _jsonb(req.get("source")),
         "expires_at": req.get("expires_at"), "state": state, "topic_path": _jsonb(path),
         "blocker": req.get("blocker"), "change": _jsonb(req.get("change")),
+        "links": _jsonb(req.get("links")), "digest": req.get("digest"), "picture": req.get("picture"),
     }
     # Until the one-time renumber, keep old ids. After merge the CLI already loads this
     # code, while live rows are still `ib-…` and the old service is still running.
@@ -533,10 +538,11 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
         """
         INSERT INTO entries (id, kind, post_class, engine, model, session_id, cwd, project, script, priority, mode,
                              title, summary, context, detail, html, control, source, expires_at, state, topic_path,
-                             asker_identity, blocker, change)
+                             asker_identity, blocker, change, links, digest, picture)
         VALUES (%(id)s, %(kind)s, %(post_class)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
                 %(priority)s, %(mode)s, %(title)s, %(summary)s, %(context)s, %(detail)s, %(html)s, %(control)s,
-                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s, %(change)s)
+                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s, %(change)s,
+                %(links)s, %(digest)s, %(picture)s)
         ON CONFLICT (id) DO NOTHING
         RETURNING id
         """,
@@ -1374,11 +1380,14 @@ def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: li
                 raise ConflictError(_closed_message(row))
         else:
             raise ValidationError(f"{entry_id} cannot be updated")
+        if fields.get("picture") and row["kind"] != "ask":
+            raise ValidationError('only a question takes "picture": a report shows its picture in place')
         if fields:
             assignments = ", ".join(f"{key} = %s" for key in fields)
+            values = [_jsonb(value) if key == "links" else value for key, value in fields.items()]
             conn.execute(
                 f"UPDATE entries SET {assignments}, updated_at = now() WHERE id = %s",
-                (*fields.values(), entry_id),
+                (*values, entry_id),
             )
         body: dict[str, Any] = {"fields": sorted(fields)}
         if fields:

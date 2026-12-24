@@ -183,7 +183,9 @@ class FrameHandler(BaseHTTPRequestHandler):
         except NotFoundError:
             self._bytes(404, b"not found")
             return
-        page = artifacts.render(store.current_html(entry) or "", entry["id"], entry.get("artifacts") or [])
+        items = entry.get("artifacts") or []
+        # With no page of its own the frame draws every file, but not one the text already draws in place.
+        page = artifacts.render(store.current_html(entry) or "", entry["id"], items, artifacts.drawn_inline(entry, items))
         payload = _document(page, bridged(entry))
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

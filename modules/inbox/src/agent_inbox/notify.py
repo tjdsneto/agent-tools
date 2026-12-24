@@ -60,6 +60,9 @@ def card(entry: dict, *, ui: str, tappable: bool = False, settled: bool = False)
         return "\n".join([head, escape(attribution, quote=False), link])
 
     lines = [head, attribution]
+    # The pages to open before answering, each with its address, so the phone can open them from the card.
+    for link in entry.get("links") or []:
+        lines.append(f"• {link['label']}: {link['url']}")
     control = entry.get("control") or {}
     ctype = control.get("type")
     options = control.get("options") or []

@@ -33,7 +33,10 @@ CREATE TABLE IF NOT EXISTS entries (
     blocker       text,
     post_class    text NOT NULL DEFAULT 'report'
                   CHECK (post_class = 'report' OR (post_class = 'activity' AND kind = 'post' AND state <> 'unread')),
-    change        jsonb
+    change        jsonb,
+    links         jsonb,
+    digest        text,
+    picture       text CHECK (picture IN ('asked'))
 );
 
 CREATE INDEX IF NOT EXISTS entries_state ON entries (state);

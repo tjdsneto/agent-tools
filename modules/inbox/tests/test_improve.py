@@ -213,7 +213,7 @@ def test_crafter_launch_args_and_session_brief(conn, http, monkeypatch, tmp_path
     assert "Approve split?" in brief
     assert "### Current context" in brief
     assert "The previous worker crashed after step 1." in brief
-    assert "Only title, summary, context, detail, and html are accepted." in brief
+    assert "Only title, summary, digest, links, picture, context, detail, and html are accepted." in brief
     assert "Why is the current lease broken?" in brief
     assert "Because step 1 clears it." in brief
     assert "Round: 1" in brief or "Improve round: 1" in brief

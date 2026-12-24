@@ -172,6 +172,22 @@ MIGRATIONS = (
         "CREATE INDEX IF NOT EXISTS change_comments_entry ON change_comments (entry_id, id)",
         "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'change_comments_entry'",
     ),
+    # Above the answer (0181): the pages to open, the digested material, and whether the picture is asked about.
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS links jsonb",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'links'",
+    ),
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS digest text",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'digest'",
+    ),
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS picture text CHECK (picture IN ('asked'))",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'picture'",
+    ),
 )
 OPS = """
 CREATE TABLE IF NOT EXISTS ops (

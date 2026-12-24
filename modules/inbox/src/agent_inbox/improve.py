@@ -17,6 +17,7 @@ import psycopg
 
 from agent_inbox import clarity, reach, store, topics
 from agent_inbox.errors import ConflictError, ValidationError
+from agent_inbox.validate import LINK_LABEL_MAX, LINK_NOTE_MAX, MAX_LINKS
 
 MAX_ANA_DOC_CHARS = 6_000
 MAX_HISTORY_ITEMS = 8
@@ -202,12 +203,20 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
         f"- title: {(entry.get('title') or '')[:MAX_ANA_DOC_CHARS]}",
         f"- summary: {(entry.get('summary') or '')[:MAX_ANA_DOC_CHARS]}",
         "",
+        "### Current links (the pages Tiago opens to answer)",
+        json.dumps(entry.get("links") or [], indent=2)[:MAX_HISTORY_CHARS * 2],
+        "",
+        "### Current digest (the material the options act on, shown above the answer)",
+        (entry.get("digest") or "(empty)")[:16_000],
+        "",
         "### Current context",
         (entry.get("context") or "(empty)")[:16_000],
         "",
         "### Current detail",
         (entry.get("detail") or "(empty)")[:16_000],
     ])
+    if entry.get("picture"):
+        lines.extend(["", f'### Current picture placement: "{entry["picture"]}" (the picture shows above the answer)'])
     if entry.get("html"):
         html_text = entry["html"]
         if len(html_text) > 8_000:
@@ -265,8 +274,14 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
     lines.extend([
         "",
         "## Rules and allowed actions",
-        '- Return one JSON object: {"update": {"title": "...", "summary": "...", "context": "...", "detail": "...", "html": "..."}}.',
-        "- The inbox validates and applies the update to this entry. Only title, summary, context, detail, and html are accepted.",
+        '- Return one JSON object: {"update": {"title": "...", "summary": "...", "digest": "...", "links": [...], '
+        '"context": "...", "detail": "...", "html": "..."}}.',
+        "- The inbox validates and applies the update to this entry. Only title, summary, digest, links, picture, "
+        "context, detail, and html are accepted.",
+        f'- `links` is at most {MAX_LINKS} {{"label", "url", "note"}} objects (label up to {LINK_LABEL_MAX} characters, '
+        f'note up to {LINK_NOTE_MAX}, url HTTP(S)). Sending `links` replaces the list: keep every current link unless '
+        "Tiago's feedback asks to drop it, or the rewrite is refused.",
+        '- `"picture": "asked"` shows the picture above the answer, for a question about what it shows.',
         "- Put the background a reader who remembers nothing needs in `context`. Do not open `detail` with a `## Context` heading.",
         # The crafter cannot run check-ask-clarity, so the brief carries the limits it measures.
         f"- Keep the title to {clarity.LIMITS['title_characters']} characters or fewer, one line ending in `?` for a question, "
@@ -434,12 +449,58 @@ def _entry_changed(events: list[dict]) -> bool:
     )
 
 
+_WORD = re.compile(r"[a-z0-9]+")
+# Words and phrases that ask to take something out, in English and Portuguese.
+_DROP_WORDS = frozenset(
+    "drop remove delete cut omit lose without replace swap "
+    "tira tirar tire remova remover apaga apague apagar sem exclui exclua excluir corta corte cortar "
+    "troca troque trocar substitui substitua".split()
+)
+_DROP_PHRASES = ("no need", "not needed", "don't need", "don\u2019t need", "do not need", "get rid", "take out",
+                 "n\u00e3o precisa", "nao precisa")
+
+
+def _asks_to_drop(feedback: str, link: dict) -> bool:
+    """Tiago's feedback asks to drop this link: it says to drop, remove, cut or replace something, and it
+    names the link (a word of its label of 4 or more letters, or its address) or links in general."""
+    text = feedback.casefold()
+    words = set(_WORD.findall(text))
+    if not (words & _DROP_WORDS or any(phrase in text for phrase in _DROP_PHRASES)):
+        return False
+    if words & {"link", "links"} or link["url"].casefold() in text:
+        return True
+    return any(len(word) >= 4 and word in words for word in _WORD.findall(link["label"].casefold()))
+
+
+def dropped_links(row: dict, update: Any, feedback: str | None) -> list[dict]:
+    """The entry's links a rewrite leaves out that Tiago's feedback did not ask to drop.
+
+    A rewrite with no `links` keeps them all, so only a rewrite that sends `links` can drop one."""
+    if not isinstance(update, dict) or "links" not in update:
+        return []
+    kept = {
+        link.get("url") for link in update.get("links") or [] if isinstance(link, dict) and isinstance(link.get("url"), str)
+    }
+    kept = {url.strip() for url in kept}
+    return [
+        link for link in row.get("links") or []
+        if link["url"] not in kept and not (feedback and _asks_to_drop(feedback, link))
+    ]
+
+
 def _apply_result(conn, entry_id: str, row: dict, imp: dict, cur: dict, result: dict) -> str:
     if not improvable(row):
         return _finish(conn, entry_id, imp, "failed", f"entry became {row['state']}")
     if _entry_changed(_events_after(conn, entry_id, int(cur.get("start_seq") or 0))):
         return _finish(conn, entry_id, imp, "failed", "entry changed during the rewrite. Try Improve again.")
     if set(result) == {"update"}:
+        dropped = dropped_links(row, result["update"], cur.get("feedback"))
+        if dropped:
+            names = ", ".join(f'"{link["label"]}"' for link in dropped)
+            return _finish(
+                conn, entry_id, imp, "failed",
+                f"crafter dropped the link {names}; Improve keeps every link unless your feedback asks to drop it",
+            )
         try:
             update = store.update_entry(conn, entry_id, result["update"])
         except ValidationError:
