@@ -208,6 +208,8 @@ def test_a_frame_on_the_pages_own_origin_keeps_no_origin(conn, http, monkeypatch
     ("https://box.example.ts.net:8445", "box.example.ts.net", "", True),
     ("https://frame.home", "inbox.home", "", True),
     ("https://inbox.home", None, "", False),
+    ("https://inbox-frame.localhost", "inbox.localhost", "", True),
+    ("https://inbox.localhost", None, "", False),
     ("http://localhost:8797", None, "", False),
     ("https://box.example.ts.net:8444", None, "https://box.example.ts.net:8444", False),
     ("https://box.example.ts.net:8445", None, "https://box.example.ts.net:8444", True),
@@ -235,12 +237,16 @@ def test_frame_sandbox_never_gives_the_frame_the_pages_origin(frame, page_host, 
     (None, "https://box.example.ts.net:8445", None, "https://box.example.ts.net:8445"),
     (None, "", None, "http://127.0.0.1:8798"),
     ("inbox.home", "https://box.example.ts.net:8445", None, "https://frame.home"),
+    # The loopback twin of inbox.home: its frame stays on a loopback name too.
+    ("inbox.localhost", "https://box.example.ts.net:8445", None, "https://inbox-frame.localhost"),
+    ("INBOX.localhost:443", "", None, "https://inbox-frame.localhost"),
 ])
 def test_the_frame_comes_from_the_machine_the_page_was_opened_on(host, configured, port, expected, monkeypatch):
     from agent_inbox.web import _frame_origin
 
     monkeypatch.setenv("INBOX_FRAME_ORIGIN", configured)
     monkeypatch.delenv("INBOX_FRAME_HOME_ORIGIN", raising=False)
+    monkeypatch.delenv("INBOX_FRAME_LOCALHOST_ORIGIN", raising=False)
     if port:
         monkeypatch.setenv("INBOX_FRAME_PORT", port)
     else:
@@ -263,6 +269,29 @@ def test_a_local_page_frames_from_this_machine_and_a_tailnet_page_from_the_tailn
 
 def test_a_rebound_host_is_refused(conn, http):
     assert _get(http, "/", {"Host": f"evil.example:{http[1]}"})[0] == 403
+
+
+def test_the_localhost_twin_is_the_inboxs_own_name(conn, http, monkeypatch):
+    monkeypatch.delenv("INBOX_FRAME_LOCALHOST_ORIGIN", raising=False)
+    req = validate_request({"title": "Q", "html": "<p>diagram</p>", "control": CHOICE}, "ask")
+    e = store.create_entry(conn, "ask", req, engine="claude", session_id="s-1")
+    status, body = _get(http, f"/e/{e['id']}", {"Host": "inbox.localhost"})
+    assert status == 200
+    assert f'src="https://inbox-frame.localhost/h/{e["id"]}?v=' in body
+    assert 'sandbox="allow-scripts allow-popups allow-same-origin"' in body
+    status, _, _ = _post(
+        http, f"/e/{e['id']}/answer", "value=b",
+        {"Host": "inbox.localhost", "Origin": "https://inbox.localhost", "Sec-Fetch-Site": "same-origin"},
+    )
+    assert status == 303
+    assert store.get_entry(conn, e["id"])["answer"]["value"] == "b"
+
+
+def test_the_localhost_frame_origin_can_be_configured(monkeypatch):
+    from agent_inbox.web import _frame_origin
+
+    monkeypatch.setenv("INBOX_FRAME_LOCALHOST_ORIGIN", "https://pictures.localhost/")
+    assert _frame_origin("inbox.localhost") == "https://pictures.localhost"
 
 
 def test_the_form_cannot_choose_its_surface(conn, http):
