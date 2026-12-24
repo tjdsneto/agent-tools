@@ -1,0 +1,219 @@
+{
+  "cli": "2026.12.23-045d656",
+  "surface": "interactive PTY, standalone workspace /Users/tjdsneto/cursor-0159-ws",
+  "rows": [
+    {
+      "row": "inactive",
+      "conversation_id": "39aa25c9-8d30-49c9-8d27-eee6ab59ccbf",
+      "entry_id": null,
+      "marker": "INBOX_INACTIVE_0159",
+      "stop_outcomes": [
+        {
+          "at": 1798088063.336271,
+          "conversation_id": "39aa25c9-8d30-49c9-8d27-eee6ab59ccbf",
+          "outcome": "inactive"
+        }
+      ],
+      "hooks": [
+        {
+          "at": "2026-12-24T04:54:14.509895+00:00",
+          "event": "beforeSubmitPrompt",
+          "status": null,
+          "cursor_version": "2026.12.23-045d656"
+        },
+        {
+          "at": "2026-12-24T04:54:23.299787+00:00",
+          "event": "stop",
+          "status": "completed",
+          "cursor_version": "2026.12.23-045d656"
+        }
+      ],
+      "receipts": [],
+      "turn": {
+        "started": "2026-12-24T04:54:09.957253+00:00",
+        "ended": "2026-12-24T04:55:40.263192+00:00",
+        "marker_seen": true
+      }
+    },
+    {
+      "row": "budget",
+      "conversation_id": "da2b656a-cff5-4da9-ab90-cb791fe07243",
+      "entry_id": "at-q13",
+      "marker": "INBOX_NOANSWER_0159",
+      "stop_outcomes": [
+        {
+          "at": 1798088907.941699,
+          "conversation_id": "da2b656a-cff5-4da9-ab90-cb791fe07243",
+          "outcome": "rearm"
+        },
+        {
+          "at": 1798088916.5425348,
+          "conversation_id": "da2b656a-cff5-4da9-ab90-cb791fe07243",
+          "outcome": "rearm"
+        },
+        {
+          "at": 1798088923.481958,
+          "conversation_id": "da2b656a-cff5-4da9-ab90-cb791fe07243",
+          "outcome": "rearm"
+        },
+        {
+          "at": 1798088929.6457222,
+          "conversation_id": "da2b656a-cff5-4da9-ab90-cb791fe07243",
+          "outcome": "rearm"
+        },
+        {
+          "at": 1798088934.650911,
+          "conversation_id": "da2b656a-cff5-4da9-ab90-cb791fe07243",
+          "outcome": "budget-ended"
+        }
+      ],
+      "hooks": [
+        {
+          "at": "2026-12-24T05:08:16.020614+00:00",
+          "event": "beforeSubmitPrompt",
+          "status": null,
+          "cursor_version": "2026.12.23-045d656"
+        },
+        {
+          "at": "2026-12-24T05:08:25.599588+00:00",
+          "event": "stop",
+          "status": "completed",
+          "cursor_version": "2026.12.23-045d656"
+        },
+        {
+          "at": "2026-12-24T05:08:33.616070+00:00",
+          "event": "stop",
+          "status": "completed",
+          "cursor_version": "2026.12.23-045d656"
+        },
+        {
+          "at": "2026-12-24T05:08:41.286702+00:00",
+          "event": "stop",
+          "status": "completed",
+          "cursor_version": "2026.12.23-045d656"
+        },
+        {
+          "at": "2026-12-24T05:08:47.444382+00:00",
+          "event": "stop",
+          "status": "completed",
+          "cursor_version": "2026.12.23-045d656"
+        },
+        {
+          "at": "2026-12-24T05:08:52.998884+00:00",
+          "event": "stop",
+          "status": "completed",
+          "cursor_version": "2026.12.23-045d656"
+        }
+      ],
+      "receipts": [
+        "da2b656a-cff5-4da9-ab90-cb791fe07243.json"
+      ],
+      "listener": {
+        "entry_id": "at-q13",
+        "armed_at": 1798088886.3876429,
+        "deadline": 1798088934.3876429,
+        "dsn": "host=localhost port=5433 dbname=agent_inbox_test_0159"
+      },
+      "turn": {
+        "started": "2026-12-24T05:08:06.389084+00:00",
+        "ended": "2026-12-24T05:09:46.885426+00:00",
+        "marker_seen": true
+      }
+    },
+    {
+      "row": "down",
+      "conversation_id": "f7e95aba-fc62-437b-b42b-d677fc56f1f3",
+      "entry_id": "at-q10",
+      "marker": "INBOX_DOWN_0159",
+      "stop_outcomes": [
+        {
+          "at": 1798088382.943694,
+          "conversation_id": "f7e95aba-fc62-437b-b42b-d677fc56f1f3",
+          "outcome": "inbox-unavailable"
+        }
+      ],
+      "hooks": [
+        {
+          "at": "2026-12-24T04:59:33.631949+00:00",
+          "event": "beforeSubmitPrompt",
+          "status": null,
+          "cursor_version": "2026.12.23-045d656"
+        },
+        {
+          "at": "2026-12-24T04:59:41.980170+00:00",
+          "event": "stop",
+          "status": "completed",
+          "cursor_version": "2026.12.23-045d656"
+        }
+      ],
+      "receipts": [
+        "f7e95aba-fc62-437b-b42b-d677fc56f1f3.json"
+      ],
+      "listener": {
+        "entry_id": "at-q10",
+        "armed_at": 1798088367.199789,
+        "deadline": 1798088427.199789,
+        "dsn": "host=127.0.0.1 port=1 dbname=agent_inbox_test_0159_down connect_timeout=1"
+      },
+      "turn": {
+        "started": "2026-12-24T04:59:27.200748+00:00",
+        "ended": "2026-12-24T05:00:57.491209+00:00",
+        "marker_seen": true
+      }
+    },
+    {
+      "row": "duplicate",
+      "conversation_id": "8881af30-667a-4701-8d64-5f3cff66b156",
+      "entry_id": "at-q8",
+      "marker": "INBOX_DUP_0159",
+      "stop_outcomes": [
+        {
+          "at": 1798087921.5896719,
+          "conversation_id": "8881af30-667a-4701-8d64-5f3cff66b156",
+          "outcome": "delivered"
+        },
+        {
+          "at": 1798087925.834792,
+          "conversation_id": "8881af30-667a-4701-8d64-5f3cff66b156",
+          "outcome": "duplicate"
+        }
+      ],
+      "hooks": [
+        {
+          "at": "2026-12-24T04:51:53.878220+00:00",
+          "event": "beforeSubmitPrompt",
+          "status": null,
+          "cursor_version": "2026.12.23-045d656"
+        },
+        {
+          "at": "2026-12-24T04:51:59.756906+00:00",
+          "event": "stop",
+          "status": "completed",
+          "cursor_version": "2026.12.23-045d656"
+        },
+        {
+          "at": "2026-12-24T04:52:05.807312+00:00",
+          "event": "stop",
+          "status": "completed",
+          "cursor_version": "2026.12.23-045d656"
+        }
+      ],
+      "receipts": [
+        "8881af30-667a-4701-8d64-5f3cff66b156.at-q8.consumed",
+        "8881af30-667a-4701-8d64-5f3cff66b156.json"
+      ],
+      "receipt_exists": true,
+      "listener": {
+        "entry_id": "at-q8",
+        "armed_at": 1798087908.825186,
+        "deadline": 1798087948.825186,
+        "dsn": "host=localhost port=5433 dbname=agent_inbox_test_0159"
+      },
+      "turn": {
+        "started": "2026-12-24T04:51:49.279471+00:00",
+        "ended": "2026-12-24T04:53:09.502836+00:00",
+        "marker_seen": true
+      }
+    }
+  ]
+}

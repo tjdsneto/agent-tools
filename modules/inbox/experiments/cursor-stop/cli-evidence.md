@@ -1,49 +1,56 @@
 # Cursor Stop hook CLI evidence
 
-- Installed Cursor Agent CLI `2026.12.15-99da7c2` from `cursor-agent about` (2026-12-18).
-- Installed Cursor IDE `3.35.5` from the application bundle (version only; no IDE Stop turns in this item).
+- Installed Cursor Agent CLI `2026.12.23-045d656` from `cursor-agent about` (2026-12-24).
+- Earlier print-mode matrix used CLI `2026.12.15-99da7c2` (2026-12-18).
 - [Upstream Stop hook revision `3ff20741cee33da15560d15c526e8908012864af`](https://github.com/udah1/cursor-chat-bridge/blob/3ff20741cee33da15560d15c526e8908012864af/hooks/bridge-stop.mjs).
 
-## Finding (2026-12-18 live runs)
+## Finding (2026-12-24 interactive CLI)
 
-On this CLI build, **project-level hooks load in print mode, but `stop` never runs.**
+Print mode (`cursor-agent -p`) still never fires `stop` on CLI `2026.12.23-045d656`. An unattended interactive TUI in a PTY does fire `stop`. The four Inbox outcomes below were recorded from those live Stop events against this worktree's `stop.py`.
 
-Control probes in a disposable workspace under `.ana/tmp/worker/0159-cli/` (project `.cursor/hooks.json`):
+The disposable workspace was a standalone git checkout at `/Users/tjdsneto/cursor-0159-ws`, outside the agent-tools tree, because a nested workspace under the repo loaded user hooks without writing that folder's project `.cursor/hooks.json`. Turns used the versioned Cursor binary (`node` + `index.js`) with `CURSOR_CLI=1`, so PATH did not hand the session to Grok Build.
 
-| Hook | `cursor-agent --trust -p` | Notes |
-| --- | --- | --- |
-| `preToolUse` / `postToolUse` | Fires when the turn uses a tool | Confirmed with `echo canary0159` |
-| `sessionEnd` | Fires on every completed print-mode turn | `final_status: completed` |
-| `stop` | **Never fires** | Probe log has no `EVENT=stop`; experiment `stop.ndjson` stays empty |
+Inbox asks used the current project ids (`at-q8`, `at-q10`, `at-q13`). `stop.py` now accepts those ids as well as the older `ib-` form. A no-answer window also needs a short process slack after `agt inbox poll`: killing the poll at the remaining wait turned re-arm into `inbox-unavailable`.
 
-This matches Cursor staff / third-party notes that print/headless mode skips `stop` (and `beforeSubmitPrompt`). A peer consult on this run also found no unattended path (ACP / `persist` / cloud worker also skip `stop`). Stop is expected on IDE Agent chat and on an **attended** interactive CLI turn that actually completes — not on unattended `-p` automation.
+The four successful rows are also in [cli-traces-20261224.json](cli-traces-20261224.json). Raw PTY transcripts and hook logs stay under `.ana/tmp/worker/0159/live-20261224/` in the main project (scratch, not this branch). Hook payloads in that scratch redact `user_email`.
 
-Interactive attempts under `script` / `expect` with a prompt argv exited in about one second with `sessionEnd` (`model: unknown`, no transcript) and no `stop`. They did not produce a real completed turn.
+## Matrix rows (interactive PTY, real `stop.py` wired)
 
-## Matrix rows (print mode, real `stop.py` wired)
+| Row | Conversation id | Inbox entry | Marker | Stop outcomes | Timestamps (UTC) | Hook / CLI excerpt |
+| --- | --- | --- | --- | --- | --- | --- |
+| Inactive listener | `39aa25c9-8d30-49c9-8d27-eee6ab59ccbf` | none | `INBOX_INACTIVE_0159` | `inactive` | 2026-12-24T04:54:09 → 04:55:40; Stop 04:54:23 | `stop` `status: completed`. `stop.py` outcome `inactive`. No follow-up. No receipt. |
+| No answer through budget | `da2b656a-cff5-4da9-ab90-cb791fe07243` | `at-q13` | `INBOX_NOANSWER_0159`, then `INBOX_WAIT_0077` | `rearm` ×4, then `budget-ended` | armed 05:08:06, deadline +48s; Stop 05:08:25 / 33 / 41 / 47 `rearm`; Stop 05:08:52 `budget-ended` | Re-arm prompt `Inbox experiment: end this turn with INBOX_WAIT_0077`. Final Stop returned `{}`. No receipt. |
+| Inbox unavailable | `f7e95aba-fc62-437b-b42b-d677fc56f1f3` | `at-q10` | `INBOX_DOWN_0159` | `inbox-unavailable` | 2026-12-24T04:59:27 → 05:00:57; Stop 04:59:41 | Marker DSN `host=127.0.0.1 port=1`. `stop.py` outcome `inbox-unavailable`. No follow-up. |
+| Duplicate answer | `8881af30-667a-4701-8d64-5f3cff66b156` | `at-q8` | `INBOX_DUP_0159`, then `INBOX_DUP_FOLLOWUP_0159` | `delivered`, then `duplicate` | 2026-12-24T04:51:49 → 04:53:09; Stop 04:51:59 `delivered`; Stop 04:52:05 `duplicate` | Answer delivered once. Receipt `8881af30-….at-q8.consumed` exists. Second Stop returned `{}`. |
 
-Disposable workspace: `.ana/tmp/worker/0159-cli/matrix-ws` with hooks pointing at this worktree's `stop.py` and a probe logger. Runtime: `.ana/tmp/worker/0159-cli/runtime-matrix`. Raw logs kept under `.ana/tmp/worker/0159-evidence/logs/` (and the run scratch `0159-cli/logs/`).
+Example Stop payload (inactive row, email redacted):
 
-Harmless reply markers were observed on stdout. **`stop.py` was never invoked** (empty `stop.ndjson` for every row), so Inbox entry ids and re-arm / duplicate / unavailable outcomes could not be observed through the Stop path. Disposable Inbox asks for the armed rows failed separately (`agt inbox ask --script` required a `source` or `topic`); that did not matter for Stop, which never ran.
+```text
+{"conversation_id":"39aa25c9-8d30-49c9-8d27-eee6ab59ccbf","hook_event_name":"stop",
+ "status":"completed","cursor_version":"2026.12.23-045d656",
+ "workspace_roots":["/Users/tjdsneto/cursor-0159-ws"],
+ "user_email":"<redacted>"}
+```
+
+Example `stop.py` stderr line (budget final exit):
+
+```text
+{"at": 1798088934.650911, "conversation_id": "da2b656a-cff5-4da9-ab90-cb791fe07243", "outcome": "budget-ended"}
+```
+
+Print-mode probe on the same 2026-12-24 CLI still produced `sessionStart` / `sessionEnd` and no `stop`. That path remains historical for this item.
+
+## Finding (2026-12-18 print mode)
+
+On CLI `2026.12.15-99da7c2`, **project-level hooks load in print mode, but `stop` never runs.** Control probes: `preToolUse` / `postToolUse` fire when a turn uses a tool; `sessionEnd` fires on every completed print-mode turn; `stop` never fires.
 
 | Row | Conversation id | Marker on stdout | Timestamps (UTC) | Hook / CLI excerpt |
 | --- | --- | --- | --- | --- |
-| Inactive listener | `49c79552-d241-4422-95e8-423e71c2d4b6` | `INBOX_INACTIVE_0159` | 2026-12-18T23:48:31 → 23:48:40 | CLI exit 0. Hooks: `sessionEnd` only. `stop.ndjson` empty. No listener marker. |
-| No answer through budget | `f353191f-40e9-4cf6-b43b-b214e55421ed` | `INBOX_NOANSWER_0159` | 2026-12-18T23:48:42 → 23:48:58 | CLI exit 0. Hooks: `sessionEnd` only. Marker file was written under the runtime dir; `stop.py` never read it. |
-| Inbox unavailable | `a84afd92-97f2-47ac-b431-3054deeead68` | `INBOX_DOWN_0159` | 2026-12-18T23:49:00 → 23:49:09 | CLI exit 0. Hooks: `sessionEnd` only. Marker used a dead DSN; unused because Stop did not run. |
-| Duplicate answer | `5f866d17-2099-48c3-9dc7-65ebead92420` | `INBOX_DUP_0159` | 2026-12-18T23:49:12 → 23:49:26 | CLI exit 0. Hooks: `sessionEnd` only. No Stop delivery / second-invocation suppression observed. |
-
-Example `sessionEnd` payload (inactive row):
-
-```text
-2026-12-18T23:48:39+0000 EVENT=sessionEnd
-{"conversation_id":"49c79552-d241-4422-95e8-423e71c2d4b6","hook_event_name":"sessionEnd",
- "final_status":"completed","cursor_version":"2026.12.15-99da7c2",
- "workspace_roots":[".../0159-cli/matrix-ws"], ...}
-```
-
-Earlier offline attempt (2026-12-07, CLI `2026.12.04-3564be9`) failed before any turn with `[unavailable] getaddrinfo ENOTFOUND api2.cursor.sh`. That row is historical only.
+| Inactive listener | `49c79552-d241-4422-95e8-423e71c2d4b6` | `INBOX_INACTIVE_0159` | 2026-12-18T23:48:31 → 23:48:40 | CLI exit 0. Hooks: `sessionEnd` only. `stop.ndjson` empty. |
+| No answer through budget | `f353191f-40e9-4cf6-b43b-b214e55421ed` | `INBOX_NOANSWER_0159` | 2026-12-18T23:48:42 → 23:48:58 | CLI exit 0. Hooks: `sessionEnd` only. |
+| Inbox unavailable | `a84afd92-97f2-47ac-b431-3054deeead68` | `INBOX_DOWN_0159` | 2026-12-18T23:49:00 → 23:49:09 | CLI exit 0. Hooks: `sessionEnd` only. |
+| Duplicate answer | `5f866d17-2099-48c3-9dc7-65ebead92420` | `INBOX_DUP_0159` | 2026-12-18T23:49:12 → 23:49:26 | CLI exit 0. Hooks: `sessionEnd` only. |
 
 ## Cleanup
 
-Removed the disposable probe and matrix workspaces, runtime marker dirs, and expect drivers under `.ana/tmp/worker/0159-cli/`. Dropped `agent_inbox_test_0159`. Left evidence logs under `.ana/tmp/worker/0159-evidence/logs/`. The main checkout was not given a project hook file; `git status` on main stayed clean of experiment config.
+After the traces: drop disposable Inbox database `agent_inbox_test_0159`; remove `/Users/tjdsneto/cursor-0159-ws/.cursor/hooks.json` and the runtime markers; leave scratch logs under `.ana/tmp/worker/0159/`. The main checkout still has no project `.cursor/hooks.json`.

@@ -55,8 +55,9 @@ It uses the existing `agt inbox poll` command and requires macOS or Linux with P
 
 ## Experiment result
 
-See [CLI evidence](cli-evidence.md) for installed versions and the 2026-12-18 live print-mode
-matrix. On Cursor Agent CLI `2026.12.15-99da7c2`, project hooks load in `-p` mode (`sessionEnd`,
-tool hooks) but **`stop` never fires**, so the Inbox Stop prototype is not exercised from
-unattended CLI. Live Stop proof belongs on IDE Agent chat (item 0078) or an attended interactive
-CLI turn. The test suite still covers the hook-to-Inbox integration against the test store.
+See [CLI evidence](cli-evidence.md) for installed versions and the live matrices. On Cursor
+Agent CLI `2026.12.15-99da7c2` and `2026.12.23-045d656`, project hooks load in `-p` mode
+(`sessionEnd`, tool hooks) but **`stop` never fires**. An unattended interactive TUI in a PTY
+does fire `stop`. The 2026-12-24 matrix records inactive, budget re-arm then exit, Inbox
+unavailable, and duplicate-answer suppression from those live Stop events. The test suite
+covers the hook-to-Inbox integration against the test store, including a live no-answer re-arm.
