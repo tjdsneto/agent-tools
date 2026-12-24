@@ -591,6 +591,7 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 ### Change header
 - **Where:** on an entry with `change`, under the chip line and before the summary. A bordered panel (Hairline border, 12px radius, 12px 14px padding, 8px between lines).
 - **Lines:** the item as a link, "0150 · title", with "· filed 2026-12-15" in Grey Meta; `branch → base` in mono; the worktree path in mono with a 44px secondary "Open in Cursor" button (a `cursor://file/<path>` link; `INBOX_IDE=vscode` makes it "Open in VS Code"); "2 commits · 2 files · +A −R" in 14px Grey Meta with the counts in Green and Red ink; and a secondary "View changes" button to the diff page. A worktree folder that is gone shows its path and "(removed)", with no button.
+- **Counted from:** the commit the branch left its target from, stored with the change as `fork` when the entry is made. So the commits and the diff stay the same after the branch is merged. An entry made before `fork` existed counts from the target as it is now; when its head is already in the target, from where the target stood before the merge that brought it in (that merge's first parent).
 - **Gone:** when the head commit (or the target) is no longer in the repository, the counts and the button give way to one amber notice: "The commit abc1234 is no longer in agent-tools, so the diff can't be shown." Never an empty diff.
 
 ### Diff page

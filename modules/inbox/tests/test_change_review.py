@@ -377,3 +377,67 @@ def test_the_cli_takes_change_in_the_request_and_get_shows_the_comments(inbox_db
     stdin(monkeypatch, {"title": "Done", "change": fx.field(repo="/etc")})
     assert main(["post", "--script", "nightly"]) == EXIT_USAGE
     assert "change.repo" in capsys.readouterr().err
+
+
+# 0190: a change keeps its commits and diff after its branch is merged.
+def _merge_branch(fx) -> str:
+    """Merge tn/x into main with a merge commit, as the shipper does, then add one more commit on main."""
+    git(fx.repo, "merge", "-q", "--no-ff", "-m", "Merge tn/x", "tn/x")
+    merge = git(fx.repo, "rev-parse", "HEAD")
+    (fx.repo / "d.txt").write_text("after the merge\n")
+    git(fx.repo, "add", "d.txt")
+    git(fx.repo, "commit", "-q", "-m", "M3: after the merge")
+    return merge
+
+
+def _report_without_fork(conn, fx) -> dict:
+    """An entry as stored before 0190: its change has no fork."""
+    req = validate_request({"title": "0150 finished", "summary": "Done.", "change": fx.field()}, "post")
+    req["change"].pop("fork")
+    return store.create_entry(conn, "post", req, engine="claude", session_id="s-1")
+
+
+def test_a_new_change_keeps_the_commit_its_branch_left_from(conn, fx):
+    assert changes.validate_change(fx.field())["fork"] == fx.base_sha
+    entry = _post_report(conn, fx.field())
+    assert entry["change"]["fork"] == fx.base_sha
+    _merge_branch(fx)
+    # Posted after the merge, it still finds where the branch left main.
+    assert changes.validate_change(fx.field())["fork"] == fx.base_sha
+
+
+def test_a_merged_branch_keeps_its_commits_and_diff(conn, http, fx):
+    with_fork = _post_report(conn, fx.field())
+    without_fork = _report_without_fork(conn, fx)
+    assert "fork" not in without_fork["change"]
+    merge = _merge_branch(fx)
+    for entry in (with_fork, without_fork):
+        summary = changes.summary(entry["change"])
+        assert [c.sha for c in summary.commits] == [fx.c2, fx.c1], entry["change"]
+        assert sorted(f.path for f in summary.files) == ["a.py", "b.md"]
+        status, body = _get(http, f"/e/{entry['id']}/change")
+        assert status == 200
+        assert "No changes on this branch." not in body
+        commits = re.search(r'<ol class="chg-commits">.*?</ol>', body, re.S).group(0)
+        assert fx.c1[:7] in commits and fx.c2[:7] in commits
+        assert merge[:7] not in commits and fx.m2[:7] not in commits
+        files = re.search(r'<ul class="chg-files">.*?</ul>', body, re.S).group(0)
+        assert "a.py" in files and "b.md" in files and "c.txt" not in files and "d.txt" not in files
+        assert NEW_SENTENCE.split()[-1] in html.unescape(body)
+        status, one = _get(http, f"/e/{entry['id']}/change?commit={fx.c1}")
+        assert status == 200
+        assert re.findall(r'data-new-path="([^"]*)"', one) == ["a.py"]
+
+
+def test_a_fast_forward_keeps_the_diff_only_with_a_stored_fork(conn, http, fx):
+    # A fast-forward leaves no merge commit to show where main stood. An entry made before the
+    # merge has its fork and keeps its diff; one with no fork shows what it showed before 0190.
+    kept = _post_report(conn, fx.field())
+    old = _report_without_fork(conn, fx)
+    git(fx.repo, "reset", "-q", "--hard", fx.base_sha)
+    git(fx.repo, "merge", "-q", "--ff-only", "tn/x")
+    assert [c.sha for c in changes.summary(kept["change"]).commits] == [fx.c2, fx.c1]
+    _, body = _get(http, f"/e/{kept['id']}/change")
+    assert "No changes on this branch." not in body
+    _, body = _get(http, f"/e/{old['id']}/change")
+    assert "No changes on this branch." in body
