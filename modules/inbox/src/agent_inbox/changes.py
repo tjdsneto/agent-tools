@@ -221,6 +221,42 @@ def commits(repo: str, base: str, head: str) -> list[Commit]:
     return rows
 
 
+@dataclass
+class CommitSize:
+    files: int
+    added: int
+    removed: int
+
+
+def commit_sizes(change: dict) -> dict[str, CommitSize]:
+    """Each of the change's commits' own size, by full hash: the files it changes and its added and
+    removed lines, measured as its diff is shown (against its first parent). A binary file counts as a
+    file with no lines. One git call for the whole branch; empty when the change cannot be read."""
+    repo = _usable(change)
+    if repo is None:
+        return {}
+    head, base = resolve(repo, change["head"]), resolve(repo, change["base"])
+    if not head or not base:
+        return {}
+    out = _git(
+        repo, "log", "--no-color", "--numstat", "-M", "--diff-merges=first-parent", "--format=%x00%H",
+        "--end-of-options", f"{base}..{head}", "--",
+    )
+    sizes: dict[str, CommitSize] = {}
+    size = None
+    for line in (out or "").splitlines():
+        if line.startswith("\x00"):
+            size = sizes.setdefault(line[1:], CommitSize(0, 0, 0))
+            continue
+        parts = line.split("\t")
+        if size is None or len(parts) < 3:
+            continue
+        size.files += 1
+        size.added += int(parts[0]) if parts[0].isdigit() else 0
+        size.removed += int(parts[1]) if parts[1].isdigit() else 0
+    return sizes
+
+
 def _numstat(repo: str, *revs: str) -> list[FileStat]:
     out = _git(repo, "diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--end-of-options", *revs, "--")
     if out is None:

@@ -47,6 +47,9 @@ SORT_COOKIE = "ib_sort"
 DIFF_VIEWS = ("unified", "split")
 DIFF_VIEW_COOKIE = "ib_diff_view"
 DIFF_FILES_COOKIE = "ib_diff_files"
+# An entry with a change has two more tabs than Entry: their paths under /e/<id>, and their page titles.
+TAB_PATHS = {"commits": "/commits", "changes": "/change"}
+TAB_TITLES = {"commits": "Commits", "changes": "Changes"}
 # The filters and view controls a link carries from the feed to an entry and back.
 VIEW_KEYS = ("activity", "kind", "state", "history", "project", "engine", "intent", "group", "sort")
 # The bar's project picker scopes every view. A cookie, like Group by, so it holds across tabs, pages and reloads.
@@ -702,9 +705,24 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
 .chg-commits, .chg-files {{ list-style: none; margin: 0 0 16px; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }}
 .chg-commits li, .chg-files li {{ display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 10px 12px; border-top: 1px solid var(--line); }}
 .chg-commits li:first-child, .chg-files li:first-child {{ border-top: 0; }}
-.chg-commits li.on {{ background: var(--blue-t); }}
-.chg-commits a, .chg-files a {{ flex: 1; min-width: 0; }}
+.chg-files a {{ flex: 1; min-width: 0; }}
 .chg-ago {{ flex: none; color: var(--mute); font-size: 14px; }}
+/* The Commits tab's rows, each a link to its commit's diff, and the row above that diff that steps
+   between the commits (0195). */
+.crows li {{ display: block; padding: 0; }}
+.crow {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 44px; padding: 11px 12px;
+  color: var(--ink); text-decoration: none; }}
+.crow:hover {{ background: var(--surf); }}
+.crow code {{ flex: none; color: var(--mute); }}
+.crow-s {{ flex: 1 1 16em; min-width: 0; font-weight: 550; overflow-wrap: anywhere; }}
+.crow-m {{ flex: none; color: var(--mute); font-size: 14px; font-variant-numeric: tabular-nums; }}
+.cnav {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 4px; }}
+.cnav svg {{ flex: none; width: 18px; height: 18px; }}
+.cnav-all {{ display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }}
+.cnav-pos {{ margin-right: auto; color: var(--mute); font-size: 14px; font-variant-numeric: tabular-nums; }}
+.cnav-step {{ gap: 6px; padding: 0 12px; }}
+.cnav-step[aria-disabled="true"] {{ color: var(--mute); opacity: .55; cursor: default; }}
+.cnav-step[aria-disabled="true"]:hover {{ background: none; }}
 .df {{ margin: 0 0 16px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }}
 .df > summary {{ display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; background: var(--surf); cursor: pointer; }}
 .df-path {{ flex: 1; min-width: 0; }}
@@ -3039,11 +3057,12 @@ def _entry_page(
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
     qs: dict | None = None, projects: list[str] = (), intents: list[tuple[str, str]] = (), sort: str = "needs",
     blocked: list[dict] | None = None, comments: list[dict] | None = None,
-    page_host: str | None = None, changes_tab: str | None = None,
+    page_host: str | None = None, tab: str = "entry", tab_html: str | None = None,
 ) -> str:
     """One entry. sidebar is the feed, shown beside the entry on wide screens only.
-    changes_tab: the Changes tab's content (change_view.body); the page then shows it under the tabs
-    instead of the entry's own material, with the feed list hidden at first on a wide screen.
+    tab is the entry tab shown: entry, commits or changes (only for an entry with a change). tab_html is
+    the Commits or Changes tab's content (change_view.commits_body or body); the page then shows it under
+    the tabs instead of the entry's own material. On Changes the feed list starts hidden on a wide screen.
     comments: the line comments drafted on its change, listed above the answer buttons.
     blocked: the other open questions on this one's blocker (store.blocked_with); the answer goes to them too.
 
@@ -3070,7 +3089,7 @@ def _entry_page(
     else:
         kind = "Question" if entry.get("priority") == "urgent" else "Normal priority"
     body = ' class="entry split"' if sidebar is not None else ' class="entry"'
-    if changes_tab is not None:
+    if tab == "changes":
         # The Changes tab gives the diff the width: the list starts hidden (the pane script keeps that per tab).
         body = ' class="entry split chg-tab pane-collapsed"' if sidebar is not None else ' class="entry chg-tab"'
     base = f"/e/{quote(entry['id'])}"
@@ -3085,7 +3104,7 @@ def _entry_page(
     tabs, filters = _nav(qs or {}, intents, sort=sort, base=base, counts=counts)
     tools = filters + (_PANE_TOGGLE if sidebar is not None else "") + drop + _step(next_id, vq)
     picker = _project_picker(qs or {}, projects, base)
-    title = f"Changes · {entry['title']}" if changes_tab is not None else entry["title"]
+    title = f"{TAB_TITLES[tab]} · {entry['title']}" if tab in TAB_TITLES else entry["title"]
     parts = [_HEAD.format(title=_esc(title), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
     if sidebar is not None and not any(row["id"] == entry["id"] for row in listed):
@@ -3134,9 +3153,9 @@ def _entry_page(
     change = entry.get("change")
     if change:
         summary = changes.summary(change)
-        parts.append(change_view.tabs(entry["id"], "changes" if changes_tab is not None else "entry", summary, _view(qs or {})))
-        if changes_tab is not None:
-            parts.append(changes_tab)
+        parts.append(change_view.tabs(entry["id"], tab, summary, _view(qs or {})))
+        if tab_html is not None:
+            parts.append(tab_html)
             parts.append(improve_dialog)
             parts.append("</main>" + ("</div>" if sidebar is not None else "") + _SCRIPT)
             return "".join(parts)
@@ -3285,6 +3304,14 @@ def _change_answer(entry: dict, comments: list[dict], then: str = "") -> str:
         f'<input class="field" name="comment" placeholder="{hint}" aria-label="Note">'
         f"{_control_buttons(control, change=True)}</fieldset></form>"
     )
+
+
+def _commits_tab(entry: dict, qs: dict) -> str:
+    """The Commits tab's content: the change's commits, each with its own size."""
+    change = entry["change"]
+    summary = changes.summary(change)
+    sizes = {} if summary.missing or summary.base_missing else changes.commit_sizes(change)
+    return change_view.commits_body(entry, summary, sizes, ago=_ago, keep=_view(qs))
 
 
 def _changes_tab(
@@ -3630,9 +3657,10 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and match:
             self._show(match.group(1), 200, None, _query_value(qs, "next"), qs)
             return
-        match = re.fullmatch(r"/e/([^/]+)/change", path)
+        match = re.fullmatch(r"/e/([^/]+)/(change|commits)", path)
         if method == "GET" and match:
-            self._show(unquote(match.group(1)), 200, None, _query_value(qs, "next"), qs, tab="changes")
+            tab = "changes" if match.group(2) == "change" else "commits"
+            self._show(unquote(match.group(1)), 200, None, _query_value(qs, "next"), qs, tab=tab)
             return
         match = re.fullmatch(r"/e/([^/]+)/comments", path)
         if method == "POST" and match:
@@ -3688,17 +3716,17 @@ class InboxHandler(BaseHTTPRequestHandler):
             canonical = store.canonical_id(conn, entry_id)
             if canonical != entry_id:
                 query = urlencode([(k, v) for k, values in (qs or {}).items() for v in values], doseq=True)
-                suffix = "/change" if tab == "changes" else ""
+                suffix = TAB_PATHS.get(tab, "")
                 self._redirect(f"/e/{quote(canonical)}{suffix}" + (f"?{query}" if query else ""))
                 return
             entry_id = canonical
             # Check the feed before opening marks a report read, so the entry keeps its place in it.
             pre_entry = store.get_entry(conn, entry_id)
             sha = None
+            if tab in TAB_PATHS and not pre_entry.get("change"):
+                raise NotFoundError(f"{entry_id} has no change")
             if tab == "changes":
-                change = pre_entry.get("change")
-                if not change:
-                    raise NotFoundError(f"{entry_id} has no change")
+                change = pre_entry["change"]
                 commit = _query_value(qs or {}, "commit")
                 sha = changes.in_range(change, commit) if commit else None
                 if commit and not sha:
@@ -3745,14 +3773,16 @@ class InboxHandler(BaseHTTPRequestHandler):
             blocked = store.blocked_with(conn, entry)
             comments = store.list_comments(conn, entry_id) if entry.get("change") and entry["kind"] == "ask" else []
         cookies = [cookie] if cookie else []
-        changes_tab = None
+        tab_html = None
         if tab == "changes":
-            changes_tab, picked = _changes_tab(entry, sha, comments, qs or {}, self.headers.get("Cookie"), next_id)
+            tab_html, picked = _changes_tab(entry, sha, comments, qs or {}, self.headers.get("Cookie"), next_id)
             cookies += picked
+        elif tab == "commits":
+            tab_html = _commits_tab(entry, qs or {})
         self._html(status, _entry_page(
             entry, error, _frame_origin(self.headers.get("Host")), counts, sidebar=listed,
             next_id=next_id, related=related, qs=view, projects=projects, intents=intents, sort=sort,
-            blocked=blocked, comments=comments, page_host=self.headers.get("Host"), changes_tab=changes_tab,
+            blocked=blocked, comments=comments, page_host=self.headers.get("Host"), tab=tab, tab_html=tab_html,
         ), cookie=cookies or None)
 
     def _comment(self, entry_id: str) -> None:

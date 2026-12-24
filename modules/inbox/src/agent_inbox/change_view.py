@@ -63,6 +63,12 @@ def change_url(entry_id: str, commit: str | None = None, keep: dict | None = Non
     return f"{base}?{urlencode(query)}" if query else base
 
 
+def commits_url(entry_id: str, keep: dict | None = None) -> str:
+    """The Commits tab. keep is the list's view, as for change_url."""
+    base = f"/e/{quote(entry_id)}/commits"
+    return f"{base}?{urlencode(keep)}" if keep else base
+
+
 def header(entry_id: str, change: dict, summary: changes.Summary, *, view_link: bool = True) -> str:
     """The item, the branch and its target, the worktree with its Open button, and the size."""
     parts = []
@@ -251,20 +257,70 @@ def file_html(index: int, f: changes.FileDiff, *, commenting: bool, open_: bool 
     return f'<details class="df" id="f-{index}"{attrs}{opened}>{head}{body}</details>'
 
 
-def _commits(
-    entry_id: str, summary: changes.Summary, commit: str | None, ago: Callable[[object], str], keep: dict | None = None,
+def _size(size: changes.CommitSize | None) -> str:
+    if size is None:
+        return ""
+    return (
+        f'<span class="add-n">+{size.added}</span> <span class="del-n">{MINUS}{size.removed}</span>'
+        f' · {_many(size.files, "file")}'
+    )
+
+
+def commits_body(
+    entry: dict, summary: changes.Summary, sizes: dict[str, changes.CommitSize], *,
+    ago: Callable[[object], str], keep: dict | None = None,
 ) -> str:
-    items = [
-        f'<li class="{"on" if not commit else ""}"><a href="{esc(change_url(entry_id, keep=keep))}">All changes</a>'
-        f'<span class="chg-ago">{_many(len(summary.files), "file")}</span></li>'
-    ]
-    for c in summary.commits:
-        on = ' class="on"' if c.sha == commit else ""
-        items.append(
-            f'<li{on}><a href="{esc(change_url(entry_id, c.sha, keep))}"><code>{esc(c.short)}</code> {esc(c.subject)}</a>'
-            f'<span class="chg-ago">{esc(ago(c.when))}</span></li>'
-        )
-    return f'<h2 class="chg-h">Commits</h2><ol class="chg-commits">{"".join(items)}</ol>'
+    """The entry's Commits tab: the change's commits newest first, each with its own size, each a link
+    to its diff (against the commit before it) on the Changes tab. A change whose commits are gone
+    shows the header with its notice instead."""
+    change, entry_id = entry["change"], entry["id"]
+    if summary.missing or summary.base_missing:
+        return header(entry_id, change, summary, view_link=False)
+    if not summary.commits:
+        return '<p class="notice">No commits on this branch.</p>'
+    items = "".join(
+        f'<li><a class="crow" href="{esc(change_url(entry_id, c.sha, keep))}">'
+        f'<code>{esc(c.short)}</code><span class="crow-s">{esc(c.subject)}</span>'
+        f'<span class="crow-m">{_size(sizes.get(c.sha))}'
+        f'{" · " if c.sha in sizes and c.when else ""}{esc(ago(c.when)) if c.when else ""}</span></a></li>'
+        for c in summary.commits
+    )
+    return (
+        f'<h2 class="chg-h">{_many(len(summary.commits), "commit")} on <code>{esc(change["branch"])}</code>'
+        f' since <code>{esc(change["base"])}</code></h2><ol class="chg-commits crows">{items}</ol>'
+    )
+
+
+CHEV_L = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>'
+)
+CHEV_R = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>'
+)
+
+
+def commit_nav(entry_id: str, summary: changes.Summary, commit: str, keep: dict | None = None) -> str:
+    """Above one commit's diff: back to all the changes, where the commit sits (the first commit is 1),
+    and the commit before and after it. An end that has no commit shows its button unavailable."""
+    shas = [c.sha for c in summary.commits]  # newest first
+    i = shas.index(commit) if commit in shas else 0
+    older = shas[i + 1] if i + 1 < len(shas) else None
+    newer = shas[i - 1] if i > 0 else None
+
+    def step(sha: str | None, label: str, icon_first: bool) -> str:
+        inner = f"{CHEV_L}{label}" if icon_first else f"{label}{CHEV_R}"
+        if sha is None:
+            return f'<span class="btn cnav-step" aria-disabled="true">{inner}</span>'
+        return f'<a class="btn cnav-step" href="{esc(change_url(entry_id, sha, keep))}">{inner}</a>'
+
+    return (
+        f'<nav class="cnav" aria-label="Commits">'
+        f'<a class="cnav-all" href="{esc(change_url(entry_id, keep=keep))}">{CHEV_L}All changes</a>'
+        f'<span class="cnav-pos">Commit {len(shas) - i} of {len(shas)}</span>'
+        f'{step(older, "Previous commit", True)}{step(newer, "Next commit", False)}</nav>'
+    )
 
 
 def _files(diff: changes.Diff) -> str:
@@ -340,17 +396,19 @@ def file_tree(diff: changes.Diff) -> str:
 
 
 def tabs(entry_id: str, current: str, summary: changes.Summary, keep: dict | None = None) -> str:
-    """The entry's two tabs, Entry and Changes, like a pull request's Conversation and Files changed.
-    Changes carries the changed-file count while the change can still be read. Both keep the list's view."""
-    count = ""
-    if not (summary.missing or summary.base_missing):
-        count = f' <span class="etab-n">{len(summary.files)}</span>'
+    """The entry's tabs, Entry, Commits and Changes, like a pull request's Conversation, Commits and
+    Files changed. Commits and Changes carry their counts while the change can still be read. All keep
+    the list's view."""
+    readable = not (summary.missing or summary.base_missing)
+    n_commits = f' <span class="etab-n">{len(summary.commits)}</span>' if readable else ""
+    n_files = f' <span class="etab-n">{len(summary.files)}</span>' if readable else ""
     on = ' aria-current="page"'
     entry_href = f"/e/{quote(entry_id)}" + (f"?{urlencode(keep)}" if keep else "")
     return (
         f'<nav class="etabs" aria-label="Entry views">'
         f'<a href="{esc(entry_href)}"{on if current == "entry" else ""}>Entry</a>'
-        f'<a href="{esc(change_url(entry_id, keep=keep))}"{on if current == "changes" else ""}>Changes{count}</a></nav>'
+        f'<a href="{esc(commits_url(entry_id, keep))}"{on if current == "commits" else ""}>Commits{n_commits}</a>'
+        f'<a href="{esc(change_url(entry_id, keep=keep))}"{on if current == "changes" else ""}>Changes{n_files}</a></nav>'
     )
 
 
@@ -405,16 +463,17 @@ def body(
     comments: list[dict], commenting: bool, ago: Callable[[object], str], answer_form: str,
     view: str = "unified", files_open: bool = True, keep: dict | None = None,
 ) -> str:
-    """The entry's Changes tab, under its title and tabs: the commits, the files and their diffs, then
-    the answer. A change whose commits are gone shows the header with its notice instead.
-    keep is the list's view, which every link here keeps."""
+    """The entry's Changes tab, under its title and tabs: the files and their diffs, then the answer;
+    on one commit's diff, the row that steps to the commits around it first. A change whose commits are
+    gone shows the header with its notice instead. keep is the list's view, which every link here keeps."""
     change, entry_id = entry["change"], entry["id"]
     if summary.missing or summary.base_missing or diff is None:
         return header(entry_id, change, summary, view_link=False) + answer_form
     if not summary.commits:
         return '<p class="notice">No changes on this branch.</p>' + answer_form
-    parts = [_commits(entry_id, summary, commit, ago, keep)]
+    parts = []
     if commit:
+        parts.append(commit_nav(entry_id, summary, commit, keep))
         picked = next((c for c in summary.commits if c.sha == commit), None)
         subject = f" · {esc(picked.subject)}" if picked else ""
         heading = f'<h2 class="chg-h chg-view">Commit <code>{esc(commit[:7])}</code>{subject}</h2>'

@@ -121,14 +121,27 @@ def test_open_button_follows_the_ide_setting(conn, http, fx, monkeypatch):
 
 
 # E-3 (R-3)
-def test_diff_page_lists_commits_and_files(conn, http, fx):
+def test_commits_tab_lists_each_commit_with_its_size(conn, http, fx):
     entry = _ask(conn, fx.field())
-    status, body = _get(http, f"/e/{entry['id']}/change")
+    eid = entry["id"]
+    status, body = _get(http, f"/e/{eid}/commits")
     assert status == 200
-    commits = re.search(r'<ol class="chg-commits">.*?</ol>', body, re.S).group(0)
-    assert commits.index(fx.c2[:7]) < commits.index(fx.c1[:7])
-    assert fx.m2[:7] not in commits
-    files = re.search(r'<ul class="chg-files">.*?</ul>', body, re.S).group(0)
+    assert "2 commits on <code>tn/x</code> since <code>main</code>" in body
+    commits = re.search(r'<ol class="chg-commits crows">.*?</ol>', body, re.S).group(0)
+    rows = re.findall(r'<li><a class="crow" href="([^"]+)"><code>(\w+)</code><span class="crow-s">([^<]*)</span>'
+                      r'<span class="crow-m">(.*?)</span></a></li>', commits, re.S)
+    # Newest first; a commit on main only is not one of the change's.
+    assert [(href, short, subject) for href, short, subject, _ in rows] == [
+        (f"/e/{eid}/change?commit={fx.c2}", fx.c2[:7], "C2: change one sentence in b.md"),
+        (f"/e/{eid}/change?commit={fx.c1}", fx.c1[:7], "C1: change a.py lines 5 and 30"),
+    ]
+    assert fx.m2[:7] not in body
+    sizes = [re.sub(r"<[^>]+>", "", html.unescape(meta)).split(" · ")[:2] for *_, meta in rows]
+    assert sizes == [["+1 \u22121", "1 file"], ["+2 \u22122", "1 file"]]
+    # The Changes tab shows the diff at once: the files, no commit list.
+    _, diff = _get(http, f"/e/{eid}/change")
+    assert "chg-commits" not in re.sub(r"<style>.*?</style>", "", diff, flags=re.S)
+    files = re.search(r'<ul class="chg-files">.*?</ul>', diff, re.S).group(0)
     assert "a.py" in files and "b.md" in files
 
     status, one = _get(http, f"/e/{entry['id']}/change?commit={fx.c1}")
@@ -273,13 +286,67 @@ def test_entry_and_changes_tabs_share_the_page(conn, http, fx):
     assert "<title>Changes · Approve the 0150 change?</title>" in diff
     # The Entry tab holds the entry's own material; the Changes tab holds the diff and its answer.
     assert 'class="md sum"' in page and 'class="md sum"' not in diff
-    assert '<ol class="chg-commits">' in diff and '<ol class="chg-commits">' not in page
+    assert 'class="chg-files"' in diff and 'class="chg-files"' not in page
     assert diff.count("<legend>Your answer</legend>") == 1 and 'class="chg-answer"' in diff
     # The header with its Open button stays on the Entry tab.
     assert 'class="chg"' in page and 'class="chg"' not in diff
 
     _, one = _get(http, f"/e/{entry['id']}/change?commit={fx.c1}")
     assert _shell(one)["bar"] == a["bar"] and 'aria-current="page">Changes' in _shell(one)["current"][0]
+
+    # The Commits tab is the same page too, with the list beside it as on the Entry tab.
+    _, log = _get(http, f"/e/{entry['id']}/commits")
+    c = _shell(log)
+    assert c["bar"] == a["bar"] and c["title"] == a["title"] and c["pane"]
+    assert 'aria-current="page">Commits <span class="etab-n">2</span></a>' in c["current"][0]
+    assert c["body"] == ' class="entry split"'
+    assert "<title>Commits · Approve the 0150 change?</title>" in log
+    assert 'class="crows"' not in page and 'class="chg-commits crows"' in log
+    assert 'class="md sum"' not in log and 'class="chg"' not in log and "<legend>Your answer</legend>" not in log
+    nav = a["current"][0]
+    assert nav.index(">Entry<") < nav.index(">Commits ") < nav.index(">Changes ")
+
+
+def test_a_commit_diff_steps_to_the_commits_around_it(conn, http, fx):
+    """A commit's diff is that commit against the one before it; the row above it says where the commit
+    sits and steps to its neighbours, with Previous unavailable on the first and Next on the last."""
+    (fx.worktree / "d.txt").write_text("third\n")
+    git(fx.worktree, "add", "d.txt")
+    git(fx.worktree, "commit", "-q", "-m", "C3: add d.txt")
+    c3 = git(fx.worktree, "rev-parse", "HEAD")
+    entry = _ask(conn, fx.field(head=c3))
+    eid = entry["id"]
+    order = [fx.c1, fx.c2, c3]
+
+    def nav(sha):
+        _, page = _get(http, f"/e/{eid}/change?commit={sha}")
+        row = re.search(r'<nav class="cnav" aria-label="Commits">.*?</nav>', page, re.S).group(0)
+
+        def step(label):
+            found = re.search(r'<(a|span) class="btn cnav-step"(?: href="([^"]+)")?( aria-disabled="true")?>(?:<svg.*?</svg>)?'
+                              + label, row, re.S)
+            return None if found.group(3) else html.unescape(found.group(2))
+        shown = re.findall(r'data-new-path="([^"]*)"', page)
+        pos = re.search(r'<span class="cnav-pos">([^<]*)</span>', row).group(1)
+        all_link = re.search(r'<a class="cnav-all" href="([^"]+)">', row).group(1)
+        return pos, step("Previous commit"), step("Next commit"), shown, all_link
+
+    walked = [nav(sha) for sha in order]
+
+    def url(sha):
+        return f"/e/{eid}/change?commit={sha}"
+    assert [w[:3] for w in walked] == [
+        ("Commit 1 of 3", None, url(fx.c2)),
+        ("Commit 2 of 3", url(fx.c1), url(c3)),
+        ("Commit 3 of 3", url(fx.c2), None),
+    ]
+    # Each diff holds only what that commit changed since the one before it.
+    assert [w[3] for w in walked] == [["a.py"], ["b.md"], ["d.txt"]]
+    assert {w[4] for w in walked} == {f"/e/{eid}/change"}
+    # All the changes show no step row.
+    _, whole = _get(http, f"/e/{eid}/change")
+    assert '<nav class="cnav"' not in whole
+    assert re.findall(r'data-new-path="([^"]*)"', whole) == ["a.py", "b.md", "d.txt"]
 
 
 def _answer_action(page: str, lead: str = "") -> str:
@@ -297,10 +364,14 @@ def test_the_tabs_keep_the_list_view(conn, http, fx):
     _, diff = _get(http, f"/e/{eid}/change?kind=ask&view=split")
     nav = re.search(r'<nav class="etabs".*?</nav>', diff, re.S).group(0)
     assert f'<a href="/e/{eid}?kind=ask">Entry</a>' in nav and f'href="/e/{eid}/change?kind=ask"' in nav
-    commits = re.search(r'<ol class="chg-commits">.*?</ol>', diff, re.S).group(0)
+    assert f'href="/e/{eid}/commits?kind=ask"' in nav
     tools = re.search(r'<div class="chg-tools">.*?</nav></div>', diff, re.S).group(0)
-    links = re.findall(r'href="(/e/[^"]+)"', commits + tools)
-    assert len(links) == commits.count("<li") + 3  # All changes and each commit; Files, Unified and Split
+    _, log = _get(http, f"/e/{eid}/commits?kind=ask")
+    commits = re.search(r'<ol class="chg-commits crows">.*?</ol>', log, re.S).group(0)
+    _, one = _get(http, f"/e/{eid}/change?kind=ask&commit={fx.c1}")
+    steps = re.search(r'<nav class="cnav".*?</nav>', one, re.S).group(0)
+    links = re.findall(r'href="(/e/[^"]+)"', commits + tools + steps)
+    assert len(links) == 2 + 3 + 2  # each commit; Files, Unified and Split; All changes and the next commit
     assert all("kind=ask" in href for href in links)
     assert f'href="/e/{eid}/change?kind=ask&amp;commit={fx.c1}"' in commits
     # The diff's own choices stay out of the tab links: they are cookies.
@@ -322,8 +393,9 @@ def test_an_entry_without_a_change_has_no_tabs(conn, http):
     entry = store.create_entry(conn, "ask", req, engine="claude", session_id="s-1")
     _, page = _get(http, f"/e/{entry['id']}")
     assert '<nav class="etabs"' not in page and _shell(page)["body"] == ' class="entry split"'
-    status, _ = _get(http, f"/e/{entry['id']}/change")
-    assert status == 404
+    for tab in ("change", "commits"):
+        status, _ = _get(http, f"/e/{entry['id']}/{tab}")
+        assert status == 404, tab
 
 
 def test_split_view_draws_both_tables_and_is_remembered(conn, http, fx):
@@ -537,10 +609,11 @@ def test_a_pruned_head_is_said_not_drawn(conn, http, fx):
     git(fx.repo, "gc", "-q", "--prune=now")
     assert subprocess.run(["git", "-C", str(fx.repo), "cat-file", "-e", fx.c2], capture_output=True).returncode != 0
     gone = f"The commit {fx.c2[:7]} is no longer in demo, so the diff can't be shown."
-    for path in (f"/e/{entry['id']}", f"/e/{entry['id']}/change"):
+    for path in (f"/e/{entry['id']}", f"/e/{entry['id']}/change", f"/e/{entry['id']}/commits"):
         status, body = _get(http, path)
         text = html.unescape(re.sub(r"<[^>]+>", "", body))
         assert status == 200 and gone in text, path
+        assert 'class="etab-n"' not in body, path
         assert "cursor://" not in body
         assert f"{fx.worktree} (removed)" in text
         assert 'class="ln ' not in body and "View changes" not in body
@@ -550,6 +623,8 @@ def test_a_branch_with_no_commits_says_so(conn, http, fx):
     entry = _ask(conn, fx.field(head=fx.base_sha))
     _, body = _get(http, f"/e/{entry['id']}/change")
     assert "No changes on this branch." in body
+    _, body = _get(http, f"/e/{entry['id']}/commits")
+    assert "No commits on this branch." in body and 'aria-current="page">Commits <span class="etab-n">0</span>' in body
 
 
 # E-8 (R-6)
