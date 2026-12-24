@@ -208,7 +208,7 @@ def test_a_frame_on_the_pages_own_origin_keeps_no_origin(conn, http, monkeypatch
     ("https://box.example.ts.net:8445", "box.example.ts.net", "", True),
     ("https://frame.home", "inbox.home", "", True),
     ("https://inbox.home", None, "", False),
-    ("https://frame.localhost", "inbox.localhost", "", True),
+    ("https://inbox-frame.localhost", "inbox.localhost", "", True),
     ("https://inbox.localhost", None, "", False),
     ("http://localhost:8797", None, "", False),
     ("https://box.example.ts.net:8444", None, "https://box.example.ts.net:8444", False),
@@ -238,8 +238,8 @@ def test_frame_sandbox_never_gives_the_frame_the_pages_origin(frame, page_host, 
     (None, "", None, "http://127.0.0.1:8798"),
     ("inbox.home", "https://box.example.ts.net:8445", None, "https://frame.home"),
     # The loopback twin of inbox.home: its frame stays on a loopback name too.
-    ("inbox.localhost", "https://box.example.ts.net:8445", None, "https://frame.localhost"),
-    ("INBOX.localhost:443", "", None, "https://frame.localhost"),
+    ("inbox.localhost", "https://box.example.ts.net:8445", None, "https://inbox-frame.localhost"),
+    ("INBOX.localhost:443", "", None, "https://inbox-frame.localhost"),
 ])
 def test_the_frame_comes_from_the_machine_the_page_was_opened_on(host, configured, port, expected, monkeypatch):
     from agent_inbox.web import _frame_origin
@@ -277,7 +277,7 @@ def test_the_localhost_twin_is_the_inboxs_own_name(conn, http, monkeypatch):
     e = store.create_entry(conn, "ask", req, engine="claude", session_id="s-1")
     status, body = _get(http, f"/e/{e['id']}", {"Host": "inbox.localhost"})
     assert status == 200
-    assert f'src="https://frame.localhost/h/{e["id"]}?v=' in body
+    assert f'src="https://inbox-frame.localhost/h/{e["id"]}?v=' in body
     assert 'sandbox="allow-scripts allow-popups allow-same-origin"' in body
     status, _, _ = _post(
         http, f"/e/{e['id']}/answer", "value=b",

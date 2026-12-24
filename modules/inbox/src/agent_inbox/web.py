@@ -1534,11 +1534,11 @@ def _frame_origin(host_header: str | None = None) -> str:
     # Pretty Tailnet names via local-sites / dnsmasq (inbox.home → frame.home).
     if host == "inbox.home" or host.endswith(".home"):
         return os.environ.get("INBOX_FRAME_HOME_ORIGIN", "https://frame.home").rstrip("/")
-    # Their loopback twins via local-sites' Caddy (inbox.localhost → frame.localhost). The Claude
+    # Their loopback twins via local-sites' Caddy (inbox.localhost → inbox-frame.localhost). The Claude
     # browser pane blocks every request a page on a private-network address makes, *.home and the
     # tailnet host included, and lets loopback names through.
     if host.endswith(".localhost"):
-        return os.environ.get("INBOX_FRAME_LOCALHOST_ORIGIN", "https://frame.localhost").rstrip("/")
+        return os.environ.get("INBOX_FRAME_LOCALHOST_ORIGIN", "https://inbox-frame.localhost").rstrip("/")
     configured = _env_origins("INBOX_FRAME_ORIGIN")
     if host in _LOCAL_HOSTS:
         # A page opened on this machine gets its frame from this machine. Claude's browser pane
