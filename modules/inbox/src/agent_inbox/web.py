@@ -43,6 +43,10 @@ SORT_LABELS = (
 )
 SORTS = tuple(value for value, _ in SORT_LABELS)
 SORT_COOKIE = "ib_sort"
+# The diff page's layout and whether its file tree is open: view preferences, kept like Group by.
+DIFF_VIEWS = ("unified", "split")
+DIFF_VIEW_COOKIE = "ib_diff_view"
+DIFF_FILES_COOKIE = "ib_diff_files"
 # The filters and view controls a link carries from the feed to an entry and back.
 VIEW_KEYS = ("activity", "kind", "state", "history", "project", "engine", "intent", "group", "sort")
 # The bar's project picker scopes every view. A cookie, like Group by, so it holds across tabs, pages and reloads.
@@ -741,6 +745,67 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
 .cmt-list {{ margin: 0 0 12px; padding-left: 20px; }}
 .cmt-list li {{ margin: 0 0 4px; }}
 .chg-answer {{ margin-top: 24px; }}
+/* The diff page's layout switch, its file tree and the side-by-side table (0193). The switch shows
+   from 900px, where two columns of code fit; the tree from 1100px, where the page widens for it. */
+.chg-page {{ --bar-h: 57px; }}
+.df {{ scroll-margin-top: calc(var(--bar-h) + 12px); }}
+.chg-viewbar {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 20px 0 12px; }}
+.chg-viewbar .chg-h {{ flex: 1 1 auto; min-width: 0; margin: 0; }}
+.chg-tools {{ display: none; align-items: center; gap: 8px; }}
+.dview {{ display: inline-flex; gap: 2px; padding: 2px; border-radius: 20px; background: var(--surf); }}
+.dview a, .ft-toggle {{ position: relative; display: inline-flex; align-items: center; min-height: 36px; border-radius: 18px;
+  color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }}
+.dview a {{ padding: 0 14px; }}
+.dview a::after, .ft-toggle::after {{ content: ""; position: absolute; inset: -4px 0; }}
+.dview a:hover {{ background: var(--line); }}
+.dview a[aria-current="true"] {{ background: var(--accent); color: #fff; }}
+.ft-toggle {{ display: none; gap: 6px; padding: 0 12px; background: var(--surf); }}
+.ft-toggle svg {{ width: 18px; height: 18px; }}
+.ft-toggle:hover {{ background: var(--line); }}
+.ft-toggle[aria-expanded="true"] {{ background: var(--blue-t); color: var(--blue-i); }}
+.ftree, .dt.sbs {{ display: none; }}
+.dt.sbs .c-no {{ width: 52px; }}
+.dt.sbs .c-sg {{ width: 20px; }}
+.dt.sbs .tx {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
+.dt.sbs td.del {{ background: var(--red-t); }}
+.dt.sbs td.add {{ background: var(--green-t); }}
+.dt.sbs td.nil {{ background: var(--surf); }}
+.dt.sbs .sg.del {{ color: var(--red-i); }}
+.dt.sbs .sg.add {{ color: var(--green-i); }}
+.dt.sbs td.no.n, .dt.sbs td.gap + td, .dt.sbs td.o + td.gap {{ border-left: 1px solid var(--line); }}
+.dt.sbs .ln.sel > td {{ background-image: none; }}
+.dt.sbs .ln.sel-old > td.o, .dt.sbs .ln.sel-new > td.n {{ background-image: linear-gradient(rgb(37 99 235 / .2), rgb(37 99 235 / .2)); }}
+.dt.sbs .cbox-in, .dt.sbs .cmt-in {{ position: static; max-width: none; }}
+.ft-h {{ margin: 0 0 6px; padding: 0 8px; color: var(--mute); font-size: 14px; font-weight: 600; }}
+.ft {{ list-style: none; margin: 0; padding: 0; }}
+.ft .ft {{ padding-left: 14px; }}
+.ft summary, .ft-file a {{ display: flex; align-items: center; min-height: 32px; border-radius: 8px;
+  font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }}
+.ft summary {{ gap: 4px; padding: 0 8px 0 2px; color: var(--mute); cursor: pointer; list-style: none; }}
+.ft summary::-webkit-details-marker {{ display: none; }}
+.ft summary .tw {{ flex: none; width: 16px; height: 16px; transition: transform .15s ease-out; }}
+.ft details[open] > summary .tw {{ transform: rotate(90deg); }}
+.ft-file a {{ gap: 8px; padding: 0 8px 0 22px; color: var(--ink); text-decoration: none; }}
+.ft summary:hover, .ft-file a:hover {{ background: var(--surf); }}
+.ft-file a.on {{ background: var(--blue-t); color: var(--blue-i); }}
+.ft-name {{ flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.ft-n {{ flex: none; font-size: 12px; }}
+@media (pointer: coarse) {{ .ft summary, .ft-file a {{ min-height: 44px; }} }}
+@media (prefers-reduced-motion: reduce) {{ .ft summary .tw {{ transition: none; }} }}
+@media (min-width: 900px) {{
+  .chg-tools {{ display: inline-flex; }}
+  .df-code.both .dt.uni {{ display: none; }}
+  .dt.sbs {{ display: table; width: 100%; table-layout: fixed; }}
+}}
+@media (min-width: 1100px) {{
+  .chg-page {{ --col: 1600px; }}
+  .chg-body {{ display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }}
+  .chg-body.ft-off {{ grid-template-columns: minmax(0, 1fr); }}
+  .ftree {{ display: block; position: sticky; top: calc(var(--bar-h) + 12px); max-height: calc(100vh - var(--bar-h) - 24px);
+    overflow-y: auto; padding: 4px 8px 8px 0; border-right: 1px solid var(--line); }}
+  .ft-off .ftree, .chg-body:not(.ft-off) .chg-flist {{ display: none; }}
+  .ft-toggle {{ display: inline-flex; }}
+}}
 </style>
 </head>
 <body{body}>
@@ -3194,7 +3259,7 @@ def _change_answer(entry: dict, comments: list[dict]) -> str:
 
 def _change_page(
     entry: dict, summary: changes.Summary, diff: changes.Diff | None, commit: str | None,
-    comments: list[dict], commenting: bool,
+    comments: list[dict], commenting: bool, view: str = "unified", files_open: bool = True,
 ) -> str:
     """/e/<id>/change: the branch's commits and diff, line comments while the question is open."""
     back = (
@@ -3204,6 +3269,7 @@ def _change_page(
     form = _change_answer(entry, comments) if commenting else ""
     inner = change_view.body(
         entry, summary, diff, commit=commit, comments=comments, commenting=commenting, ago=_ago, answer_form=form,
+        view=view, files_open=files_open,
     )
     return (
         _HEAD.format(title=_esc(f"Changes · {entry['title']}"), body=' class="chg-page"')
@@ -3654,7 +3720,11 @@ class InboxHandler(BaseHTTPRequestHandler):
         summary = changes.summary(change)
         diff = None if summary.missing or summary.base_missing else changes.diff(change, sha)
         commenting = open_ask and diff is not None and (entry.get("delivery") or {}).get("reachability") != "unreachable"
-        self._html(200, _change_page(entry, summary, diff, sha, comments, commenting))
+        view, view_cookie = _choice(qs, self.headers.get("Cookie"), "view", DIFF_VIEW_COOKIE, DIFF_VIEWS, "unified")
+        files, files_cookie = _choice(qs, self.headers.get("Cookie"), "files", DIFF_FILES_COOKIE, ("open", "closed"), "open")
+        cookies = [c for c in (view_cookie, files_cookie) if c]
+        page = _change_page(entry, summary, diff, sha, comments, commenting, view=view, files_open=files == "open")
+        self._html(200, page, cookies or None)
 
     def _comment(self, entry_id: str) -> None:
         """Save, edit or delete one line comment on an open change question; answer with them all."""

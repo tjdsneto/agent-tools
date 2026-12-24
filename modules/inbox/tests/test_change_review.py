@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from agent_inbox import artifacts, changes, store
+from agent_inbox import artifacts, change_view, changes, store
 from agent_inbox.errors import ValidationError
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
@@ -162,7 +162,7 @@ def test_diff_markup_numbers_signs_folds_and_word_marks(conn, http, fx):
 
     b = re.search(r'<details class="df" id="f-2".*?</details>', body, re.S).group(0)
     # Prose wraps (one paragraph is one line); code keeps its spacing and scrolls sideways.
-    assert '<table class="dt prose">' in b and '<table class="dt">' in a
+    assert '<table class="dt uni prose">' in b and '<table class="dt uni">' in a
     old = re.search(r'<tr class="ln del"[^>]*>.*?<td class="tx">(.*?)</td></tr>', b, re.S).group(1)
     new = re.search(r'<tr class="ln add"[^>]*>.*?<td class="tx">(.*?)</td></tr>', b, re.S).group(1)
     dels = [html.unescape(x) for x in re.findall(r"<del>(.*?)</del>", old)]
@@ -194,6 +194,152 @@ def test_page_never_names_files_outside_the_diff(conn, http, fx):
     entry = _ask(conn, fx.field())
     _, body = _get(http, f"/e/{entry['id']}/change")
     assert "not in any commit" not in body and "c.txt" not in body
+
+
+# 0193: the side-by-side view and the file tree
+def _halves(row: str) -> tuple:
+    """(old kind, old number, new kind, new number) of one side-by-side row; 'nil' where a side has no line."""
+    out = []
+    for side in ("o", "n"):
+        kind, number = re.search(rf'<td class="no {side} (\w+)">(?:<button[^>]*>)?(\d*)(?:</button>)?</td>', row).groups()
+        out += [kind, int(number) if number else None]
+    return tuple(out)
+
+
+def test_split_rows_face_removed_lines_with_the_added_lines_after_them():
+    L = changes.Line
+    lines = [
+        L("ctx", 1, 1, "one"),
+        L("del", 2, None, "two"), L("del", 3, None, "three"), L("add", None, 2, "TWO"),
+        L("ctx", 4, 3, "four"),
+        L("add", None, 4, "only new"),
+        L("ctx", 5, 5, "five"),
+        L("add", None, 6, "x"), L("del", 6, None, "y"), L("add", None, 7, "z"),
+        L("ctx", 7, 8, "seven"),
+        L("del", 8, None, "only old"),
+    ]
+    rows = change_view.split_rows(lines, commenting=False)
+    assert [_halves(r) for r in rows] == [
+        ("ctx", 1, "ctx", 1),
+        ("del", 2, "add", 2),
+        ("del", 3, "nil", None),
+        ("ctx", 4, "ctx", 3),
+        ("nil", None, "add", 4),
+        ("ctx", 5, "ctx", 5),
+        ("nil", None, "add", 6),
+        ("del", 6, "add", 7),
+        ("ctx", 7, "ctx", 8),
+        ("del", 8, "nil", None),
+    ]
+    assert '<tr class="ln sp" data-old="2" data-new="2">' in rows[1]
+    assert '<tr class="ln sp" data-old="3">' in rows[2] and '<tr class="ln sp" data-new="4">' in rows[4]
+    # With comments on, each side's number is its own button.
+    paired = change_view.split_rows(lines, commenting=True)[1]
+    assert re.search(r'<td class="no o del"><button[^>]*data-side="old" data-line="2"', paired)
+    assert re.search(r'<td class="no n add"><button[^>]*data-side="new" data-line="2"', paired)
+
+
+def _get_cookies(http, path, cookie=None):
+    from http.client import HTTPConnection
+    conn = HTTPConnection(http[0], http[1], timeout=5)
+    conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+    resp = conn.getresponse()
+    return resp.status, resp.headers.get_all("Set-Cookie") or [], resp.read().decode()
+
+
+def test_split_view_draws_both_tables_and_is_remembered(conn, http, fx):
+    entry = _ask(conn, fx.field())
+    page = f"/e/{entry['id']}/change"
+    status, cookies, body = _get_cookies(http, page)
+    assert status == 200 and cookies == []
+    assert 'class="dt sbs' not in body and "df-code both" not in body
+    assert re.search(r'<nav class="dview" aria-label="Diff layout"><a href="[^"]*view=unified" aria-current="true">Unified</a>', body)
+
+    status, cookies, body = _get_cookies(http, page + "?view=split")
+    assert status == 200
+    assert [c.split(";")[0] for c in cookies] == ["ib_diff_view=split"]
+    assert re.search(r'<a href="[^"]*view=split" aria-current="true">Split</a>', body)
+    a = re.search(r'<details class="df" id="f-1".*?</details>', body, re.S).group(0)
+    b = re.search(r'<details class="df" id="f-2".*?</details>', body, re.S).group(0)
+    # The unified table stays for a narrow screen; CSS shows one of the two.
+    assert '<div class="df-code both"><table class="dt uni">' in a and '<table class="dt sbs">' in a
+    assert '<table class="dt uni prose">' in b and '<table class="dt sbs prose">' in b
+    sbs = re.search(r'<table class="dt sbs">.*?</table>', a, re.S).group(0)
+    line5 = re.search(r'<tr class="ln sp" data-old="5" data-new="5">.*?</tr>', sbs, re.S).group(0)
+    assert _halves(line5) == ("del", 5, "add", 5)
+    assert 'colspan="6"' in sbs and 'colspan="4"' not in sbs
+    # Each table folds on its own: the ids differ.
+    folds = re.findall(r'data-fold="(fold-[^"]+)"', a)
+    assert len(folds) == len(set(folds)) and {f[5] for f in folds} == {"u", "s"}
+
+    status, cookies, body = _get_cookies(http, page, cookie="ib_diff_view=split")
+    assert cookies == [] and '<table class="dt sbs">' in body
+    status, cookies, body = _get_cookies(http, page + "?view=sideways", cookie="ib_diff_view=split")
+    assert cookies == [] and '<table class="dt sbs">' in body
+
+    # On a commit's page the switch keeps the commit.
+    _, _, one = _get_cookies(http, page + f"?commit={fx.c1}")
+    assert f'href="{page}?commit={fx.c1}&amp;view=split"' in one
+
+
+def test_file_tree_nests_changed_files_by_folder():
+    F = changes.FileDiff
+    diff = changes.Diff([
+        F("a.py", "a.py", "modified"),
+        F(None, "docs/guide.md", "added"),
+        F("src/pkg/c.py", "src/pkg/c.py", "modified"),
+        F("src/pkg/d.py", None, "deleted"),
+        F("src/top.py", "src/top.py", "modified"),
+        F("x/y/z/deep.txt", "x/y/z/deep.txt", "modified"),
+    ])
+    tree = change_view.file_tree(diff)
+    assert tree.startswith('<nav class="ftree" id="ftree" aria-label="Changed files"><p class="ft-h">6 files</p>')
+    names = [n.strip() for n in re.findall(r'<span class="ft-name">([^<]*)', tree)]
+    # A folder holding one folder and nothing else is one row (x/y/z); src holds a file, so pkg stays its own row.
+    assert names == ["a.py", "docs", "guide.md", "src", "pkg", "c.py", "d.py", "top.py", "x/y/z", "deep.txt"]
+    links = re.findall(r'<a href="#(f-\d+)" data-f="(f-\d+)" title="([^"]*)">', tree)
+    assert links == [
+        ("f-1", "f-1", "a.py"), ("f-2", "f-2", "docs/guide.md"), ("f-3", "f-3", "src/pkg/c.py"),
+        ("f-4", "f-4", "src/pkg/d.py"), ("f-5", "f-5", "src/top.py"), ("f-6", "f-6", "x/y/z/deep.txt"),
+    ]
+    assert 'guide.md <span class="df-st">(added)</span>' in tree and 'd.py <span class="df-st">(deleted)</span>' in tree
+
+
+def test_file_tree_links_each_file_to_its_diff_with_its_counts(conn, http, fx):
+    (fx.worktree / "src").mkdir()
+    (fx.worktree / "src" / "new.py").write_text("one = 1\ntwo = 2\n")
+    git(fx.worktree, "add", ".")
+    git(fx.worktree, "commit", "-q", "-m", "C3: add src/new.py")
+    head = git(fx.worktree, "rev-parse", "HEAD")
+    entry = _ask(conn, fx.field(head=head))
+    _, _, body = _get_cookies(http, f"/e/{entry['id']}/change")
+    tree = re.search(r'<nav class="ftree".*?</nav>', body, re.S).group(0)
+    for target, path in re.findall(r'<a href="#(f-\d+)" data-f="f-\d+" title="([^"]*)">', tree):
+        assert re.search(rf'<details class="df" id="{target}" data-old-path="[^"]*" data-new-path="{re.escape(path)}"', body)
+    new = re.search(r'title="src/new.py">(.*?)</a>', tree, re.S).group(1)
+    assert '<span class="add-n">+2</span> <span class="del-n">\u22120</span>' in new
+    assert re.search(r'<li class="ft-dir"><details open><summary>.*?<span class="ft-name">src</span>', tree, re.S)
+
+
+def test_files_toggle_closes_the_tree_and_is_remembered(conn, http, fx):
+    entry = _ask(conn, fx.field())
+    page = f"/e/{entry['id']}/change"
+    _, cookies, body = _get_cookies(http, page)
+    assert '<div class="chg-body"><nav class="ftree"' in body and cookies == []
+    assert re.search(r'<a class="ft-toggle" href="[^"]*files=closed" role="button" aria-controls="ftree" aria-expanded="true">', body)
+
+    _, cookies, body = _get_cookies(http, page + "?files=closed")
+    assert [c.split(";")[0] for c in cookies] == ["ib_diff_files=closed"]
+    assert '<div class="chg-body ft-off">' in body
+    assert re.search(r'<a class="ft-toggle" href="[^"]*files=open" role="button" aria-controls="ftree" aria-expanded="false">', body)
+    # The flat list stays in the page: it is what a closed tree, or a narrow screen, shows.
+    assert '<div class="chg-flist"><h2 class="chg-h">2 files changed</h2>' in body
+
+    _, cookies, body = _get_cookies(http, page, cookie="ib_diff_files=closed")
+    assert cookies == [] and '<div class="chg-body ft-off">' in body
+    # Both choices on one request set both cookies.
+    _, cookies, _ = _get_cookies(http, page + "?view=split&files=open")
+    assert sorted(c.split(";")[0] for c in cookies) == ["ib_diff_files=open", "ib_diff_view=split"]
 
 
 # R-5 (store side)
