@@ -82,6 +82,24 @@ def test_poll_returning_at_total_deadline_does_not_rearm(listener):
 	assert invoke(listener, poll, lambda: now) == ("budget-ended", {})
 
 
+def test_current_project_entry_id_is_accepted(tmp_path):
+	marker = tmp_path / "session-b.json"
+	marker.write_text(json.dumps({
+		"active": True, "entry_id": "at-q1", "armed_at": 100, "deadline": 105,
+		"dsn": "disposable fixture",
+	}))
+
+	def poll(_dsn, session_id, _remaining, _revision):
+		assert session_id == "session-b"
+		entry = row()
+		entry["id"] = "at-q1"
+		return {"rev": "snapshot", "entries": [entry]}
+
+	assert invoke(marker, poll, lambda: 101) == (
+		"delivered", {"followup_message": "INBOX_ANSWER_0077"},
+	)
+
+
 def test_missing_and_disabled_listener(listener):
 	def poll(*_):
 		pytest.fail("inactive listeners must not poll")
@@ -149,3 +167,41 @@ def test_hook_process_can_read_the_disposable_inbox(conn, inbox_db, tmp_path, mo
 	second = hook()
 	assert json.loads(second.stdout) == {}
 	assert json.loads(second.stderr)["outcome"] == "duplicate"
+
+
+def test_live_poll_no_answer_rearms(conn, inbox_db, tmp_path, monkeypatch):
+	import os
+	import shlex
+	import sys
+	import time
+
+	from agent_inbox.store import create_entry
+	from agent_inbox.validate import validate_request
+
+	agt = tmp_path / "agt"
+	agt.write_text(
+		'#!/bin/sh\n[ "$1" = inbox ] || exit 2\nshift\n'
+		f'exec {shlex.quote(sys.executable)} -m agent_inbox.cli "$@"\n'
+	)
+	agt.chmod(0o700)
+	monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+	monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
+	monkeypatch.setenv("INBOX_CURSOR_EXPERIMENT_DIR", str(tmp_path))
+	request = validate_request({
+		"title": "Disposable hook wait",
+		"control": {"type": "text", "size": "short"},
+	}, "ask")
+	entry = create_entry(conn, "ask", request, engine="cursor", session_id="session-no-answer")
+	now = time.time()
+	(tmp_path / "session-no-answer.json").write_text(json.dumps({
+		"active": True, "entry_id": entry["id"], "armed_at": now,
+		"deadline": now + 30, "dsn": inbox_db,
+	}))
+
+	result = subprocess.run(
+		[sys.executable, stop["__file__"]],
+		input=json.dumps({"conversation_id": "session-no-answer", "status": "completed"}),
+		capture_output=True, text=True, timeout=8, check=True,
+	)
+	assert json.loads(result.stderr)["outcome"] == "rearm", result.stderr
+	assert json.loads(result.stdout) == {"followup_message": stop["REARM"]}

@@ -13,6 +13,9 @@ import time
 
 WINDOW_SECONDS = 2
 POLL_EXIT_MARGIN = 0.3
+# `agt inbox poll` startup can outlast POLL_EXIT_MARGIN; killing the process at
+# `remaining` turned a no-answer window into inbox-unavailable and skipped re-arm.
+POLL_PROCESS_SLACK = 1.5
 REARM = "Inbox experiment: end this turn with INBOX_WAIT_0077. Do not use tools."
 
 
@@ -26,7 +29,7 @@ def poll_inbox(dsn, conversation_id, remaining, revision):
 		argv.extend(["--rev", revision])
 	result = subprocess.run(
 		argv, env={**os.environ, "AGENT_INBOX_DSN": dsn}, capture_output=True,
-		text=True, check=True, timeout=remaining,
+		text=True, check=True, timeout=remaining + POLL_PROCESS_SLACK,
 	)
 	snapshot = json.loads(result.stdout)
 	if not isinstance(snapshot["entries"], list) or not isinstance(snapshot["rev"], str):
@@ -56,7 +59,8 @@ def run(payload, runtime, poll=poll_inbox, clock=time.time, window=WINDOW_SECOND
 		if config.get("active") is not True:
 			return "inactive", {}
 		entry_id = config["entry_id"]
-		if not re.fullmatch(r"ib-[A-Za-z0-9-]{1,128}", entry_id):
+		# Old random ids (`ib-test`) and current project ids (`at-q1`, `x-q1`).
+		if not re.fullmatch(r"(?:ib-[A-Za-z0-9-]{1,128}|(?:x|[a-z]{2,3})-[qi][1-9][0-9]*)", entry_id):
 			return "invalid-marker", {}
 		armed_at = float(config["armed_at"])
 		deadline = float(config["deadline"])
