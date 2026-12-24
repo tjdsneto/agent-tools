@@ -745,9 +745,16 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
 .cmt-list {{ margin: 0 0 12px; padding-left: 20px; }}
 .cmt-list li {{ margin: 0 0 4px; }}
 .chg-answer {{ margin-top: 24px; }}
-/* The diff page's layout switch, its file tree and the side-by-side table (0193). The switch shows
-   from 900px, where two columns of code fit; the tree from 1100px, where the page widens for it. */
-.chg-page {{ --bar-h: 57px; }}
+/* The entry's Entry and Changes tabs (0194): an underline row, so they read apart from the bar's view pills. */
+.etabs {{ display: flex; gap: 4px; margin: 4px 0 20px; border-bottom: 1px solid var(--line); }}
+.etabs a {{ display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: -1px; padding: 0 12px;
+  border-bottom: 2px solid transparent; color: var(--mute); font-size: 15px; font-weight: 550; text-decoration: none; }}
+.etabs a:hover {{ color: var(--ink); }}
+.etabs a[aria-current="page"] {{ border-bottom-color: var(--accent); color: var(--ink); }}
+.etab-n {{ min-width: 22px; padding: 1px 7px; border-radius: 11px; background: var(--surf); color: var(--mute);
+  font-size: 13px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }}
+/* The Changes tab's layout switch, its file tree and the side-by-side table (0193). The switch shows
+   from 900px, where two columns of code fit; the tree from 1100px, where the tab takes up to 1600px for it. */
 .df {{ scroll-margin-top: calc(var(--bar-h) + 12px); }}
 .chg-viewbar {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 20px 0 12px; }}
 .chg-viewbar .chg-h {{ flex: 1 1 auto; min-width: 0; margin: 0; }}
@@ -798,7 +805,7 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
   .dt.sbs {{ display: table; width: 100%; table-layout: fixed; }}
 }}
 @media (min-width: 1100px) {{
-  .chg-page {{ --col: 1600px; }}
+  .chg-tab .split-body main {{ max-width: 1600px; margin: 0 auto; }}
   .chg-body {{ display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }}
   .chg-body.ft-off {{ grid-template-columns: minmax(0, 1fr); }}
   .ftree {{ display: block; position: sticky; top: calc(var(--bar-h) + 12px); max-height: calc(100vh - var(--bar-h) - 24px);
@@ -1030,11 +1037,18 @@ document.querySelectorAll("[data-ticks]").forEach((el) => {
   const scrim = document.querySelector(".pane-scrim");
   const handle = document.querySelector(".pane-resize");
   const split = document.querySelector(".split-body");
-  const key = "inbox-pane";
+  // The Changes tab keeps its own choice, hidden until List opens it, so the diff starts with the width.
+  const changesTab = body.classList.contains("chg-tab");
+  const key = changesTab ? "inbox-pane-changes" : "inbox-pane";
   const widthKey = "inbox-pane-w";
   const mq = window.matchMedia("(min-width: 1100px)");
   const MIN_W = 220, MAX_W = 560, DEFAULT_W = 300;
-  const storedCollapsed = () => { try { return localStorage.getItem(key) === "collapsed"; } catch (e) { return false; } };
+  const storedCollapsed = () => {
+    try {
+      const v = localStorage.getItem(key);
+      return changesTab ? v !== "open" : v === "collapsed";
+    } catch (e) { return changesTab; }
+  };
   const storedWidth = () => {
     try {
       const n = parseInt(localStorage.getItem(widthKey) || "", 10);
@@ -1202,10 +1216,12 @@ if (frame) {
     dirty = true;
   });
 }
+// A diff under review is never reloaded under its reader: the Changes tab always offers the reload.
+const reading = document.body.classList.contains("chg-tab");
 es.onmessage = () => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open], .entry-fold[open]")) {
+  if (dirty || reading || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open], .entry-fold[open]")) {
     document.getElementById("stale").hidden = false;
     catchUp();
     return;
@@ -3023,9 +3039,11 @@ def _entry_page(
     sidebar: list[dict] | None = None, next_id: str | None = None, related: list[dict] | None = None,
     qs: dict | None = None, projects: list[str] = (), intents: list[tuple[str, str]] = (), sort: str = "needs",
     blocked: list[dict] | None = None, comments: list[dict] | None = None,
-    page_host: str | None = None,
+    page_host: str | None = None, changes_tab: str | None = None,
 ) -> str:
     """One entry. sidebar is the feed, shown beside the entry on wide screens only.
+    changes_tab: the Changes tab's content (change_view.body); the page then shows it under the tabs
+    instead of the entry's own material, with the feed list hidden at first on a wide screen.
     comments: the line comments drafted on its change, listed above the answer buttons.
     blocked: the other open questions on this one's blocker (store.blocked_with); the answer goes to them too.
 
@@ -3052,6 +3070,9 @@ def _entry_page(
     else:
         kind = "Question" if entry.get("priority") == "urgent" else "Normal priority"
     body = ' class="entry split"' if sidebar is not None else ' class="entry"'
+    if changes_tab is not None:
+        # The Changes tab gives the diff the width: the list starts hidden (the pane script keeps that per tab).
+        body = ' class="entry split chg-tab pane-collapsed"' if sidebar is not None else ' class="entry chg-tab"'
     base = f"/e/{quote(entry['id'])}"
     delivery = entry.get("delivery") or {}
     # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed
@@ -3064,7 +3085,8 @@ def _entry_page(
     tabs, filters = _nav(qs or {}, intents, sort=sort, base=base, counts=counts)
     tools = filters + (_PANE_TOGGLE if sidebar is not None else "") + drop + _step(next_id, vq)
     picker = _project_picker(qs or {}, projects, base)
-    parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
+    title = f"Changes · {entry['title']}" if changes_tab is not None else entry["title"]
+    parts = [_HEAD.format(title=_esc(title), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
     if sidebar is not None and not any(row["id"] == entry["id"] for row in listed):
         # An answered entry has left the default feed; keep it in the pane so the page says where you are.
@@ -3111,7 +3133,14 @@ def _entry_page(
         parts.append(improve_status)
     change = entry.get("change")
     if change:
-        parts.append(change_view.header(entry["id"], change, changes.summary(change)))
+        summary = changes.summary(change)
+        parts.append(change_view.tabs(entry["id"], "changes" if changes_tab is not None else "entry", summary, _view(qs or {})))
+        if changes_tab is not None:
+            parts.append(changes_tab)
+            parts.append(improve_dialog)
+            parts.append("</main>" + ("</div>" if sidebar is not None else "") + _SCRIPT)
+            return "".join(parts)
+        parts.append(change_view.header(entry["id"], change, summary, view_link=False))
     review_button, review_saved, review_dialog = _review_box(entry, then)
     origin = (frame_origin or _frame_origin()).rstrip("/")
     items = entry.get("artifacts") or []
@@ -3242,14 +3271,15 @@ def _entry_page(
     return "".join(parts)
 
 
-def _change_answer(entry: dict, comments: list[dict]) -> str:
-    """The answer form under the diff, with the line comments listed above its buttons."""
+def _change_answer(entry: dict, comments: list[dict], then: str = "") -> str:
+    """The answer form under the diff, with the line comments listed above its buttons. then is the
+    list's view and Next as a query string, as on the Entry tab's form."""
     control = entry.get("control") or {}
     delivery = entry.get("delivery") or {}
     closed = " disabled" if delivery.get("reachability") in CLOSED_REACH else ""
     hint = "Note (needed to request changes without line comments)" if control.get("type") == "approve" else "Comment (optional)"
     return (
-        f'{_closed_notice(delivery)}<form class="chg-answer" method="post" action="/e/{_esc(quote(entry["id"]))}/answer">'
+        f'{_closed_notice(delivery)}<form class="chg-answer" method="post" action="/e/{_esc(quote(entry["id"]))}/answer{_esc(then)}">'
         f'<fieldset{closed}><legend>Your answer</legend>{_control_fields(control)}'
         f'{change_view.comment_list(entry["id"], comments)}'
         f'<input class="field" name="comment" placeholder="{hint}" aria-label="Note">'
@@ -3257,24 +3287,28 @@ def _change_answer(entry: dict, comments: list[dict]) -> str:
     )
 
 
-def _change_page(
-    entry: dict, summary: changes.Summary, diff: changes.Diff | None, commit: str | None,
-    comments: list[dict], commenting: bool, view: str = "unified", files_open: bool = True,
-) -> str:
-    """/e/<id>/change: the branch's commits and diff, line comments while the question is open."""
-    back = (
-        f'<a class="back" href="/e/{_esc(quote(entry["id"]))}"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" '
-        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>Entry</a>'
-    )
-    form = _change_answer(entry, comments) if commenting else ""
+def _changes_tab(
+    entry: dict, sha: str | None, comments: list[dict], qs: dict, cookie_header: str | None,
+    next_id: str | None = None,
+) -> tuple[str, list[str]]:
+    """The Changes tab's content and the Set-Cookies of the view choices this request picked.
+    Line comments while the question is open and its session can still get the answer."""
+    change = entry["change"]
+    open_ask = entry["kind"] == "ask" and entry["state"] == "open"
+    summary = changes.summary(change)
+    diff = None if summary.missing or summary.base_missing else changes.diff(change, sha)
+    commenting = open_ask and diff is not None and (entry.get("delivery") or {}).get("reachability") != "unreachable"
+    view, view_cookie = _choice(qs, cookie_header, "view", DIFF_VIEW_COOKIE, DIFF_VIEWS, "unified")
+    files, files_cookie = _choice(qs, cookie_header, "files", DIFF_FILES_COOKIE, ("open", "closed"), "open")
+    drafts = comments if open_ask else []
+    keep = _view(qs)
+    then = urlencode({**keep, **({"next": next_id} if next_id else {})})
+    form = _change_answer(entry, drafts, f"?{then}" if then else "") if commenting else ""
     inner = change_view.body(
-        entry, summary, diff, commit=commit, comments=comments, commenting=commenting, ago=_ago, answer_form=form,
-        view=view, files_open=files_open,
+        entry, summary, diff, commit=sha, comments=drafts, commenting=commenting, ago=_ago, answer_form=form,
+        view=view, files_open=files == "open", keep=keep,
     )
-    return (
-        _HEAD.format(title=_esc(f"Changes · {entry['title']}"), body=' class="chg-page"')
-        + _bar(back) + f'<main class="chg-main">{inner}</main></body></html>'
-    )
+    return inner, [c for c in (view_cookie, files_cookie) if c]
 
 
 TOPIC_CHIP = {"open": ("Open", "blue"), "done": ("Done", "grey"), "parked": ("Parked", "grey"), "forked": ("Not picked up", "amber")}
@@ -3598,7 +3632,7 @@ class InboxHandler(BaseHTTPRequestHandler):
             return
         match = re.fullmatch(r"/e/([^/]+)/change", path)
         if method == "GET" and match:
-            self._change(unquote(match.group(1)), qs)
+            self._show(unquote(match.group(1)), 200, None, _query_value(qs, "next"), qs, tab="changes")
             return
         match = re.fullmatch(r"/e/([^/]+)/comments", path)
         if method == "POST" and match:
@@ -3640,7 +3674,10 @@ class InboxHandler(BaseHTTPRequestHandler):
 
     def _show(
         self, entry_id: str, status: int, error: str | None, after: str | None = None, qs: dict | None = None,
+        tab: str = "entry",
     ) -> None:
+        """An entry page, on its Entry tab or, for an entry with a change, its Changes tab
+        (/e/<id>/change: the whole branch against its target, or ?commit= one of its commits)."""
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         sort, cookie = _sort_choice(qs or {}, self.headers.get("Cookie"))
         with db.connect() as conn:
@@ -3651,11 +3688,21 @@ class InboxHandler(BaseHTTPRequestHandler):
             canonical = store.canonical_id(conn, entry_id)
             if canonical != entry_id:
                 query = urlencode([(k, v) for k, values in (qs or {}).items() for v in values], doseq=True)
-                self._redirect(f"/e/{quote(canonical)}" + (f"?{query}" if query else ""))
+                suffix = "/change" if tab == "changes" else ""
+                self._redirect(f"/e/{quote(canonical)}{suffix}" + (f"?{query}" if query else ""))
                 return
             entry_id = canonical
             # Check the feed before opening marks a report read, so the entry keeps its place in it.
             pre_entry = store.get_entry(conn, entry_id)
+            sha = None
+            if tab == "changes":
+                change = pre_entry.get("change")
+                if not change:
+                    raise NotFoundError(f"{entry_id} has no change")
+                commit = _query_value(qs or {}, "commit")
+                sha = changes.in_range(change, commit) if commit else None
+                if commit and not sha:
+                    raise NotFoundError(f"{commit} is not a commit of this change")
             if pre_entry.get("class") == "activity":
                 view = {**view, "activity": ["1"]}
                 self._html(status, _entry_page(
@@ -3697,34 +3744,16 @@ class InboxHandler(BaseHTTPRequestHandler):
             counts, related = tab_counts(conn, project), store.related_entries(conn, entry)
             blocked = store.blocked_with(conn, entry)
             comments = store.list_comments(conn, entry_id) if entry.get("change") and entry["kind"] == "ask" else []
+        cookies = [cookie] if cookie else []
+        changes_tab = None
+        if tab == "changes":
+            changes_tab, picked = _changes_tab(entry, sha, comments, qs or {}, self.headers.get("Cookie"), next_id)
+            cookies += picked
         self._html(status, _entry_page(
             entry, error, _frame_origin(self.headers.get("Host")), counts, sidebar=listed,
             next_id=next_id, related=related, qs=view, projects=projects, intents=intents, sort=sort,
-            blocked=blocked, comments=comments, page_host=self.headers.get("Host"),
-        ), cookie=cookie)
-
-    def _change(self, entry_id: str, qs: dict) -> None:
-        """The change's diff page: the whole branch against its target, or ?commit= one of its commits."""
-        with db.connect() as conn:
-            entry_id = store.canonical_id(conn, entry_id)
-            entry = store.get_entry(conn, entry_id)
-            change = entry.get("change")
-            if not change:
-                raise NotFoundError(f"{entry_id} has no change")
-            commit = _query_value(qs, "commit")
-            sha = changes.in_range(change, commit) if commit else None
-            if commit and not sha:
-                raise NotFoundError(f"{commit} is not a commit of this change")
-            open_ask = entry["kind"] == "ask" and entry["state"] == "open"
-            comments = store.list_comments(conn, entry_id) if open_ask else []
-        summary = changes.summary(change)
-        diff = None if summary.missing or summary.base_missing else changes.diff(change, sha)
-        commenting = open_ask and diff is not None and (entry.get("delivery") or {}).get("reachability") != "unreachable"
-        view, view_cookie = _choice(qs, self.headers.get("Cookie"), "view", DIFF_VIEW_COOKIE, DIFF_VIEWS, "unified")
-        files, files_cookie = _choice(qs, self.headers.get("Cookie"), "files", DIFF_FILES_COOKIE, ("open", "closed"), "open")
-        cookies = [c for c in (view_cookie, files_cookie) if c]
-        page = _change_page(entry, summary, diff, sha, comments, commenting, view=view, files_open=files == "open")
-        self._html(200, page, cookies or None)
+            blocked=blocked, comments=comments, page_host=self.headers.get("Host"), changes_tab=changes_tab,
+        ), cookie=cookies or None)
 
     def _comment(self, entry_id: str) -> None:
         """Save, edit or delete one line comment on an open change question; answer with them all."""

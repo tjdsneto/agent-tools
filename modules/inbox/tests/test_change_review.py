@@ -105,10 +105,12 @@ def test_entry_page_shows_the_change_header(conn, http, fx):
     assert f'href="cursor://file{fx.worktree}"' in header
     added, removed = _numstat(fx)
     assert f"2 commits · 2 files · +{added} \u2212{removed}" in text
-    assert f'href="/e/{entry["id"]}/change"' in header
-    # Before the summary, after the chip line.
+    # The Changes tab, not a button in the header, leads to the diff (0194).
+    assert "View changes" not in body and "/change" not in header
+    assert f'<a href="/e/{entry["id"]}/change">Changes <span class="etab-n">2</span></a>' in body
+    # Before the summary, after the chip line and the tabs.
     assert body.index('class="chg"') < body.index('class="md sum"')
-    assert body.index('class="meta sub"') < body.index('class="chg"')
+    assert body.index('class="meta sub"') < body.index('class="etabs"') < body.index('class="chg"')
 
 
 def test_open_button_follows_the_ide_setting(conn, http, fx, monkeypatch):
@@ -245,6 +247,83 @@ def _get_cookies(http, path, cookie=None):
     conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
     resp = conn.getresponse()
     return resp.status, resp.headers.get_all("Set-Cookie") or [], resp.read().decode()
+
+
+# 0194: the diff is the entry's Changes tab
+def _shell(body: str) -> dict:
+    """The parts both tabs share, and which tab is current."""
+    return {
+        "bar": re.search(r'<header class="bar">.*?</header>', body, re.S).group(0),
+        "title": re.search(r'<h1 class="title">(.*?)</h1>', body, re.S).group(1),
+        "pane": '<nav class="pane" id="inbox-pane"' in body,
+        "current": re.findall(r'<nav class="etabs" aria-label="Entry views">.*?</nav>', body, re.S),
+        "body": re.search(r"<body([^>]*)>", body).group(1),
+    }
+
+
+def test_entry_and_changes_tabs_share_the_page(conn, http, fx):
+    entry = _ask(conn, fx.field())
+    _, page = _get(http, f"/e/{entry['id']}")
+    _, diff = _get(http, f"/e/{entry['id']}/change")
+    a, b = _shell(page), _shell(diff)
+    assert a["bar"] == b["bar"] and a["title"] == b["title"] == "Approve the 0150 change?"
+    assert a["pane"] and b["pane"]
+    assert 'aria-current="page">Entry</a>' in a["current"][0] and 'aria-current="page">Changes' in b["current"][0]
+    assert a["body"] == ' class="entry split"' and b["body"] == ' class="entry split chg-tab pane-collapsed"'
+    assert "<title>Changes · Approve the 0150 change?</title>" in diff
+    # The Entry tab holds the entry's own material; the Changes tab holds the diff and its answer.
+    assert 'class="md sum"' in page and 'class="md sum"' not in diff
+    assert '<ol class="chg-commits">' in diff and '<ol class="chg-commits">' not in page
+    assert diff.count("<legend>Your answer</legend>") == 1 and 'class="chg-answer"' in diff
+    # The header with its Open button stays on the Entry tab.
+    assert 'class="chg"' in page and 'class="chg"' not in diff
+
+    _, one = _get(http, f"/e/{entry['id']}/change?commit={fx.c1}")
+    assert _shell(one)["bar"] == a["bar"] and 'aria-current="page">Changes' in _shell(one)["current"][0]
+
+
+def _answer_action(page: str, lead: str = "") -> str:
+    """Where the page's answer form posts, unescaped."""
+    return html.unescape(re.search(lead + r'method="post" action="(/e/[^"]+/answer[^"]*)"', page).group(1))
+
+
+def test_the_tabs_keep_the_list_view(conn, http, fx):
+    """Opened from a filtered list, both tabs and every link on Changes keep the filter, so the hidden
+    list and Next stay in it, as Back and Next do on the Entry tab."""
+    entry = _ask(conn, fx.field())
+    eid = entry["id"]
+    _, page = _get(http, f"/e/{eid}?kind=ask")
+    assert f'<a href="/e/{eid}/change?kind=ask">Changes' in page
+    _, diff = _get(http, f"/e/{eid}/change?kind=ask&view=split")
+    nav = re.search(r'<nav class="etabs".*?</nav>', diff, re.S).group(0)
+    assert f'<a href="/e/{eid}?kind=ask">Entry</a>' in nav and f'href="/e/{eid}/change?kind=ask"' in nav
+    commits = re.search(r'<ol class="chg-commits">.*?</ol>', diff, re.S).group(0)
+    tools = re.search(r'<div class="chg-tools">.*?</nav></div>', diff, re.S).group(0)
+    links = re.findall(r'href="(/e/[^"]+)"', commits + tools)
+    assert len(links) == commits.count("<li") + 3  # All changes and each commit; Files, Unified and Split
+    assert all("kind=ask" in href for href in links)
+    assert f'href="/e/{eid}/change?kind=ask&amp;commit={fx.c1}"' in commits
+    # The diff's own choices stay out of the tab links: they are cookies.
+    assert "view=" not in nav and "commit=" not in nav
+    # The answer under the diff posts where the Entry tab's answer posts: the same view, and Next.
+    other = _ask(conn, fx.field())
+    first = next(e for e in (entry, other) if "next=" in _answer_action(_get(http, f"/e/{e['id']}?kind=ask")[1]))
+    on_entry = _answer_action(_get(http, f"/e/{first['id']}?kind=ask")[1])
+    on_changes = _answer_action(_get(http, f"/e/{first['id']}/change?kind=ask")[1], 'class="chg-answer" ')
+    assert on_changes == on_entry and "kind=ask" in on_changes and "next=" in on_changes
+    # A plain list adds nothing.
+    _, plain = _get(http, f"/e/{eid}/change")
+    nav = re.search(r'<nav class="etabs".*?</nav>', plain, re.S).group(0)
+    assert f'<a href="/e/{eid}">Entry</a>' in nav and f'<a href="/e/{eid}/change"' in nav
+
+
+def test_an_entry_without_a_change_has_no_tabs(conn, http):
+    req = validate_request({"title": "Plain question?", "control": APPROVE}, "ask")
+    entry = store.create_entry(conn, "ask", req, engine="claude", session_id="s-1")
+    _, page = _get(http, f"/e/{entry['id']}")
+    assert '<nav class="etabs"' not in page and _shell(page)["body"] == ' class="entry split"'
+    status, _ = _get(http, f"/e/{entry['id']}/change")
+    assert status == 404
 
 
 def test_split_view_draws_both_tables_and_is_remembered(conn, http, fx):
@@ -433,7 +512,7 @@ def test_approve_carries_an_empty_list_and_a_report_has_no_controls(conn, http, 
 
     report = _post_report(conn, fx.field())
     _, page = _get(http, f"/e/{report['id']}")
-    assert 'class="chg"' in page and "View changes" in page
+    assert 'class="chg"' in page and 'class="etabs"' in page
     assert 'value="approve"' not in page
     _, diff = _get(http, f"/e/{report['id']}/change")
     assert 'class="ln del"' in diff
@@ -494,7 +573,7 @@ def test_picture_and_change_show_together(conn, http, fx, tmp_path):
     )
     for entry in (report, ask):
         _, body = _get(http, f"/e/{entry['id']}")
-        assert 'class="chg"' in body and "View changes" in body and '<div class="frame">' in body
+        assert 'class="chg"' in body and 'class="etabs"' in body and '<div class="frame">' in body
     _, body = _get(http, f"/e/{ask['id']}")
     # The picture is above the answer and not inside the Background fold.
     assert body.index('<div class="frame">') < body.index("<legend>Your answer</legend>")
