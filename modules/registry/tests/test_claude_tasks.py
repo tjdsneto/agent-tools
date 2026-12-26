@@ -342,8 +342,16 @@ def test_registry_hook_claude_heartbeat_waiting_and_idle(tmp_path):
         ],
     )
 
+    strip_vars = {
+        "ANA_SESSION_ID",
+        "ANA_RUN_DIR",
+        "AGENT_REGISTRY_TITLE",
+        "CLAUDE_CODE_SESSION_ID",
+        "CODEX_THREAD_ID",
+        "CURSOR_CONVERSATION_ID",
+    }
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k not in strip_vars},
         "AGENT_REGISTRY_PATH": str(registry),
         "AGENT_REGISTRY_BIN": str(BIN),
         "AGENT_REGISTRY_SUMMARY_PROVIDER": "off",
@@ -400,13 +408,35 @@ def test_registry_hook_claude_heartbeat_waiting_and_idle(tmp_path):
         assert list_idle.returncode == 0, list_idle.stderr
         assert "claude · s-hook · idle" in list_idle.stdout
 
-        # Non-Claude host keeps idle on Stop.
+        # Non-Claude/non-agy host keeps idle on Stop even when fullyIdle=false or transcript has tasks.
         assert run_hook("codex", "ensure", {"session_id": "codex-idle", "cwd": str(tmp_path), "hook_event_name": "SessionStart"}).returncode == 0
-        assert run_hook("codex", "heartbeat", {"session_id": "codex-idle", "cwd": str(tmp_path), "transcript_path": str(transcript), "hook_event_name": "Stop"}).returncode == 0
+        assert run_hook("codex", "heartbeat", {"session_id": "codex-idle", "cwd": str(tmp_path), "transcript_path": str(transcript), "fullyIdle": False, "hook_event_name": "Stop"}).returncode == 0
         list_codex = subprocess.run(
             [str(BIN), "list"], env=env, capture_output=True, text=True, timeout=15
         )
         assert "codex · codex-idle · idle" in list_codex.stdout
+
+        # agy Stop with fullyIdle=false -> waiting; PreInvocation ping -> working; fullyIdle=true -> idle.
+        agy_payload = {"conversationId": "agy-payload-1", "workspacePaths": [str(tmp_path)]}
+        assert run_hook("agy", "ensure", {**agy_payload, "hookEventName": "SessionStart"}).returncode == 0
+        assert run_hook("agy", "ping", {**agy_payload, "hookEventName": "PreInvocation"}).returncode == 0
+        assert run_hook("agy", "heartbeat", {**agy_payload, "fullyIdle": False, "hookEventName": "Stop"}).returncode == 0
+        list_agy_wait = subprocess.run(
+            [str(BIN), "list"], env=env, capture_output=True, text=True, timeout=15
+        )
+        assert "agy · agy-payload-1 · waiting" in list_agy_wait.stdout
+
+        assert run_hook("agy", "ping", {**agy_payload, "hookEventName": "PreInvocation"}).returncode == 0
+        list_agy_work = subprocess.run(
+            [str(BIN), "list"], env=env, capture_output=True, text=True, timeout=15
+        )
+        assert "agy · agy-payload-1 · working" in list_agy_work.stdout
+
+        assert run_hook("agy", "heartbeat", {**agy_payload, "fullyIdle": True, "hookEventName": "Stop"}).returncode == 0
+        list_agy_idle = subprocess.run(
+            [str(BIN), "list"], env=env, capture_output=True, text=True, timeout=15
+        )
+        assert "agy · agy-payload-1 · idle" in list_agy_idle.stdout
     finally:
         # Stop the temp daemon started by BIN so we leave no orphan daemon behind.
         pid_file = tmp_path / "daemon.pid"
@@ -415,3 +445,33 @@ def test_registry_hook_claude_heartbeat_waiting_and_idle(tmp_path):
                 os.kill(int(pid_file.read_text().strip()), 15)
             except OSError:
                 pass
+
+
+def test_agy_background_tasks_payload_and_process_fallback():
+    ps_with_child = [
+        "400 1 /Users/x/.local/bin/agy --print hi",
+        "401 400 /bin/sh -c /repo/modules/registry/plugin/scripts/registry-hook agy heartbeat",
+        "402 400 /opt/homebrew/bin/uv tool uvx mcp-grafana",
+        "403 400 <defunct>",
+        "404 400 /bin/sleep 120",
+    ]
+    ps_idle_only = ps_with_child[:-1]
+
+    # Payload fullyIdle is authoritative when present.
+    assert claude_tasks.has_agy_background_tasks(
+        "s-agy", pid=400, fully_idle=False, ps_lines=ps_idle_only, exclude_pids={401}
+    ) == {"waiting": True, "source": "payload", "tasks": []}
+    assert claude_tasks.has_agy_background_tasks(
+        "s-agy", pid=400, fully_idle=True, ps_lines=ps_with_child, exclude_pids={401}
+    ) == {"waiting": False, "source": "payload", "tasks": []}
+
+    # Omitted fullyIdle falls back to non-helper child processes of agy pid.
+    assert claude_tasks.has_agy_background_tasks(
+        "s-agy", pid=400, fully_idle=None, ps_lines=ps_with_child, exclude_pids={401}
+    ) == {"waiting": True, "source": "process", "tasks": []}
+    assert claude_tasks.has_agy_background_tasks(
+        "s-agy", pid=400, fully_idle=None, ps_lines=ps_idle_only, exclude_pids={401}
+    ) == {"waiting": False, "source": "process", "tasks": []}
+    assert claude_tasks.has_agy_background_tasks(
+        "s-agy", pid=None, fully_idle=None, ps_lines=ps_idle_only, exclude_pids={401}
+    ) == {"waiting": False, "source": "none", "tasks": []}

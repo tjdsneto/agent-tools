@@ -199,3 +199,15 @@ def test_is_expired_respects_live_pid(monkeypatch):
     assert is_expired(_sess(pid=1001, last_ping=before_midnight), now=after_midnight) is False
     assert is_expired(_sess(pid=1002, last_ping=before_midnight), now=after_midnight) is True
     assert is_expired(_sess(pid=None, last_ping=before_midnight), now=after_midnight) is True
+
+
+def test_is_stale_keeps_waiting_row_with_live_pid_active(monkeypatch):
+    now = datetime(2026, 9, 24, 14, 0, tzinfo=timezone.utc)  # 2h after last_ping
+    alive = {1001: True, 1002: False}
+    monkeypatch.setattr("agent_registry.transport.pid_alive", lambda pid: alive.get(pid, False))
+
+    assert is_stale(_sess(agent_type="agy", status="waiting", pid=1001), now=now) is False
+    assert is_stale(_sess(agent_type="agy", status="waiting", pid=1002), now=now) is True
+    assert is_stale(_sess(agent_type="agy", status="waiting", pid=None), now=now) is True
+    assert is_stale(_sess(agent_type="agy", status="idle", pid=1001), now=now) is True
+    assert is_stale(_sess(agent_type="agy", status="working", pid=1001), now=now) is True

@@ -395,6 +395,14 @@ print(str(d.get("transcript_path") or "").strip())')
 CURSOR_VERSION=$(read_field 'import sys,json
 d=json.load(sys.stdin)
 print(str(d.get("cursor_version") or "").strip())')
+FULLY_IDLE=""
+if [[ "$HOST" == "agy" ]]; then
+  FULLY_IDLE=$(read_field 'import sys,json
+d=json.load(sys.stdin)
+v=d.get("fullyIdle")
+if v is True: print("true")
+elif v is False: print("false")')
+fi
 
 # One debug line per hook fire into agent-registry.log. Fail-open.
 log_hook_fire() {
@@ -643,9 +651,10 @@ print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "addit
   heartbeat)
     [[ -z "$SESSION_ID" ]] && exit 0
     HB_STATUS="idle"
-    if [[ "$HOST" == "claude" ]]; then
-      BG_ARGS=(background-check --session-id "$SESSION_ID" --format status)
+    if [[ "$HOST" == "claude" || "$HOST" == "agy" ]]; then
+      BG_ARGS=(background-check --type "$HOST" --session-id "$SESSION_ID" --format status)
       [[ -n "$TRANSCRIPT" ]] && BG_ARGS+=(--transcript "$TRANSCRIPT")
+      [[ -n "${FULLY_IDLE:-}" ]] && BG_ARGS+=(--fully-idle "$FULLY_IDLE")
       BG_OUT=$("$BIN" "${BG_ARGS[@]}" 2>/dev/null || true)
       if [[ "$BG_OUT" == "waiting" ]]; then
         HB_STATUS="waiting"

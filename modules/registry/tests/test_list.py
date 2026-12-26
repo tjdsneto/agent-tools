@@ -66,3 +66,37 @@ def test_live_views_attention(tmp_registry):
     assert "ok" in ids_act
     # project field present
     assert all("project" in x for x in views["active"] + views["stale"] + views["attention"])
+
+
+def test_waiting_agy_with_live_pid_stays_in_active_past_stale_window(tmp_registry, monkeypatch):
+    """E-3: a waiting row with a live pid stays in active (not stale/attention) past STALE_SECONDS."""
+    alive = {2001: True, 2002: False}
+    monkeypatch.setattr("agent_registry.transport.pid_alive", lambda pid: alive.get(pid, False))
+
+    live_wait = ops.register(agent_type="agy", session_id="agy-wait-live", directory="/p/live", pid=2001)
+    ops.update(live_wait.registry_id, status="waiting")
+    dead_wait = ops.register(agent_type="agy", session_id="agy-wait-dead", directory="/p/dead", pid=2002)
+    ops.update(dead_wait.registry_id, status="waiting")
+    nopid_wait = ops.register(agent_type="agy", session_id="agy-wait-nopid", directory="/p/nopid")
+    ops.update(nopid_wait.registry_id, status="waiting")
+
+    reg = store.load()
+    for s in reg.sessions:
+        s.last_ping = "2026-09-24T10:00:00+00:00"
+    store.save(reg)
+
+    now = datetime(2026, 9, 24, 12, 0, tzinfo=timezone.utc)
+    active, stale = ops.list_split(now=now)
+    assert [x["session_id"] for x in active] == ["agy-wait-live"]
+    assert {x["session_id"] for x in stale} == {"agy-wait-dead", "agy-wait-nopid"}
+
+    views = ops.live_views(now=now)
+    assert [x["session_id"] for x in views["active"]] == ["agy-wait-live"]
+    assert {x["session_id"] for x in views["stale"]} == {"agy-wait-dead", "agy-wait-nopid"}
+    assert {x["session_id"] for x in views["attention"]} == {"agy-wait-dead", "agy-wait-nopid"}
+
+    # Once the process exits, the row is stale and evict_dead_pids archives it.
+    alive[2001] = False
+    active2, stale2 = ops.list_split(now=now)
+    assert active2 == []
+    assert "agy-wait-live" in {x["session_id"] for x in stale2}
