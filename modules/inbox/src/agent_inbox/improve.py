@@ -449,27 +449,132 @@ def _entry_changed(events: list[dict]) -> bool:
     )
 
 
-_WORD = re.compile(r"[a-z0-9]+")
-# Words and phrases that ask to take something out, in English and Portuguese.
+_WORD = re.compile(r"[^\W_]+")
+# Words and phrases that ask to take out what follows them, in English and Portuguese.
 _DROP_WORDS = frozenset(
     "drop remove delete cut omit lose without replace swap "
     "tira tirar tire remova remover apaga apague apagar sem exclui exclua excluir corta corte cortar "
     "troca troque trocar substitui substitua".split()
 )
-_DROP_PHRASES = ("no need", "not needed", "don't need", "don\u2019t need", "do not need", "get rid", "take out",
-                 "n\u00e3o precisa", "nao precisa")
+_DROP_BEFORE = (
+    ("no", "need"), ("dont", "need"), ("don", "t", "need"), ("do", "not", "need"), ("get", "rid"), ("take", "out"),
+    ("leave", "out"), ("leave", "off"), ("leaving", "out"), ("n\u00e3o", "precisa"), ("nao", "precisa"), ("de", "fora"),
+)
+# Phrases that ask to take out what comes before them ("the films link is not needed").
+_DROP_AFTER = (
+    ("not", "needed"), ("no", "longer", "needed"), ("unnecessary",), ("can", "go"), ("desnecess\u00e1rio",),
+    ("desnecess\u00e1rios",), ("desnecess\u00e1ria",), ("desnecess\u00e1rias",), ("pode", "sair"), ("podem", "sair"),
+)
+_VERB_BEFORE_AFTER = frozenset("is are seems seem looks look \u00e9 s\u00e3o est\u00e1 est\u00e3o".split())
+# A clause that says to keep something, that it is fine, or not to change it drops nothing, even with a drop
+# word in it ("without changing the links"), nor one that says "nothing" or "no links". Nor does one with
+# "except", which this rule cannot read.
+_KEEP = re.compile(
+    r"\b(?:keep|keeps|keeping|kept|preserve|preserving|retain|retaining|unchanged|untouched|intact|stay|stays"
+    r"|except|nothing|none|mant[e\u00e9]m|manter|mantenha|mantenham|mantid[oa]s?|intact[oa]s?|exceto|menos|salvo"
+    r"|nada|nenhum|nenhuma)\b|\bno (?:links?|buttons?)\b"
+    r"|\bleav(?:e|es|ing)\b(?! (?:out|off)\b)|\bdeix(?:a|e|ar|em|am)\b(?! de fora\b)"
+    r"|\bwithout(?: [^\W_]+){0,3} [^\W_]+ing\b|\bsem [^\W_]+(?:ar|er|ir)\b|\bas (?:it is|they are|is)\b"
+    r"|\bcomo est[\u00e3a]o\b"
+    r"|\b(?:is|are|looks?|seems?|est[\u00e3a]o|est[\u00e1a]|ficam?|t[\u00e1a])"
+    r" (?:[^\W_]+ )?(?:fine|good|ok|okay|right|great|bons|bom|boas|boa|certos?|[\u00f3o]timos?)\b"
+    r"|\b(?:don['\u2019]?t|do not|never|no need to|n[\u00e3a]o|nunca) (?:[^\W_]+ ){0,2}"
+    r"(?:change|touch|alter|edit|drop|remove|cut|delete|lose|replace|swap|mud|mex|tir|remov|cort|apag|toc|troc)"
+)
+_CLAUSE = re.compile(r"[,;:!?\n()]|\.(?=\s|$)|\b(?:and|but|then|also|plus|e|mas|depois|tamb[\u00e9e]m)\b")
+_LINK_NOUNS = frozenset("link links button buttons bot\u00e3o bot\u00f5es botao botoes url urls address".split())
+# Words that may sit around a link's name between the drop word and the end of what it drops.
+_FILL = frozenset(
+    "the a an all every each both any these those this that of for from in on please too entirely completely "
+    "altogether now one ones question entry page ask o os as um uma uns umas do dos da das nos na nas todo "
+    "toda todos todas cada esse esses essa essas este estes esta estas por favor inteiro pergunta pedido "
+    "p\u00e1gina pagina".split()
+)
+_EVERY = frozenset("all every each todo todos cada".split())
+_LABEL_STOP = frozenset("link links page pages open here this that with from your into about more view".split())
 
 
-def _asks_to_drop(feedback: str, link: dict) -> bool:
-    """Tiago's feedback asks to drop this link: it says to drop, remove, cut or replace something, and it
-    names the link (a word of its label of 4 or more letters, or its address) or links in general."""
-    text = feedback.casefold()
-    words = set(_WORD.findall(text))
-    if not (words & _DROP_WORDS or any(phrase in text for phrase in _DROP_PHRASES)):
-        return False
-    if words & {"link", "links"} or link["url"].casefold() in text:
-        return True
-    return any(len(word) >= 4 and word in words for word in _WORD.findall(link["label"].casefold()))
+def _phrase_at(words: list[str], i: int, phrases) -> int:
+    """The length of the phrase that starts at words[i], or 0."""
+    for phrase in phrases:
+        if tuple(words[i:i + len(phrase)]) == phrase:
+            return len(phrase)
+    return 0
+
+
+def drops_asked(feedback: str, links: list[dict]) -> set[str]:
+    """The addresses of the entry's links that Tiago's feedback asks to drop.
+
+    The feedback is read clause by clause, split at commas, full stops and words like "and" and "but". A
+    clause that says to keep something, that it is fine, or not to change it drops nothing. In any other
+    clause a drop word (drop, remove, cut, replace, without, "no need", in English or Portuguese) drops the
+    links it is said of: the words right after it (or right before "is not needed"), up to the first word that
+    is not a link's name, "link", "button", or a small word like "the" or "all". A link is named by its
+    address or by a word of its label (matched on its first four letters, so "filmes" names "films"), next to
+    "link" or "button"; a word two labels share names neither. Plain "links" drops them all, and "link" the
+    only one, when it ends the clause and the whole feedback names no link. A piece that only names a link
+    ("and the vote link") belongs to the clause before it."""
+    text = re.sub(r"[ \t]+", " ", feedback.casefold()).replace("\u2019", "'")
+    for i, link in enumerate(links):
+        url = link["url"].strip().casefold()
+        for form in (url, url.split("://", 1)[-1]):
+            if form:
+                text = text.replace(form, f" linkurl{i} ")
+    stems = [
+        {word[:4] for word in _WORD.findall(link["label"].casefold()) if len(word) >= 4 and word not in _LABEL_STOP}
+        for link in links
+    ]
+
+    def names(words) -> set[int]:
+        found = {i for i in range(len(links)) if f"linkurl{i}" in words}
+        for word in words:
+            hits = [i for i, own in enumerate(stems) if len(word) >= 4 and word[:4] in own]
+            if len(hits) == 1:
+                found.add(hits[0])
+        return found
+
+    def part_of_mention(word: str) -> bool:
+        return word in _FILL or word in _LINK_NOUNS or word.startswith("linkurl") or bool(names([word]))
+
+    names_any = bool(names(_WORD.findall(text)))
+    dropped: set[int] = set()
+
+    def drop(run: list[str], whole: bool) -> None:
+        if any(word in _LINK_NOUNS or word.startswith("linkurl") for word in run):
+            dropped.update(names(run))
+        every = "links" in run or ("link" in run and (len(links) == 1 or bool(set(run) & _EVERY)))
+        if whole and every and not names_any:
+            dropped.update(range(len(links)))
+
+    clauses: list[str] = []
+    for piece in _CLAUSE.split(text):
+        words = _WORD.findall(piece or "")
+        if not words:
+            continue
+        if clauses and all(part_of_mention(word) for word in words):
+            clauses[-1] += " " + piece
+        else:
+            clauses.append(piece)
+    for clause in clauses:
+        if _KEEP.search(clause):
+            continue
+        words = _WORD.findall(clause)
+        for i, word in enumerate(words):
+            size = 1 if word in _DROP_WORDS else _phrase_at(words, i, _DROP_BEFORE)
+            if size:
+                j = i + size
+                while j < len(words) and part_of_mention(words[j]):
+                    j += 1
+                drop(words[i + size:j], whole=j == len(words))
+            if _phrase_at(words, i, _DROP_AFTER):
+                k = i
+                while k > 0 and words[k - 1] in _VERB_BEFORE_AFTER:
+                    k -= 1
+                start = k
+                while start > 0 and part_of_mention(words[start - 1]):
+                    start -= 1
+                drop(words[start:k], whole=start == 0)
+    return {links[i]["url"] for i in dropped}
 
 
 def dropped_links(row: dict, update: Any, feedback: str | None) -> list[dict]:
@@ -482,10 +587,9 @@ def dropped_links(row: dict, update: Any, feedback: str | None) -> list[dict]:
         link.get("url") for link in update.get("links") or [] if isinstance(link, dict) and isinstance(link.get("url"), str)
     }
     kept = {url.strip() for url in kept}
-    return [
-        link for link in row.get("links") or []
-        if link["url"] not in kept and not (feedback and _asks_to_drop(feedback, link))
-    ]
+    links = row.get("links") or []
+    asked = drops_asked(feedback, links) if feedback else set()
+    return [link for link in links if link["url"] not in kept and link["url"] not in asked]
 
 
 def _apply_result(conn, entry_id: str, row: dict, imp: dict, cur: dict, result: dict) -> str:

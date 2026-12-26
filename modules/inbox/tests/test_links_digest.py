@@ -270,8 +270,82 @@ def test_dropped_links_needs_the_feedback_to_ask_to_drop_the_link():
     assert improve.dropped_links(row, {"links": LINKS[:1]}, "explain the films better") == LINKS[1:]
     assert improve.dropped_links(row, {"links": LINKS[:1]}, "tira o link dos filmes") == []
     assert improve.dropped_links(row, {"links": []}, "remove the links") == []
-    assert improve.dropped_links(row, {"links": LINKS[:1]}, "no need for the films") == []
+    assert improve.dropped_links(row, {"links": LINKS[:1]}, "no need for the films link") == []
+    assert improve.dropped_links(row, {"links": LINKS[:1]}, f"drop {LINKS[1]['url']}") == []
     assert improve.dropped_links(row, {"title": "x"}, None) == []
+
+
+def test_dropped_links_matches_each_link_by_its_own_name():
+    """R-5 review (2026-12-24): one drop word plus the word "link" let a rewrite drop every link."""
+    row = {"links": LINKS}
+    vote, films = LINKS
+    # Naming one link lets the rewrite drop that link only.
+    assert improve.dropped_links(row, {"links": [films]}, "drop the films link") == [vote]
+    assert improve.dropped_links(row, {"links": []}, "drop the films link") == [vote]
+    # Saying to keep the links, or that they are fine, drops none of them.
+    assert improve.dropped_links(row, {"links": []}, "keep the links, cut the detail") == LINKS
+    assert improve.dropped_links(row, {"links": []}, "make the summary shorter without changing the links") == LINKS
+    assert improve.dropped_links(row, {"links": []}, "replace the jargon in the summary, the links are fine") == LINKS
+
+
+def test_dropped_links_reads_each_clause_of_the_feedback_on_its_own():
+    row = {"links": LINKS}
+    vote, films = LINKS
+    assert improve.dropped_links(row, {"links": [vote]}, "keep the vote link and drop the films link") == []
+    assert improve.dropped_links(row, {"links": []}, "drop the films link, keep the rest") == [vote]
+    assert improve.dropped_links(row, {"links": [vote]}, "leave out the films link") == []
+    assert improve.dropped_links(row, {"links": []}, "leave the links as they are and cut the detail") == LINKS
+    # A piece that only names a link belongs to the clause before it; one that says more about them does not.
+    assert improve.dropped_links(row, {"links": []}, "drop the films link and the vote link") == []
+    assert improve.dropped_links(row, {"links": []}, "drop the films link, the vote one too") == []
+    assert improve.dropped_links(row, {"links": []}, "cut the jargon and the links look cluttered") == LINKS
+    # A label word outside a mention of a link is not a link.
+    assert improve.dropped_links(row, {"links": [vote]}, "cut the detail about the films") == [films]
+    # "except" makes the clause unclear, so nothing in it is dropped.
+    assert improve.dropped_links(row, {"links": [films]}, "remove the links except the films one") == [vote]
+    # Plain "links" covers them all only when the feedback names none of them.
+    assert improve.dropped_links(row, {"links": []}, "remove the links, the films one first") == LINKS
+    # "link" alone is one link: it names none when the entry has two.
+    assert improve.dropped_links(row, {"links": [films]}, "drop the link") == [vote]
+    assert improve.dropped_links({"links": [films]}, {"links": []}, "drop the link") == []
+    # A word two labels share names neither.
+    twins = [{"label": "Vote the pairs", "url": "https://a.home/1"}, {"label": "Vote results", "url": "https://a.home/2"}]
+    assert improve.dropped_links({"links": twins}, {"links": []}, "drop the vote link") == twins
+
+
+def test_dropped_links_drops_only_what_the_drop_word_is_said_of():
+    row = {"links": LINKS}
+    vote, films = LINKS
+    # The links are named in the clause, but something else is dropped.
+    for feedback in (
+        "shorten it without the links changing",
+        "remove nothing from the links",
+        "remove the duplicated sentence about the links",
+        "swap the order of the links",
+        "cut the links section from the detail",
+        "remove the links from the summary",
+        "cut the paragraph that mentions the films link",
+        "the jargon around the links is not needed",
+        "remove no links",
+    ):
+        assert improve.dropped_links(row, {"links": []}, feedback) == LINKS, feedback
+    # The links themselves are dropped.
+    assert improve.dropped_links(row, {"links": []}, "the links are not needed") == []
+    assert improve.dropped_links(row, {"links": []}, "remove all the links from the question") == []
+    assert improve.dropped_links(row, {"links": [vote]}, "the films link is not needed") == []
+    assert improve.dropped_links(row, {"links": [films]}, "get rid of the vote link") == []
+    assert improve.dropped_links(row, {"links": [films]}, "the summary without the vote link") == []
+
+
+def test_dropped_links_reads_portuguese_feedback():
+    row = {"links": LINKS}
+    vote, films = LINKS
+    assert improve.dropped_links(row, {"links": []}, "tira os links") == []
+    assert improve.dropped_links(row, {"links": []}, "mantém os links, corta o detalhe") == LINKS
+    assert improve.dropped_links(row, {"links": []}, "encurta o resumo sem mexer nos links") == LINKS
+    assert improve.dropped_links(row, {"links": []}, "não tira os links") == LINKS
+    assert improve.dropped_links(row, {"links": [vote]}, "deixa de fora o link dos filmes") == []
+    assert improve.dropped_links(row, {"links": []}, "deixa os links e corta o detalhe") == LINKS
 
 
 # E-5 (R-6)
