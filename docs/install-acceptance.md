@@ -59,7 +59,7 @@ Run every step as the disposable user, in Terminal, from their home.
 |---|---|---|---|---|
 | I1 | files reachable from every installed skill root (symlinks followed) never match `Tiago\|tjdsneto` | 0 files | any | 0118 audit §1, §7 · Dec (0118 open questions 1 and 2) |
 | I2 | the same files name no `/Users/<name>` other than `$HOME` | none | any | 0118 audit §2 · Mech once I1 is decided |
-| I3 | `skills/conversation/CORE.md`, injected at every session start, names no one | clean | names the owner | 0118 open question 2 · Dec |
+| I3 | `skills/talk/conversation/CORE.md`, injected at every session start, names no one | clean | names the owner | 0118 open question 2 · Dec |
 | I4 | no file in `~/Library/LaunchAgents` is labelled `com.tjdsneto.*` | none | any | 0118 audit §1 · Dec (label namespace; renaming moves the owner's own agents too) |
 | I5 | installed plists name no `/Users/<name>` other than `$HOME` | none | any | 0118 audit §1 · Mech |
 | I6 | manual: the phase C session-start context names no one | clean | names the owner | as I3 |

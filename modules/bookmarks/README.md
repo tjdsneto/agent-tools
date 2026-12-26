@@ -2,7 +2,7 @@
 
 Snapshot, organize, and (with approval) write back Chrome bookmarks. The bookmarks live in a data folder the person owns, so every pull is a snapshot they can diff and every push has a backup.
 
-**Skill:** [`skills/bookmarks`](../../skills/bookmarks/SKILL.md) — the propose, decide, push workflow agents follow.
+**Skill:** [`skills/browser/bookmarks`](../../skills/browser/bookmarks/SKILL.md) — the propose, decide, push workflow agents follow.
 
 ## Model: the agent proposes, the person decides, the scripts execute
 

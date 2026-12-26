@@ -2,7 +2,7 @@
 
 A live command channel between local agents and a running Chrome: an always-on local daemon plus an unpacked MV3 extension. Bookmark journalling is the first feature on it, not its purpose.
 
-**Skill:** [`skills/chrome-bridge`](../../skills/chrome-bridge/SKILL.md) — diagnosing it, sending commands, and the rules that keep it working.
+**Skill:** [`skills/browser/chrome-bridge`](../../skills/browser/chrome-bridge/SKILL.md) — diagnosing it, sending commands, and the rules that keep it working.
 
 ## Home folder
 

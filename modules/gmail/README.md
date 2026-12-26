@@ -2,7 +2,7 @@
 
 An agent helps you review the inbox and proposes what to archive, label or unsubscribe; you decide; this CLI executes. The control model is **propose → decide → execute**: every mutating command is a dry run unless `--yes` is passed.
 
-**Skill:** [`skills/gmail`](../../skills/gmail/SKILL.md) — how an agent should use it.
+**Skill:** [`skills/google/gmail`](../../skills/google/gmail/SKILL.md) — how an agent should use it.
 
 `gmail`, `agt gmail` and `modules/gmail/bin/gmail` are the same command. It runs on system `python3` (3.11 or later, for `tomllib`) with no dependencies; only `gmail test` needs `pytest`.
 

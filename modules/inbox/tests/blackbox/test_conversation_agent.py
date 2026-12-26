@@ -20,7 +20,7 @@ DECISIONS = (
 )
 ALLOWED = "Bash(agt inbox:*) Bash(agt registry:*) Read Skill"
 CARD = re.compile(r"^\s*- F\d+\.")
-CHECK_DENSITY = Path(__file__).resolve().parents[4] / "skills" / "conversation" / "scripts" / "check-density"
+CHECK_DENSITY = Path(__file__).resolve().parents[4] / "skills" / "talk" / "conversation" / "scripts" / "check-density"
 
 # A board shaped like the one a real session turned into a status report: many numbered items,
 # frontmatter fields, one approved item that unblocks others, and one that needs Tiago.

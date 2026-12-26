@@ -2,7 +2,7 @@
 
 Parks a session thread for later, so an idea you step away from is not lost, and recalls it by topic or by time. One JSON file holds two tiers: the **parking lot** (active, deliberately small) and the **graveyard** (stale ideas, never deleted). Recall is always started by the person; nothing resurfaces on its own.
 
-**Skill:** [`skills/parked-ideas`](../../skills/parked-ideas/SKILL.md) writes the summary, detects the working context, and ranks fuzzy recall. This CLI only does the mechanical JSON work.
+**Skill:** [`skills/act/parked-ideas`](../../skills/act/parked-ideas/SKILL.md) writes the summary, detects the working context, and ranks fuzzy recall. This CLI only does the mechanical JSON work.
 
 `park`, `agt park` and `bin/park` are the same command. Python 3 standard library only, no virtualenv.
 

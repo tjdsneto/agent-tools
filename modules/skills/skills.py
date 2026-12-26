@@ -66,6 +66,26 @@ def _skill_names(folder: Path) -> list[str]:
     )
 
 
+def _agent_tools_skills(folder: Path) -> tuple[dict[str, Path], list[str]]:
+    """Skill folders in agent-tools' skills/: <family>/<name>/SKILL.md or top-level <name>/SKILL.md."""
+    found: dict[str, Path] = {}
+    warnings: list[str] = []
+    for entry in sorted(folder.iterdir()):
+        if entry.name.startswith(".") or not entry.is_dir():
+            continue
+        if (entry / "SKILL.md").is_file():
+            found[entry.name] = entry
+            continue
+        for sub in sorted(entry.iterdir()):
+            if sub.name.startswith(".") or not sub.is_dir() or not (sub / "SKILL.md").is_file():
+                continue
+            if sub.name in found:
+                warnings.append(f"skill {sub.name}: {found[sub.name]} wins over {sub}; skipped")
+                continue
+            found[sub.name] = sub
+    return found, warnings
+
+
 def _raw_source_paths(cfg: dict | None) -> list[str]:
     return [str(entry.get("path")) for entry in (cfg or {}).get("skills", {}).get("source", [])]
 
@@ -128,8 +148,8 @@ def collect(
     roots = harness_roots(manifest, cfg, home)
     built = generated.generated_root(home=home)
 
-    # Each provider: its label, folder and prefix, and for each skill name the harnesses that take it.
-    providers: list[tuple[str, Path, str | None, dict[str, list[str]]]] = []
+    # Each provider: its label, folder and prefix, and for each skill name the harnesses and folder.
+    providers: list[tuple[str, Path, str | None, dict[str, list[str]], dict[str, Path]]] = []
     skill_dir = root / "skills"
     engines_of = {name: spec.get("engines", []) for name, spec in manifest.get("skill", {}).items()}
     own_prefix = manifest.get("skills", {}).get("prefix")
@@ -137,9 +157,11 @@ def collect(
         warnings.append(f"manifest [skills].prefix {own_prefix!r} is not valid; agent-tools skills installed without it")
         own_prefix = None
     if skill_dir.is_dir():
+        own_dirs, own_warnings = _agent_tools_skills(skill_dir)
+        warnings.extend(own_warnings)
         providers.append((AGENT_TOOLS, skill_dir, own_prefix, {
-            name: list(engines_of.get(name, [])) for name in _skill_names(skill_dir)
-        }))
+            name: list(engines_of.get(name, [])) for name in own_dirs
+        }, own_dirs))
     for raw, source in zip(_raw_source_paths(cfg), user_config.sources(cfg, config_file)):
         if not source.path.is_dir():
             problem = "is not a folder" if os.path.lexists(source.path) else "does not exist"
@@ -152,13 +174,15 @@ def collect(
             harnesses = [h for h in enabled if _accepts_user_sources(catalog.get(h, {}))]
         else:
             harnesses = [h for h in enabled if h in source.engines]
+        names = _skill_names(source.path)
         providers.append((raw, source.path, source.prefix,
-                          {name: harnesses for name in _skill_names(source.path)}))
+                          {name: harnesses for name in names},
+                          {name: source.path / name for name in names}))
 
     wants: dict[Path, Want] = {}
-    for label, folder, prefix, skills in providers:
+    for label, folder, prefix, skills, skill_dirs in providers:
         for name, harnesses in skills.items():
-            skill = folder / name
+            skill = skill_dirs[name]
             for harness in harnesses:
                 if harness not in roots:
                     continue
@@ -216,23 +240,40 @@ def _pointed(link: Path) -> Path:
     return Path(os.path.realpath(pointed.parent)) / pointed.name
 
 
-def _inside(path: Path, roots: list[Path]) -> tuple[Path, int] | None:
-    """The skill folder (<root>/<name>) holding path, and path's depth below the root."""
+def _inside(
+    path: Path, roots: list[Path], grouped_roots: frozenset[Path] = frozenset(),
+) -> tuple[Path, int] | None:
+    """The skill folder (<root>/<name> or <root>/<family>/<name>) holding path, and depth below it."""
     for root in roots:
         if path.is_relative_to(root):
             parts = path.relative_to(root).parts
             if parts and not parts[0].startswith("."):
+                if (
+                    root in grouped_roots
+                    and len(parts) >= 2
+                    and not parts[1].startswith(".")
+                    and not (root / parts[0] / "SKILL.md").is_file()
+                    and (
+                        (root / parts[0] / parts[1]).is_dir()
+                        or (len(parts) >= 3 and not (root / parts[0] / parts[1]).is_file())
+                    )
+                ):
+                    return root / parts[0] / parts[1], len(parts) - 1
                 return root / parts[0], len(parts)
     return None
 
 
-def _adoptable(link: Path, roots: list[Path]) -> Path | None:
+def _adoptable(
+    link: Path, roots: list[Path], grouped_roots: frozenset[Path] = frozenset(),
+) -> Path | None:
     """The skill folder a symlink points at, when that folder is a skill of an adopt root."""
-    found = _inside(_pointed(link), roots)
+    found = _inside(_pointed(link), roots, grouped_roots)
     return found[0] if found and found[1] == 1 else None
 
 
-def _per_file(folder: Path, roots: list[Path]) -> tuple[str, Path | None]:
+def _per_file(
+    folder: Path, roots: list[Path], grouped_roots: frozenset[Path] = frozenset(),
+) -> tuple[str, Path | None]:
     """Sort a real folder: ("per-file", skill) when every entry is a symlink into one skill
     folder of an adopt root (an old linker's per-file install); ("mixed", None) when some entry
     links into an adopt root but not all fit; ("other", None) otherwise, an empty folder included."""
@@ -240,7 +281,7 @@ def _per_file(folder: Path, roots: list[Path]) -> tuple[str, Path | None]:
     skills: set[Path] = set()
     fits = 0
     for entry in entries:
-        found = _inside(_pointed(entry), roots) if entry.is_symlink() else None
+        found = _inside(_pointed(entry), roots, grouped_roots) if entry.is_symlink() else None
         if found and found[1] >= 2:
             skills.add(found[0])
             fits += 1
@@ -430,15 +471,18 @@ def plan(
     ledger: dict,
     adopt_roots: list[Path] = (),
     scan_roots: dict[str, list[Path]] | None = None,
+    grouped_roots: tuple[Path, ...] = (),
 ) -> list[Action]:
     """What to do at each destination.
 
     adopt_roots: folders whose links count as this tool's own (agent-tools' skills/ and every
     declared source). scan_roots: per enabled harness, the folders to look in for links an old
-    linker left (its skill root, then its legacy roots).
+    linker left (its skill root, then its legacy roots). grouped_roots: roots whose skills sit one
+    family folder deeper (<root>/<family>/<name>).
     """
     owned = _owned(ledger)
     roots = [Path(os.path.realpath(root)) for root in adopt_roots]
+    grouped = frozenset(Path(os.path.realpath(root)) for root in grouped_roots)
     actions: list[Action] = []
     wanted = set()
     # Generated folders a want links: a removal unlinks its own link but keeps these.
@@ -472,7 +516,7 @@ def plan(
                 actions.append(Action(
                     "retarget", dest, want.target, harnesses, want.source, f"was {_link_text(dest)}",
                 ))
-            elif key not in owned and _adoptable(dest, roots):
+            elif key not in owned and _adoptable(dest, roots, grouped):
                 actions.append(Action(
                     "retarget", dest, want.target, harnesses, want.source,
                     f"left by an old linker; was {_link_text(dest)}",
@@ -484,7 +528,7 @@ def plan(
                     if key not in owned else f"changed to {_link_text(dest)} since it was linked",
                 ))
         else:
-            shape, old = _per_file(dest, roots) if dest.is_dir() else ("other", None)
+            shape, old = _per_file(dest, roots, grouped) if dest.is_dir() else ("other", None)
             if shape == "per-file":
                 actions.append(Action(
                     "migrate", dest, want.target, harnesses, want.source,
@@ -542,7 +586,7 @@ def plan(
     for key, harnesses in found.items():
         dest = Path(key)
         if dest.is_symlink():
-            if _adoptable(dest, roots):
+            if _adoptable(dest, roots, grouped):
                 pointed = _pointed(dest)
                 marker = generated.read_marker(pointed) if ours(pointed) else None
                 actions.append(Action("remove", dest, pointed, harnesses, None,
@@ -553,7 +597,7 @@ def plan(
                 actions.append(Action("skip", dest, None, harnesses, None,
                                       f"symlink to {_link_text(dest)}, not made by agt skills"))
         elif dest.is_dir():
-            shape, old = _per_file(dest, roots)
+            shape, old = _per_file(dest, roots, grouped)
             if shape == "per-file":
                 actions.append(Action("remove", dest, old, harnesses, None,
                                       "per-file links left by an old linker; no longer wanted", old))
@@ -768,7 +812,10 @@ def main(argv: list[str], root: Path | None = None) -> int:
         wants, warnings = collect(manifest, cfg, config_file, root, home)
         path = ledger_path(home=home)
         ledger = load_ledger(path)
-        actions = plan(wants, ledger, adopt_roots(cfg, config_file, root), scan_roots(manifest, cfg, home))
+        actions = plan(
+            wants, ledger, adopt_roots(cfg, config_file, root), scan_roots(manifest, cfg, home),
+            grouped_roots=(root / "skills",),
+        )
     except (user_config.ConfigError, LedgerError, OSError, ValueError) as exc:
         print(f"agt skills: {exc}", file=sys.stderr)
         return 1

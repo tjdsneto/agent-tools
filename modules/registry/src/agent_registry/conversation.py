@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def default_path() -> Path:
-    return Path(__file__).resolve().parents[4] / "skills" / "conversation" / "CORE.md"
+    return Path(__file__).resolve().parents[4] / "skills" / "talk" / "conversation" / "CORE.md"
 
 
 def core_text() -> str | None:

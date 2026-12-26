@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO_CONVERSATION = Path(
-    "/Users/tjdsneto/projects/agent-tools/skills/conversation/CORE.md"
+    "/Users/tjdsneto/projects/agent-tools/skills/talk/conversation/CORE.md"
 )
 CAVEMAN = Path("/Users/tjdsneto/.agents/skills/caveman/SKILL.md")
 ADHD = Path("/Users/tjdsneto/.agents/skills/i-have-adhd/SKILL.md")

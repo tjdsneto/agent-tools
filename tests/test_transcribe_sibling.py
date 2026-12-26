@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from modules.skills import generated  # noqa: E402
 
-HELPER = ROOT / "skills/transcribe-video/scripts/download_video_script.py"
+HELPER = ROOT / "skills/media/transcribe-video/scripts/download_video_script.py"
 DOWNLOAD = "scripts/download_video.py"
 
 
@@ -26,25 +26,25 @@ def run_helper(skill_dir: Path) -> Path:
 
 
 def test_source_tree_finds_unprefixed_sibling():
-    found = run_helper(ROOT / "skills/transcribe-video")
-    assert found.resolve() == (ROOT / "skills/download-video" / DOWNLOAD).resolve()
+    found = run_helper(ROOT / "skills/media/transcribe-video")
+    assert found.resolve() == (ROOT / "skills/media/download-video" / DOWNLOAD).resolve()
 
 
 def test_folder_name_link_finds_sibling():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         skill = root / "agt:transcribe-video"
-        skill.symlink_to(ROOT / "skills/transcribe-video")
-        (root / "agt:download-video").symlink_to(ROOT / "skills/download-video")
+        skill.symlink_to(ROOT / "skills/media/transcribe-video")
+        (root / "agt:download-video").symlink_to(ROOT / "skills/media/download-video")
         found = run_helper(skill)
-        assert found.resolve() == (ROOT / "skills/download-video" / DOWNLOAD).resolve()
+        assert found.resolve() == (ROOT / "skills/media/download-video" / DOWNLOAD).resolve()
 
 
 def test_generated_colon_install_finds_prefixed_or_source_sibling():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "codex"
-        generated.build(ROOT / "skills/transcribe-video", root / "agt:transcribe-video", "agt:transcribe-video")
-        generated.build(ROOT / "skills/download-video", root / "agt:download-video", "agt:download-video")
+        generated.build(ROOT / "skills/media/transcribe-video", root / "agt:transcribe-video", "agt:transcribe-video")
+        generated.build(ROOT / "skills/media/download-video", root / "agt:download-video", "agt:download-video")
         found = run_helper(root / "agt:transcribe-video")
         assert found.is_file()
         # The old pwd -P + ../download-video path misses a generated install.
@@ -59,8 +59,8 @@ def test_generated_colon_install_finds_prefixed_or_source_sibling():
 def test_generated_hyphen_install_finds_sibling():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "dsh"
-        generated.build(ROOT / "skills/transcribe-video", root / "agt-transcribe-video", "agt-transcribe-video")
-        generated.build(ROOT / "skills/download-video", root / "agt-download-video", "agt-download-video")
+        generated.build(ROOT / "skills/media/transcribe-video", root / "agt-transcribe-video", "agt-transcribe-video")
+        generated.build(ROOT / "skills/media/download-video", root / "agt-download-video", "agt-download-video")
         found = run_helper(root / "agt-transcribe-video")
         assert found.is_file()
 

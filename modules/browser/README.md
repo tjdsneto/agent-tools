@@ -2,7 +2,7 @@
 
 Drives Tiago's already-running Chrome over CDP (the DevTools remote-debugging protocol) with the upstream [browser-harness](https://github.com/browser-use/browser-harness) package. This module only installs that package into its own `.venv`, pinned in `requirements.txt`; the source is not vendored.
 
-**Skill:** [`skills/chrome-as-me`](../../skills/chrome-as-me/SKILL.md) — when to use the real Chrome and how to drive it.
+**Skill:** [`skills/browser/chrome-as-me`](../../skills/browser/chrome-as-me/SKILL.md) — when to use the real Chrome and how to drive it.
 
 ## Install
 

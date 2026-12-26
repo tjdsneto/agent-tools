@@ -7,7 +7,7 @@
       "origin": {
         "kind": "repo",
         "package": "agent-tools",
-        "subdir": "skills/conversation"
+        "subdir": "skills/talk/conversation"
       },
       "destinations": [
         {

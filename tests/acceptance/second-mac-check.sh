@@ -120,7 +120,7 @@ else
   else row FAIL I2 "installed skills name other homes: $foreign"; fi
 fi
 
-core="$ROOT/skills/conversation/CORE.md"
+core="$ROOT/skills/talk/conversation/CORE.md"
 if [ ! -f "$core" ]; then
   row FAIL I3 "conversation core missing at $core"
 elif grep -qE "$OWNER_RE|/Users/" "$core"; then
