@@ -1,4 +1,4 @@
-"""Black-box harness: agt, a temp registry and the agent_inbox_test database.
+"""Black-box harness: agt, a temp registry and the run's test database.
 
 Never imports agent_inbox or agent_registry. The parent conftest's autouse fixtures patch the
 package in this process only; every command here runs in a subprocess."""
@@ -21,7 +21,6 @@ AGT = REPO / "agt" / "agt"
 REGISTRY_BIN = REPO / "modules" / "registry" / "bin" / "agent-registry"
 SESSION_VARS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "HERDR_ENV")
 NOTE_KINDS = ("asked", "posted", "answered", "closed")
-TEST_DSN = os.environ.get("AGENT_INBOX_TEST_DSN", "host=localhost port=5433 dbname=agent_inbox_test")
 
 
 @dataclass
@@ -62,8 +61,8 @@ def _free_port() -> int:
 
 
 @pytest.fixture
-def box(tmp_path):
-    with psycopg.connect(TEST_DSN, autocommit=True) as conn:
+def box(tmp_path, test_dsn):
+    with psycopg.connect(test_dsn, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS events, entries, ops CASCADE")
     env = {k: v for k, v in os.environ.items() if k not in SESSION_VARS}
     env.update({
@@ -73,7 +72,7 @@ def box(tmp_path):
         "AGENT_REGISTRY_SUMMARY_PROVIDER": "off",
         "AGENT_REGISTRY_FORK_BACKEND": "none",
         "AGENT_REGISTRY_BIN": str(REGISTRY_BIN),
-        "AGENT_INBOX_DSN": TEST_DSN,
+        "AGENT_INBOX_DSN": test_dsn,
         "AGENT_INBOX_TELEGRAM_TO": "",
         # The inbox must call this checkout's registry, not the one on PATH.
         "AGENT_INBOX_AGT": str(AGT),
