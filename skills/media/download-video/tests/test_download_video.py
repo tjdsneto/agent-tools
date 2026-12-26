@@ -1,6 +1,6 @@
 """Tests for download_video.py against a fake yt-dlp; no network.
 
-Run: python3 skills/download-video/tests/test_download_video.py -v
+Run: python3 skills/media/download-video/tests/test_download_video.py -v
 """
 import json
 import os

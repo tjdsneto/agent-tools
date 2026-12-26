@@ -1,6 +1,6 @@
 """Tests for extract_frames.py on a generated clip. Needs ffmpeg and Pillow; skips without them.
 
-Run with a Python that has Pillow: python3 skills/transcribe-video/tests/test_extract_frames.py -v
+Run with a Python that has Pillow: python3 skills/media/transcribe-video/tests/test_extract_frames.py -v
 """
 import json
 import shutil

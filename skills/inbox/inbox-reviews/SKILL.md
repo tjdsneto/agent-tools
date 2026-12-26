@@ -25,9 +25,9 @@ There is **no** public `agt inbox reviews` CLI. This skill reads through its scr
 
 ```bash
 # from agent-tools (or any cwd; script adds the inbox package path)
-skills/inbox-reviews/scripts/list-reviews
-skills/inbox-reviews/scripts/list-reviews --verdict failed --verdict mixed
-skills/inbox-reviews/scripts/list-reviews --tag digest --tag context
+skills/inbox/inbox-reviews/scripts/list-reviews
+skills/inbox/inbox-reviews/scripts/list-reviews --verdict failed --verdict mixed
+skills/inbox/inbox-reviews/scripts/list-reviews --tag digest --tag context
 ```
 
 Output is JSON. Each row includes `entry`, `url`, `title`, `verdict`, `tags`, `note`, `kind`, `project`.

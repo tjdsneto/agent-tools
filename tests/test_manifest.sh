@@ -21,10 +21,16 @@ must_fail() {
 fresh; "$COPY/scripts/manifest" check || { echo "FAIL fresh copy fails the check"; exit 1; }
 
 fresh; mkdir "$COPY/skills/new-skill"; touch "$COPY/skills/new-skill/SKILL.md"
+must_fail "top-level skill folder outside a family" "$COPY/scripts/manifest" check
+
+fresh; mkdir "$COPY/skills/meta/new-skill"; touch "$COPY/skills/meta/new-skill/SKILL.md"
 must_fail "skill folder missing from the manifest" "$COPY/scripts/manifest" check
 
-fresh; rm -rf "${COPY:?}/skills/end-session"
+fresh; rm -rf "${COPY:?}/skills/session/end-session"
 must_fail "manifest skill with no folder" "$COPY/scripts/manifest" check
+
+fresh; sed -i '' '/^\[skill\.end-session\]$/,/^$/s/family = "session"/family = "meta"/' "$COPY/manifest.toml"
+must_fail "manifest skill family mismatch" "$COPY/scripts/manifest" check
 
 fresh; sed -i '' 's/^  say)$/  speak)/' "$COPY/agt/agt"
 must_fail "agt command not in the manifest" "$COPY/scripts/manifest" check
