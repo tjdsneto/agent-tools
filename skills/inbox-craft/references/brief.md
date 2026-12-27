@@ -15,7 +15,15 @@ context:                    # required for an ask: what a reader who remembers n
       means: ...            # one plain clause
 facts:                      # verified only; craft must not add
   - ...
-judged:                     # must appear on the page
+judgments:                  # required for an ask: every thing he decides, one entry each
+  - id: A
+    question: ...           # what he decides about it, in plain words
+    look_at: ...            # what he must see, hear or read, and where: file, seconds, part of the screen
+    answers: [..., ...]     # the possible answers, in the words of what he would see
+    changes: ...            # what his answer changes, or "nothing"
+media: [...]                # full paths of the films, frames, sounds and screens, so the crafter can cut and zoom
+presentation: string        # the form you think makes the best answer easiest, and why; the crafter decides
+judged:                     # texts that must appear on the page word for word
   - id: A
     label: ...
     text: ...
@@ -23,12 +31,13 @@ options:                    # ask only
   - id: ...
     label: ...
     recommended: true
-visual: none | figure | compare | interactive | image
 notes: string               # accordion hints, tablet, etc.
 channel: attended-later | unattended
 ```
 
 Fill `context` as if he has never seen this project. The crafter does not have your context: what you leave out, it asks for, and what it does not get stays a gap on the page.
+
+Say what he must judge, not where it goes. The crafter picks the form and the control, so leave out lines such as "`detail` holds the 23 items" or "control: text".
 
 Craft HTML must work at phone width (~360–430px) and at the full desktop content column. The inbox list is collapsible / a drawer — do not depend on a fixed sidebar or a 720px canvas.
 
@@ -49,5 +58,6 @@ Primary checklist before send:
 2. Every `missing context: …` warning is filled, or you send knowing it.
 3. The cold-read checklist in `agent-inbox` passes on the draft.
 4. Title matches intent.
-5. Options match the brief; no extras.
-6. Visual does not replace judged text.
+5. Every judgment in the brief is on the page, next to the thing it is about.
+6. Options match the brief; no extras.
+7. Visual does not replace judged text.

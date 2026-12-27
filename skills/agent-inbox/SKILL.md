@@ -1,6 +1,6 @@
 ---
 name: agent-inbox
-description: Use when the conversation channel rules say inbox (left for later, unattended, or a report), or when leaving Tiago something to read away from the computer. Every question and report must stand alone on its page for a reader who remembers nothing — it brings him back into the context, in plain educational words, with the background folded and an image, video, animation, or interactive UI when that helps; the visual does not replace the material. Draft every question through inbox-craft. When the session is attended and the channel is inbox, also put a short card in chat; record whichever way he answers. Do not copy an in-the-moment chat decision into the inbox. The inbox delivers its answers back to this session, even after it exits.
+description: Use when the conversation channel rules say inbox (left for later, unattended, or a report), or when leaving Tiago something to read away from the computer. Every question and report must stand alone on its page for a reader who remembers nothing — it brings him back into the context, in plain educational words, with the background folded. A question he answers by looking, listening, comparing or judging several things gets its own interactive HTML page, built for that question the first time it is asked; a visual does not replace the material. Draft every question through inbox-craft. When the session is attended and the channel is inbox, also put a short card in chat; record whichever way he answers. Do not copy an in-the-moment chat decision into the inbox. The inbox delivers its answers back to this session, even after it exits.
 ---
 
 # agent-inbox
@@ -16,6 +16,35 @@ Ask in the inbox when the `conversation` skill's channel table says inbox — no
 - **Attended, short text** resolved in the moment, material already in the reply: **chat only**. Do not copy that decision into the inbox. Drift asks stay chat-only too.
 - Use a post for a result he should read later: a run summary, what you found, what is blocked. A report follows the same stand-alone bar as a question.
 - Do not ask about something you can decide yourself or look up.
+
+## Build the page for the question
+
+Tiago, 2026-12-27 (translated from Portuguese): the inbox offers "a page where one can use HTML, CSS and JavaScript to build a specialized page for that question, made to measure, to ask it and get the best possible answer". So before you write a field, work out what he has to do to answer. Then build the page that does the rest of the work for him, the first time you ask.
+
+**Build an HTML page** (`--html-file`) when one of these is true:
+
+- He judges more than one thing: findings, takes, pairs, screens, wordings.
+- He has to see or hear something to answer: a moment of a film, a sound, a screen, a motion.
+- He compares versions, or weighs a number or a trade-off.
+- His answer changes a design, a flow, or who owns what.
+
+**Use plain fields** when he decides one thing, and the summary and the options hold everything that decides it. Merging a branch or restarting a service is usually this.
+
+The page puts each thing next to the question about it:
+
+| He has to | The page gives him |
+|---|---|
+| judge findings or moments | one screen each: the clip looping at that moment, enlarged or slowed so he can see it, and two or three answers in the words of what he sees |
+| choose between takes, voices or looks | one player or frame that switches between them at the same moment, and the pick |
+| set a level, a limit or a price | steps or a slider that show or play the effect of each value |
+| order or pick from many | a list he moves or ticks, which writes the answer |
+| approve a design or a flow | the before and the after, one step at a time, with the change marked |
+
+A file sent with `--attach` and no page is a list out of context: the clip is in one place and the sentence about it in another. When he judges it, the page shows it.
+
+Marks over the same material are one question with one page, not one entry each. Two decisions that need different material are two questions.
+
+`inbox-craft` builds the page. Its `references/question-page.md` has the steps, the limits and a tested page to start from.
 
 ## Write for a reader who remembers nothing (questions and reports)
 
@@ -71,6 +100,7 @@ The crafter runs it on your brief, and you run it on the draft before you send. 
 5. Is every earlier step or answer said again in plain words, never only referred to?
 6. Can he choose from the visible layer, and open the context only to remember more?
 7. Does a design change have its before/after diagram?
+8. Can he answer each question while he looks at or hears the thing it is about?
 
 A "no" is a gap. Fill it before you send.
 
@@ -83,7 +113,7 @@ A "no" is a gap. Fill it before you send.
 Channel picks *whether* to use the inbox; craft is *how the page is written* once you do.
 
 1. **Material on the page.** Put the text the reader needs in `detail`, or use `--attach` for a text file the entry page can display. Put the reintroduction in the context layer. A local path can accompany the material as a reference. Check that the entry makes sense on a device without access to your files or chat history.
-2. **Easy to digest.** Use the resource that helps him take the page in on a tablet: a screenshot or clip (`--attach`), a YouTube or Vimeo embed (`--embed`), or an animated or interactive page (`--html-file`, scripts run inside the sandbox). The visual serves the reading. It does not replace the text he must judge. Comparing prose or reply styles: put the full text of each reply in `detail` under its own heading. A figure beside those arms is right when it organizes the choice; a diagram in their place is not. Comparing a layout, icons, or a UI: the picture is required (see Pictures).
+2. **Easy to digest.** A question gets the page it needs (see "Build the page for the question"). A report uses the resource that helps him take it in on a tablet: a screenshot or clip (`--attach`), a YouTube or Vimeo embed (`--embed`), or an animated or interactive page (`--html-file`, scripts run inside the sandbox). The visual serves the reading. It does not replace the text he must judge. Comparing prose or reply styles: put the full text of each reply in `detail` under its own heading. A figure beside those arms is right when it organizes the choice; a diagram in their place is not. Comparing a layout, icons, or a UI: the picture is required (see Pictures).
 3. **Ask only when readable.** Do not expect a radio answer until the compared material is on the entry (include it in the first ask, or `update` / `reply` before treating it as answerable).
 4. **Organization over chrome.** Structure so he can scan and pick. Mid-flight HTML swaps without a stable “here is what you are judging” block make it worse.
 5. **Draft every question through `inbox-craft`.** Attended or unattended, short or long: hand a brief to the `inbox-craft` skill (a subagent). The brief carries the context it cannot know (see the skill's `references/brief.md`): the project, the goal, the problem, what happened before, the terms. The crafter reads it cold, asks you for what a reader with no context would miss, and returns a draft in the three layers. **You** check the facts, run the cold-read checklist and send. It authors any custom HTML; you own the send. An engine with no subagents writes the draft itself and runs the cold-read checklist on it. A report goes through the crafter too when it is long or visual. Do not invent a second theme inside the frame — sit on the inbox ground unless the color or layout is what he is judging. The UI is mobile-friendly and the content column can use the full width beside a collapsible list — craft must design for phone width and for that wide column, and must not push Send/Review below a wall of duplicated text.
@@ -184,11 +214,11 @@ He may read this page later, away from the computer. A visual is how the entry b
 
 How to attach it:
 
-- `--attach` — image, video, or audio stored with the entry. Prefer this for a real screenshot or a clip.
+- `--attach` — image, video, or audio stored with the entry. The page places it with `src="artifact:NAME"`. Alone, it is enough for one screenshot or clip that goes with the entry.
 - `--embed NAME=URL` — a YouTube or Vimeo player.
-- `--html-file` / `html` — a mock, animation, or interactive page in the sandboxed frame (scripts run; it cannot reach the inbox, submit the form, or record the answer).
+- `--html-file` / `html` — the page built for the question, a mock, or an animation, in the sandboxed frame. Scripts run. The page cannot reach the inbox or send the answer.
 
-The answer is still the control below the frame. The retired `visual-ask` path is not used; inbox + `html` is the interactive surface.
+The control sends the answer: the page picks one of its options (see "Click bridge"), or writes the finished text for him to paste into a `text` control. On an open question the page is inside Background, under the answer, so the summary says to open it. The retired `visual-ask` path is not used; inbox + `html` is the interactive surface.
 
 A new version is a reply that carries the page: `agt inbox reply ib-xxxx --text "Moved the legend to the left." --html-file v2.html`. The frame always shows the newest version. If he has started typing an answer, the open page swaps the picture and the conversation in place and keeps what he typed. `agt inbox update` with `html` replaces the page the same way, without a message in the thread.
 
@@ -251,7 +281,7 @@ An unattended agent runs with no chat and must never be woken by the inbox: for 
   - Use `agt inbox update <id>` when the follow-up asks for missing material or a simpler version (such as More info or Simplify), or `agt inbox reply <id> --text "..."` for other questions, then record the highest handled `seq` (the autopilot records it before launching the run).
 - Draft every question through `inbox-craft`, as an attended session does (see "Craft"). Your run is the one that has the context, so put it in the brief. Tiago reads the question hours later, with none of it.
 
-A good question is the same either way: one decision per question, written for a reader who remembers nothing (see "Write for a reader who remembers nothing"): the three layers, plain words, a picture when it is visual, options only in `control`, with the recommendation written as described under [Title](#title).
+A good question is the same either way: one decision per question (marks over the same material are one decision), written for a reader who remembers nothing (see "Write for a reader who remembers nothing"): the three layers, plain words, a picture when it is visual, options only in `control`, with the recommendation written as described under [Title](#title).
 
 ## Update a question
 
