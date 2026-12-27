@@ -1257,7 +1257,8 @@ def test_entry_page_shows_the_full_path_as_a_breadcrumb(conn, http, fake_registr
         '<nav class="crumbs" aria-label="Topic"><ol><li>Topic awareness</li><li>Write the plan</li>'
         "<li>Manual check</li></ol></nav>"
     )
-    assert crumbs in body and body.index(crumbs) < body.index('<h1 class="title">')
+    # Under the title, among the meta lines: nothing sits above the title (0181 R-11).
+    assert crumbs in body and body.index('<h1 class="title">') < body.index(crumbs) < body.index('class="meta sub"')
     loose = _with_path(conn, fake_registry, None, title="Loose")
     _, body = _get(http, f"/e/{loose['id']}")
     assert 'class="crumbs"' not in body and 'class="ontopic"' not in body
@@ -2077,28 +2078,40 @@ def test_question_source_labels_and_groups_by_issue_identity(conn, http, fake_re
     assert "Write the plan" not in row and "Topic awareness" not in row
 
     _, detail = _get(http, f"/e/{main['id']}")
-    assert ('<section class="about" aria-label="About"><h2>About</h2>'
-            '<a href="https://ana.home/#/issues/agent-tools/0099" target="_blank" rel="noopener">'
-            'agent-tools · 0099 Inbox question source</a>') in detail
-    assert "Asked from: Topic awareness" in detail
+    assert "<section class=\"about\"" not in detail
+    assert _source_row(detail).startswith(
+        '<a href="https://ana.home/#/issues/agent-tools/0099" target="_blank" rel="noopener">'
+        "<span><b>agent-tools · 0099</b>"
+    )
+    assert "<small>Inbox question source</small>" in _source_row(detail)
+    assert "Working on: Topic awareness" in detail and "Asked from" not in detail
     related = detail.split('<section class="ontopic" aria-label="On this issue">')[1].split("</section>")[0]
     assert sibling["id"] in related and legacy["id"] in related and other["id"] not in related
 
     fake_registry.replies["topic-path"] = [{**ROOT, "title": source["title"]}]
     same_intent = question("Same intent", source)
     _, detail = _get(http, f"/e/{same_intent['id']}")
-    assert "Asked from:" not in detail
+    assert "Working on:" not in detail
 
 
 ANA_SOURCE = {"kind": "ana-issue", "project": "am-videos", "id": "0465", "title": "Compare films"}
 
 
+def _source_row(detail):
+    """What sits right under the title: the links row, the source first, or a source's plain line (0181 R-12)."""
+    after = detail.split('<h1 class="title">', 1)[1].split("</h1>", 1)[1]
+    if after.startswith('<p class="source-line">'):
+        return after.split("</p>", 1)[0] + "</p>"
+    assert after.startswith('<nav class="links" aria-label="Links to open">'), after[:200]
+    return after.split('<nav class="links" aria-label="Links to open">', 1)[1].split("</nav>", 1)[0]
+
+
 def _about(conn, http, source):
-    """The About section of a question about source."""
+    """What sits under the title of a question about source."""
     request = validate_request({"title": "Which film?", "control": CHOICE, "source": source}, "ask")
     entry = store.create_entry(conn, "ask", request, engine="claude", session_id="s-panel")
     _, detail = _get(http, f"/e/{entry['id']}")
-    return detail.split('<section class="about" aria-label="About"><h2>About</h2>', 1)[1].split("</section>", 1)[0]
+    return _source_row(detail)
 
 
 def test_a_question_about_an_ana_item_links_to_its_panel_page(conn, http, monkeypatch):
@@ -2106,8 +2119,9 @@ def test_a_question_about_an_ana_item_links_to_its_panel_page(conn, http, monkey
     about = _about(conn, http, ANA_SOURCE)
     assert about.startswith(
         '<a href="https://ana.home/#/issues/am-videos/0465" target="_blank" rel="noopener">'
-        "am-videos · 0465 Compare films</a>"
+        "<span><b>am-videos · 0465</b>"
     )
+    assert about.split("</a>", 1)[0].endswith("<small>Compare films</small>")
 
 
 def test_a_question_stored_before_the_panel_link_gets_it_when_drawn(conn, http, monkeypatch):
@@ -2117,7 +2131,9 @@ def test_a_question_stored_before_the_panel_link_gets_it_when_drawn(conn, http, 
     # The shape an ana agent's ask stored before this change: no url.
     conn.execute("UPDATE entries SET source = %s WHERE id = %s", (Jsonb(ANA_SOURCE), entry["id"]))
     _, detail = _get(http, f"/e/{entry['id']}")
-    assert '<a href="https://ana.home/#/issues/am-videos/0465" target="_blank" rel="noopener">am-videos · 0465 Compare films</a>' in detail
+    assert _source_row(detail).startswith(
+        '<a href="https://ana.home/#/issues/am-videos/0465" target="_blank" rel="noopener"><span><b>am-videos · 0465</b>'
+    )
 
 
 def test_the_panel_address_is_a_setting_and_an_askers_url_wins(conn, http, monkeypatch):
@@ -2129,21 +2145,25 @@ def test_the_panel_address_is_a_setting_and_an_askers_url_wins(conn, http, monke
     assert "panel.test" not in about
 
 
-def test_a_report_about_an_ana_item_has_an_open_source_link(conn, http, monkeypatch):
+def test_a_report_about_an_ana_item_links_it_under_the_title(conn, http, monkeypatch):
     monkeypatch.delenv("INBOX_ANA_PANEL_URL", raising=False)
     request = validate_request({"title": "Films compared", "summary": "Done.", "source": ANA_SOURCE}, "post")
     entry = store.create_entry(conn, "post", request, script="cron")
     _, detail = _get(http, f"/e/{entry['id']}")
-    assert ('<p class="source"><a href="https://ana.home/#/issues/am-videos/0465" target="_blank" rel="noopener">'
-            "Open source</a></p>") in detail
+    assert _source_row(detail).startswith(
+        '<a href="https://ana.home/#/issues/am-videos/0465" target="_blank" rel="noopener"><span><b>am-videos · 0465</b>'
+    )
+    # The row carries the link, so the old line at the bottom is gone (0181 R-12).
+    assert "Open source" not in detail
 
 
-def test_a_report_with_no_linkable_source_has_no_open_source_line(conn, http):
+def test_a_report_with_no_linkable_source_names_it_in_a_plain_line(conn, http):
     request = validate_request({"title": "Note", "summary": "Done.",
                                 "source": {"kind": "file", "project": "agent-tools", "id": "README.md", "title": "Readme"}}, "post")
     entry = store.create_entry(conn, "post", request, script="cron")
     _, detail = _get(http, f"/e/{entry['id']}")
-    assert 'class="source"' not in detail
+    assert _source_row(detail) == '<p class="source-line">agent-tools · README.md Readme</p>'
+    assert 'class="links"' not in detail
 
 
 def test_the_panel_link_escapes_project_and_id_and_needs_both(conn, http, monkeypatch):
@@ -2158,9 +2178,8 @@ def test_the_panel_link_escapes_project_and_id_and_needs_both(conn, http, monkey
     entry = store.create_entry(conn, "ask", request, engine="claude", session_id="s-panel")
     conn.execute("UPDATE entries SET source = %s WHERE id = %s", (Jsonb({**ANA_SOURCE, "project": ""}), entry["id"]))
     _, detail = _get(http, f"/e/{entry['id']}")
-    about = detail.split('<section class="about" aria-label="About"><h2>About</h2>', 1)[1].split("</section>", 1)[0]
-    assert "<a " not in about
-    assert about.startswith("0465 Compare films")
+    assert _source_row(detail) == '<p class="source-line">0465 Compare films</p>'
+
 
     # normalize_source never hands the page an ana item without an id, so the helper is checked directly.
     assert web._source_url({**ANA_SOURCE, "id": ""}) == ""
@@ -2190,7 +2209,8 @@ def test_unattended_question_shows_origin_without_a_delivery_session(conn, http,
     row = feed.split(f'href="/e/{entry["id"]}"', 1)[1].split("</a>", 1)[0]
     assert "Topic awareness" not in row
     _, detail = _get(http, f"/e/{entry['id']}")
-    assert "Asked from: Topic awareness" in detail
+    origin = detail.split('<div class="entry-origin">', 1)[1].split("</div>", 1)[0]
+    assert "Working on: Topic awareness" in origin
 
 
 def test_historical_link_only_source_is_visible_and_clickable(conn, http):

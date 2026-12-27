@@ -120,20 +120,98 @@ def _expires(raw: Any) -> datetime | None:
     return when
 
 
-UPDATE_FIELDS = ("title", "summary", "context", "detail", "html")
+MAX_LINKS = 6
+LINK_LABEL_MAX = 60
+LINK_NOTE_MAX = 120
+LINK_KEYS = {"label", "url", "note"}
+# The picture is what the question asks about, so the page shows it above the answer.
+PICTURE_PLACEMENTS = ("asked",)
+
+
+def _one_line(value: Any, name: str, limit: int) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValidationError(f"{name} must be text")
+    clean = value.strip()
+    if "\n" in clean or "\r" in clean:
+        raise ValidationError(f"{name} must be one line")
+    if len(clean) > limit:
+        raise ValidationError(f"{name} is {len(clean)} characters, over the {limit} limit")
+    return clean
+
+
+def validate_links(raw: Any) -> list[dict] | None:
+    """The pages the reader opens to answer, drawn as buttons above the answer. Empty is absent."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValidationError('links must be a list of {"label", "url", "note"} objects')
+    if not raw:
+        return None
+    if len(raw) > MAX_LINKS:
+        raise ValidationError(f"links has {len(raw)} items, over the {MAX_LINKS} limit")
+    clean: list[dict] = []
+    for i, link in enumerate(raw):
+        name = f"links[{i}]"
+        if not isinstance(link, dict):
+            raise ValidationError(f'{name} must be an object with label, url and optional note')
+        extra = set(link) - LINK_KEYS
+        if extra:
+            raise ValidationError(f"{name} takes only label, url and note, not {', '.join(sorted(extra))}")
+        item = {"label": _one_line(link.get("label"), f"{name}.label", LINK_LABEL_MAX)}
+        raw_url = link.get("url")
+        url = raw_url.strip() if isinstance(raw_url, str) else ""
+        try:
+            parts = urlsplit(url)
+            safe = parts.scheme in {"http", "https"} and bool(parts.hostname)
+        except ValueError:
+            safe = False
+        if not safe or any(ch.isspace() for ch in url):
+            raise ValidationError(f"{name}.url must be an HTTP(S) URL")
+        item["url"] = url
+        if link.get("note") is not None and (not isinstance(link["note"], str) or link["note"].strip()):
+            item["note"] = _one_line(link["note"], f"{name}.note", LINK_NOTE_MAX)
+        clean.append(item)
+    return clean
+
+
+def validate_digest(raw: Any) -> str | None:
+    """Markdown the options act on, shown open above the answer. Empty is absent."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValidationError("digest must be text")
+    return raw if raw.strip() else None
+
+
+def validate_picture(raw: Any) -> str | None:
+    if raw is None or raw == "":
+        return None
+    if raw not in PICTURE_PLACEMENTS:
+        raise ValidationError('picture must be "asked" (the question asks about its picture) or left out')
+    return raw
+
+
+UPDATE_FIELDS = ("title", "summary", "context", "detail", "html", "links", "digest", "picture")
 
 
 def validate_update(raw: Any, *, allow_empty: bool = False) -> dict:
     """Fields to replace on an open question or non-archived post. Omitted fields stay as they are.
-    allow_empty: the update carries artifacts, so no text field is needed."""
+    allow_empty: the update carries artifacts, so no text field is needed.
+    links, digest and picture may be emptied ([], "" or null), which removes them."""
     if not isinstance(raw, dict):
         raise ValidationError("request must be a JSON object")
     extra = set(raw) - set(UPDATE_FIELDS)
     if extra:
         raise ValidationError(f"update takes only {', '.join(UPDATE_FIELDS)}")
     if not allow_empty and not any(key in raw for key in UPDATE_FIELDS):
-        raise ValidationError("update needs title, summary, context, detail, or html")
-    out: dict[str, str] = {}
+        raise ValidationError(f"update needs {', '.join(UPDATE_FIELDS[:-1])}, or {UPDATE_FIELDS[-1]}")
+    out: dict[str, Any] = {}
+    if "links" in raw:
+        out["links"] = validate_links(raw["links"])
+    if "digest" in raw:
+        out["digest"] = validate_digest(raw["digest"])
+    if "picture" in raw:
+        out["picture"] = validate_picture(raw["picture"])
     if "title" in raw:
         title = raw["title"]
         if not isinstance(title, str) or not title.strip() or "\n" in title:
@@ -265,7 +343,14 @@ def validate_request(raw: Any, kind: str, *, script: str | None = None, project:
         "source": source,
         "expires_at": _expires(raw.get("expires_at")),
         "topic": topic,
+        "links": validate_links(raw.get("links")),
+        "digest": validate_digest(raw.get("digest")),
     }
+    picture = validate_picture(raw.get("picture"))
+    if picture:
+        if kind != "ask":
+            raise ValidationError('only a question takes "picture": a report shows its picture in place')
+        out["picture"] = picture
     if raw.get("change") is not None:
         from agent_inbox.changes import validate_change
         out["change"] = validate_change(raw["change"])

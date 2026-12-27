@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
 import psycopg
+from markdown_it import MarkdownIt
 from psycopg.types.json import Jsonb
 
 from agent_inbox.errors import ValidationError
@@ -382,11 +383,34 @@ _PLACEHOLDER = re.compile(r"\{\{\s*artifact:([^}\s]+)\s*\}\}")
 _ATTRIBUTE = re.compile(r"""(\b(?:src|href|poster)\s*=\s*)(["'])artifact:([^"']+)\2""", re.IGNORECASE)
 
 
-def render(page: str, entry_id: str, items: list[dict]) -> str:
-    """The page with artifact references resolved. With no page, every artifact in order."""
+INLINE_KINDS = ("image", "video", "audio")
+INLINE_FIELDS = ("summary", "digest", "context", "detail")
+_MD_PARSER = MarkdownIt("commonmark", {"html": False}).enable("table").enable("strikethrough")
+
+
+def drawn_inline(entry: dict, items: list[dict]) -> set[str]:
+    """The pictures, clips and sounds the entry's text draws in place with `![caption](artifact:name)`.
+
+    Parsed as the page renders it, so an image inside a code span does not count."""
+    names: set[str] = set()
+    for field in INLINE_FIELDS:
+        text = entry.get(field) or ""
+        if "artifact:" not in text:
+            continue
+        for token in _MD_PARSER.parse(text):
+            for child in token.children or []:
+                src = child.attrGet("src") if child.type == "image" else None
+                if isinstance(src, str) and src.startswith("artifact:"):
+                    names.add(src[len("artifact:"):])
+    return {item["name"] for item in items if item["name"] in names and item.get("kind") in INLINE_KINDS}
+
+
+def render(page: str, entry_id: str, items: list[dict], drawn: set[str] | frozenset[str] = frozenset()) -> str:
+    """The page with artifact references resolved. With no page, every artifact in order, except
+    the ones the entry's text already draws (drawn)."""
     by_name = {item["name"]: item for item in items}
     if not page.strip():
-        return "\n".join(_element(entry_id, item) for item in items)
+        return "\n".join(_element(entry_id, item) for item in items if item["name"] not in drawn)
 
     def placeholder(m: re.Match) -> str:
         item = by_name.get(m.group(1))

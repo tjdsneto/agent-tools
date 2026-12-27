@@ -302,7 +302,8 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
 .origin-state::before {{ content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }}
 .origin-state[data-state="live"]::before {{ background: var(--green-d); }}
 .origin-state[data-state="unknown"]::before {{ background: none; border: 1px solid currentColor; }}
-.origin-detail {{ margin: 4px 0 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }}
+.origin-detail, .origin-intent {{ margin: 4px 0 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }}
+.entry-origin + .crumbs ol {{ margin-top: -4px; }}
 .pick {{ flex: none; display: grid; place-items: center; width: 44px; min-height: 72px; padding-left: 8px; cursor: pointer; }}
 .pick input {{ width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }}
 .row {{ flex: 1; min-width: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "av title time" "av meta meta" "av chips chips";
@@ -407,6 +408,29 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .md table {{ border-collapse: collapse; display: block; overflow-x: auto; }}
 .md th, .md td {{ border: 1px solid var(--line); padding: 6px 10px; text-align: left; }}
 .detail, .entry-fold {{ margin: 0 0 20px; }}
+/* links under the title (the source first) and the digest under the summary: never folded (0181). */
+.links {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }}
+.links a {{ flex: 1 1 15rem; max-width: 100%; min-width: 0; min-height: 44px; display: flex; flex-direction: column;
+  justify-content: center; gap: 2px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--ink); text-decoration: none; }}
+.links a:hover {{ background: var(--surf); border-color: var(--field); }}
+.links a:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+.links a span {{ display: flex; align-items: center; gap: 8px; }}
+.links b {{ min-width: 0; color: var(--link); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }}
+.links svg {{ flex: none; width: 15px; height: 15px; margin-left: auto; color: var(--mute); }}
+.links small {{ color: var(--mute); font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }}
+.source-line {{ margin: 0 0 16px; color: var(--mute); font-size: 14px; overflow-wrap: anywhere; }}
+.digest {{ margin: 0 0 20px; }}
+.digest > :first-child {{ margin-top: 0; }}
+/* A picture, clip or sound the text draws where it names it, full width, its caption under it. */
+.md > .inline-media {{ max-width: none; }}
+.inline-media {{ margin: 12px 0 18px; }}
+.inline-media > a {{ display: block; cursor: zoom-in; }}
+.inline-media img, .inline-media video {{ display: block; width: 100%; height: auto; max-height: min(80vh, 720px);
+  object-fit: contain; border-radius: 8px; background: var(--surf); }}
+.inline-media video {{ background: #000000; }}
+.inline-media audio {{ display: block; width: 100%; }}
+.inline-media figcaption {{ margin: 6px 2px 0; color: var(--mute); font-size: 14px; line-height: 1.4; }}
 .entry-fold {{ border: 1px solid var(--line); border-radius: 10px; }}
 .entry-fold > summary {{ padding: 12px 14px; min-height: 44px; cursor: pointer; font-weight: 600; }}
 .entry-fold > summary:hover {{ background: var(--surf); border-radius: 9px; }}
@@ -416,7 +440,6 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .frame p {{ margin: 6px 0 0; color: var(--mute); font-size: 14px; }}
 .frame p.frame-fail {{ margin: 0 0 6px; color: var(--ink); overflow-wrap: anywhere; }}
 .frame-fail a {{ color: var(--link); }}
-.source {{ margin: 0 0 20px; }}
 fieldset {{ border: 0; margin: 0; padding: 0; min-width: 0; }}
 legend {{ padding: 0; margin: 0 0 4px; font-weight: 600; }}
 .opt {{ display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }}
@@ -535,10 +558,6 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
 .crumbs ol {{ display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0 0 6px; padding: 0; list-style: none;
   color: var(--mute); font-size: 14px; line-height: 1.4; }}
 .crumbs li + li::before {{ content: "›"; margin-right: 6px; }}
-.about {{ margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--surf);
-  color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }}
-.about h2 {{ margin: 0 0 2px; font-size: 13px; color: var(--mute); }}
-.asked-from {{ margin: 4px 0 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }}
 .ontopic {{ margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }}
 .ontopic h2 {{ margin: 0 0 4px; font-size: 16px; }}
 .ontopic ul {{ list-style: none; margin: 0; padding: 0; }}
@@ -1285,6 +1304,11 @@ _ART_ANCHOR = re.compile(r'<a\b[^>]*\bhref="artifact:([^"]+)"[^>]*>([\s\S]*?)</a
 _ART_PLACEHOLDER = re.compile(r"\{\{\s*artifact:([^}\s]+)\s*\}\}")
 _ART_BARE = re.compile(r"\bartifact:([A-Za-z0-9][A-Za-z0-9._-]{0,99})")
 _ART_MD_LINK = re.compile(r"\[([^\]]+)\]\(artifact:([^)\s]+)\)")
+# `![caption](artifact:name)` as markdown-it writes it; the caption is the alt text, already escaped.
+_ART_IMG = re.compile(r'<img src="artifact:([^"]+)" alt="([^"]*)"(?: title="[^"]*")? />')
+_INLINE_FIGURE = re.compile(r'(<figure class="inline-media"[\s\S]*?</figure>)')
+_P_BLOCK = re.compile(r"<p>([\s\S]*?)</p>")
+_EDGE_BREAKS = re.compile(r"^(?:\s|<br />)+|(?:\s|<br />)+$")
 
 
 def _fmt_size(n: int) -> str:
@@ -1344,12 +1368,70 @@ def _replace_bare_artifacts(
     return "".join(out)
 
 
+def _inline_media(entry_id: str, item: dict, caption: str, frame_origin: str) -> str | None:
+    """An attached picture, clip or sound drawn where the text names it, its caption under it.
+    caption is HTML-escaped text. None for a kind that stays a link (a text file, a hosted player)."""
+    kind = item.get("kind")
+    name, size = _esc(item["name"]), int(item.get("size") or 0)
+    href = _esc(_media_href(entry_id, item, frame_origin))
+    cap = caption or name
+    if kind == "image":
+        media = (
+            f'<a href="{href}" target="_blank" rel="noopener" data-image="{name}" data-image-size="{size}" '
+            f'title="Open {name} full size"><img src="{href}" alt="{cap}"></a>'
+        )
+    elif kind == "video":
+        media = f'<video src="{href}" controls playsinline preload="metadata" aria-label="{cap}"></video>'
+    elif kind == "audio":
+        media = f'<audio src="{href}" controls preload="metadata" aria-label="{cap}"></audio>'
+    else:
+        return None
+    return f'<figure class="inline-media">{media}<figcaption>{cap}</figcaption></figure>'
+
+
+def _lift_figures(rendered: str) -> str:
+    """A figure cannot sit inside a paragraph: split the paragraph around it, dropping empty halves."""
+    def para(m: re.Match) -> str:
+        inner = m.group(1)
+        if '<figure class="inline-media"' not in inner:
+            return m.group(0)
+        out = []
+        for i, part in enumerate(_INLINE_FIGURE.split(inner)):
+            if i % 2:
+                out.append(part)
+                continue
+            trimmed = _EDGE_BREAKS.sub("", part)
+            if trimmed:
+                out.append(f"<p>{trimmed}</p>")
+        return "".join(out)
+
+    return _P_BLOCK.sub(para, rendered)
+
+
 def _md_with_artifacts(
     text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
+    drawn: set[str] | None = None,
 ) -> str:
+    """drawn collects the pictures, clips and sounds the text shows inline, so the page does not repeat them."""
     rendered = _md(text)
     if "artifact:" not in rendered:
         return rendered
+
+    def image(m: re.Match) -> str:
+        name, caption = html.unescape(m.group(1)), m.group(2)
+        item = by_name.get(name)
+        if item is None:
+            return f'<span class="art-missing">{caption} [missing artifact: {_esc(name)}]</span>'
+        seen.add(name)
+        media = _inline_media(entry_id, item, caption, frame_origin)
+        if media is None:
+            return _artifact_anchor(entry_id, item, caption or _esc(name), frame_origin)
+        if drawn is not None:
+            drawn.add(name)
+        return media
+
+    if "<img" in rendered:
+        rendered = _lift_figures(_ART_IMG.sub(image, rendered))
 
     def anchor(m: re.Match) -> str:
         name = html.unescape(m.group(1))
@@ -2559,7 +2641,7 @@ def clarify_text(kind: str, entry_id: str) -> str:
     """What More info and Simplify send to the session. The same words land in the thread."""
     command = (
         f"Run `agt inbox update {entry_id}` with JSON on stdin "
-        '(any of "summary", "context", "detail", "html", "title"; omit a field to leave it). '
+        '(any of "summary", "digest", "links", "context", "detail", "html", "title"; omit a field to leave it). '
         "Do not point me at a file, and do not open a second question."
     )
     if kind == "more":
@@ -2654,6 +2736,41 @@ def _drop_form(entry: dict, then: str) -> str:
         f'<div class="menu"><form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
         f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form></div></details>'
     )
+
+
+_OPEN_ICON = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H4.5v11.5H16V12"/>'
+    '<path d="M11 3.5h5.5V9M16.5 3.5 9 11"/></svg>'
+)
+
+
+def _link_button(url: str, label: str, note: str | None = None) -> str:
+    return (
+        f'<a href="{_esc(url)}" target="_blank" rel="noopener"><span><b>{_esc(label)}</b>{_OPEN_ICON}</span>'
+        + (f"<small>{_esc(note)}</small>" if note else "")
+        + "</a>"
+    )
+
+
+def _links(entry: dict) -> str:
+    """Right under the title: the item the entry is about, then the pages to open, as large buttons.
+    Never folded (0181 R-12). A source with no address is a plain line in the same place."""
+    buttons, line, url = [], "", ""
+    source = entry.get("source")
+    if source:
+        identity, title, url = _source_identity(source), source.get("title") or "", _source_url(source)
+        if url:
+            buttons.append(_link_button(url, identity or title or "Open source", title if identity else None))
+        elif identity or title:
+            line = f'<p class="source-line">{_esc(_source_label(source))}</p>'
+    # A link to the item the source button already opens would say it twice.
+    buttons += [
+        _link_button(link["url"], link["label"], link.get("note"))
+        for link in entry.get("links") or [] if not url or link["url"] != url
+    ]
+    row = f'<nav class="links" aria-label="Links to open">{"".join(buttons)}</nav>' if buttons else ""
+    return line + row
 
 
 def _background(inner: str, words: int, picture: bool, files: int) -> str:
@@ -2889,24 +3006,34 @@ def _source_url(source: dict) -> str:
     return f"{panel}/#/issues/{quote(source['project'], safe='')}/{quote(source['id'], safe='')}"
 
 
-def _question_context(entry: dict) -> str:
-    source = entry.get("source")
+def _explicit_path(entry: dict) -> tuple[list, bool]:
+    """The entry's topic path, and whether the asker named it (a script, or --topic) rather than the registry."""
     path = grouping.path_of(entry)
-    explicit = path and path[-1].get("explicit", bool((entry.get("asker") or {}).get("script")))
+    return path, bool(path and path[-1].get("explicit", bool((entry.get("asker") or {}).get("script"))))
+
+
+def _working_on(entry: dict) -> str:
+    """The intent the session was working on when it asked, shown under its pill (0181 R-13).
+
+    Empty when it would repeat the session's own title or the item the question is about."""
+    path, explicit = _explicit_path(entry)
     intent = path[-1].get("asked_from") if explicit else grouping.intent_of(path)
-    asked_from = ""
-    if intent:
-        name = grouping.name(intent)
-        subjects = (source["title"], _source_label(source)) if source else ()
-        if name.strip().casefold() not in {subject.strip().casefold() for subject in subjects}:
-            asked_from = f'<p class="asked-from">Asked from: {_esc(name)}</p>'
-    if not source:
-        return _crumbs(entry) if explicit else asked_from
-    label = _esc(_source_label(source))
-    url = _source_url(source)
-    if url:
-        label = f'<a href="{_esc(url)}" target="_blank" rel="noopener">{label}</a>'
-    return f'<section class="about" aria-label="About"><h2>About</h2>{label}{asked_from}</section>'
+    if not intent:
+        return ""
+    name = grouping.name(intent)
+    source = entry.get("source")
+    said = [(entry.get("session_origin") or {}).get("title")]
+    if source:
+        said += [source["title"], _source_label(source)]
+    return "" if name.strip().casefold() in {bit.strip().casefold() for bit in said if bit} else name
+
+
+def _header_crumbs(entry: dict) -> str:
+    """A report's topic path, or a question's the asker named, among the meta lines under the title."""
+    if entry["kind"] != "ask":
+        return _crumbs(entry)
+    _, explicit = _explicit_path(entry)
+    return _crumbs(entry) if explicit and not entry.get("source") else ""
 
 
 def _crumbs(entry: dict) -> str:
@@ -3019,8 +3146,6 @@ def _entry_page(
             f'<button type="button" class="pane-scrim" aria-label="Close list" tabindex="-1"></button>'
         )
     parts.append("<main>")
-    if error:
-        parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
     asker = entry.get("asker") or {}
     session_id = asker.get("session_id")
     ana_agent = asker.get("agent") if (
@@ -3031,17 +3156,24 @@ def _entry_page(
     answering = entry["kind"] == "ask" and entry["state"] == "open"
     chips = "" if activity else _urgent(entry) + _chip(entry)
     pill = _session_pill(entry, detail=True)
+    working_on = _working_on(entry) if entry["kind"] == "ask" else ""
+    if working_on:
+        pill += f'<p class="origin-intent">Working on: {_esc(working_on)}</p>'
     origin_meta = f'<div class="entry-origin">{pill}</div>' if pill else ""
     improve_split, improve_status, improve_dialog = _improve_box(entry, then)
     # Improve sits at the end of the chip line; on an unreachable question it joins the wide Dismiss below.
     actions_html = f'<div class="sub-actions">{improve_split}</div>' if improve_split and not wide_dismiss else ""
+    # The title comes first; nothing sits above it (0181 R-11).
     parts.append(
-        (_question_context(entry) if entry["kind"] == "ask" else _crumbs(entry))
-        + f'<h1 class="title">{_esc(entry["title"])}</h1>'
-        f'<p class="meta who">{_avatar(entry, small=True, initials=initials)}<span>{meta}</span></p>'
+        f'<h1 class="title">{_esc(entry["title"])}</h1>'
+        + _links(entry)
+        + f'<p class="meta who">{_avatar(entry, small=True, initials=initials)}<span>{meta}</span></p>'
         + origin_meta
+        + _header_crumbs(entry)
         + f'<div class="meta sub">{chips}<span>{_esc(kind)} · {_copy_id(entry["id"])}</span>{actions_html}</div>'
     )
+    if error:
+        parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
     if improve_status:
         parts.append(improve_status)
     change = entry.get("change")
@@ -3054,19 +3186,30 @@ def _entry_page(
     seen_artifacts: set[str] = set()
     page_html = store.current_html(entry)
     in_frame = set(_ART_BARE.findall(page_html)) if page_html else set()
+    # Pictures, clips and sounds a text draws inline (`![caption](artifact:name)`), which the page then does not repeat.
+    drawn: set[str] = set()
     if entry.get("summary"):
-        parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts)}</div>')
+        parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts, drawn)}</div>')
+    # The material the answer acts on, right under the summary on every page and never folded (0181).
+    if entry.get("digest"):
+        digest = _md_with_artifacts(entry["digest"], entry["id"], by_name, origin, seen_artifacts, drawn)
+        parts.append(f'<div class="md digest">{digest}</div>')
     if entry.get("context"):
-        context = _md_with_artifacts(entry["context"], entry["id"], by_name, origin, seen_artifacts)
+        context = _md_with_artifacts(entry["context"], entry["id"], by_name, origin, seen_artifacts, drawn)
         parts.append(f'<details class="entry-fold"><summary>Remember the context</summary><div class="md">{context}</div></details>')
-    has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
+    detail = _md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts, drawn) if entry.get("detail") else ""
+    # With no page of its own, the frame draws every file; it is not needed when the text draws them all.
+    has_frame = bool(page_html) or any(item.get("kind") != "text" and item["name"] not in drawn for item in items)
     material = []
-    # A change question keeps its picture above the answer (R-6 of 0177); others move it below.
-    where = "above" if answering and not change else "below"
+    # The picture shows above the answer when it is what the question is judged on: a change question's
+    # (R-6 of 0177) or one marked "picture": "asked" (0181). Otherwise it moves into Background below.
+    asked = entry.get("picture") == "asked"
+    lifted = answering and bool(change or asked)
+    where = "above" if answering and not lifted else "below"
     if has_frame:
         # The version in the address makes a newer page a new src, which a touched page swaps in place.
         src = f"{origin}/h/{eid}?v={entry.get('html_version') or 0}"
-        choices, note = "", f"Reference only. Answer {where}."
+        choices, note = "", "Answer below." if answering and asked else f"Reference only. Answer {where}."
         if bridged(entry):
             ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
             choices = f' data-choices="{_esc(json.dumps(ids))}"'
@@ -3076,15 +3219,15 @@ def _entry_page(
             f'{_frame_images(entry["id"], items, origin)} title="Agent attachment"></iframe>'
             f"{_frame_fail(entry['id'], items, src, origin)}<p>{_esc(note)}</p></div>"
         )
-        # A change question is judged on its picture too: it stays in the flow, not in Background.
-        if answering and change:
+        # A picture the question is judged on stays in the flow, not in Background.
+        if lifted:
             parts.append(picture)
         else:
             material.append(picture)
-    gallery, in_gallery = _gallery(entry["id"], items, origin) if page_html else ("", set())
+    shown_media = [item for item in items if item["name"] not in drawn]
+    gallery, in_gallery = _gallery(entry["id"], shown_media, origin) if page_html else ("", set())
     material.append(gallery)
-    if entry.get("detail"):
-        detail = _md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)
+    if detail:
         if entry["kind"] == "post" or len(entry["detail"]) > 600:
             material.append(f'<details class="entry-fold"><summary>Details</summary><div class="md">{detail}</div></details>')
         else:
@@ -3095,16 +3238,12 @@ def _entry_page(
     background = "".join(material)
     if answering and background:
         background = _background(
-            background, len((entry.get("detail") or "").split()), has_frame and not change, files.count("<li>") + len(in_gallery),
+            background, len((entry.get("detail") or "").split()), has_frame and not lifted, files.count("<li>") + len(in_gallery),
         )
     else:
         # A report, or a question already answered: the material is the page, in its old place.
         parts.append(background)
         background = ""
-    source = entry.get("source") or {}
-    source_url = _source_url(source) if entry["kind"] != "ask" else ""
-    if source_url:
-        parts.append(f'<p class="source"><a href="{_esc(source_url)}" target="_blank" rel="noopener">Open source</a></p>')
     parts.append(_answered(entry))
     if entry["kind"] == "ask" and entry["state"] == "undelivered":
         if _delivery_held(entry):
@@ -3170,6 +3309,7 @@ def _entry_page(
     parts.append(_viewer_dialog())
     # After the follow-up form, so the thread and its reply box stay together.
     label = "On this topic"
+    source = entry.get("source") or {}
     if source and entry["kind"] == "ask":
         label = "On this issue" if source["kind"] in {"ana-issue", "github-issue"} else "On this source"
     parts.append(_on_topic(related or [], vq, label=label))
