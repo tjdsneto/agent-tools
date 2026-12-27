@@ -379,3 +379,19 @@ def test_bold_context_heading_stops_at_peer_bold_heading():
 
     data["detail"] = "**Context**\n\n" + CONTEXT + "\n\n**Proposal**\n\nProceed."
     assert "context_missing" not in over(run(data))
+
+
+def test_list_to_judge_without_a_page_is_flagged():
+    r = run(fixture("ask-judged-list-bad.json"), "--attached")
+    assert over(r) == {"judged_list_without_page"}, r.stdout
+
+
+def test_same_judgments_on_a_page_pass():
+    r = run(fixture("ask-judged-list-good.json"))
+    assert r.returncode == 0, r.stdout
+
+
+def test_naming_items_in_a_sentence_is_not_a_list():
+    data = json.loads(fixture("ask-judged-list-bad.json"))
+    data["detail"] = "The run confirmed M01, M02 and M15 on its own.\nM19 is the only one left, and it does not change the decision."
+    assert "judged_list_without_page" not in over(run(data, "--attached"))

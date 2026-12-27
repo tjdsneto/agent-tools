@@ -1,0 +1,10 @@
+{
+  "title": "Which of these 4 problems in our films are real?",
+  "summary": "Two new film graders wait on your eyes and ears. Open Background below: four short clips, about two minutes. The page writes the answer for you to paste here.",
+  "context": "The video engine grades its own films with graders: AI sessions that watch a film and list timed problems, called findings. Two new graders were tested against the ones in use. A new grader is kept only if it catches more known defects and raises no more false alarms. These findings match no known defect, so only you can say which are real; the rest count as false alarms.",
+  "html": "<section><h2>Does the window change smoothly?</h2><video src=\"artifact:M01.mp4\" controls></video><button>It moves smoothly</button><button>It jumps in one frame</button><button>I can't tell</button></section><section><h2>Does the plant end where a plant should?</h2><video src=\"artifact:M02.mp4\" controls></video><button>The leaves end naturally</button><button>The leaves are cut flat</button><button>I can't tell</button></section><section><h2>Does the bell belong in this shot?</h2><video src=\"artifact:M15.mp4\" controls></video><button>It fits: I hear a shop</button><button>It rings for nothing I can see</button><button>I can't tell</button></section><section><h2>Does the chomp fit what the mascot does?</h2><video src=\"artifact:M19.mp4\" controls></video><button>It fits the joke</button><button>Nothing bites</button><button>I can't tell</button></section><textarea readonly></textarea><button>Copy the answer</button>",
+  "control": {
+    "type": "text",
+    "size": "long"
+  }
+}

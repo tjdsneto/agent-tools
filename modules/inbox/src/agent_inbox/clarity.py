@@ -17,6 +17,7 @@ LIMITS = {
     "unexplained_jargon": 0,  # tracked terms with no gloss right after them
     "file_pointer_only": 0,  # detail points at tmp/file instead of holding the judged text
     "prose_compare_missing_arms": 0,  # style/prose A/B without the arms on the page
+    "judged_list_without_page": 0,  # a list of labelled items to judge, and no html page that shows each one
 }
 
 LEADING_ID = re.compile(
@@ -152,6 +153,10 @@ CONTEXT_BOLD_HEADING = re.compile(
 ATX_HEADING = re.compile(r"^\s*(?P<hashes>#{1,6})\s+\S")
 BOLD_HEADING = re.compile(r"^\s*\*\*[^*]+\*\*\s*$")
 CODE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+# A line that opens with an item's label: "**M01** · film · 10.3 s", "- F3: ...", "### B2".
+JUDGED_ITEM = re.compile(r"(?m)^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)?(?:\*\*|`)?(?P<label>[A-Z]{1,3}\d{1,3})\b")
+JUDGED_LIST_MIN = 3
 
 OPTIONS_HEADING = re.compile(r"(?m)^\s*Options?\s*:\s*$")
 OPTION_LINE = re.compile(r"(?m)^\s*[-*+]\s*`?([a-z][\w-]*)`?\s*[\(:]")
@@ -329,6 +334,15 @@ def prose_compare_missing_arms(title: str, summary: str, detail: str) -> int:
     )
 
 
+def judged_list_without_page(entry: dict) -> int:
+    """1 when a question lists labelled items to judge and has no page that shows each one."""
+    if has_picture(entry, attached=False):
+        return 0
+    text = f"{entry_text(entry, 'summary')}\n{entry_text(entry, 'detail')}"
+    labels = {match["label"] for match in JUDGED_ITEM.finditer(text)}
+    return int(len(labels) >= JUDGED_LIST_MIN)
+
+
 def entry_text(entry: dict, key: str) -> str:
     value = entry.get(key)
     return value if isinstance(value, str) else ""
@@ -373,4 +387,5 @@ def measure(
         ),
         "file_pointer_only": 0 if text_attached else file_pointer_only(detail),
         "prose_compare_missing_arms": prose_compare_missing_arms(title, summary, detail),
+        **({"judged_list_without_page": judged_list_without_page(entry)} if question else {}),
     }
