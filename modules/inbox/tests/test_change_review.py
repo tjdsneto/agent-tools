@@ -718,7 +718,9 @@ def test_a_merged_branch_keeps_its_commits_and_diff(conn, http, fx):
         status, body = _get(http, f"/e/{entry['id']}/change")
         assert status == 200
         assert "No changes on this branch." not in body
-        commits = re.search(r'<ol class="chg-commits">.*?</ol>', body, re.S).group(0)
+        status_c, commits_page = _get(http, f"/e/{entry['id']}/commits")
+        assert status_c == 200
+        commits = re.search(r'<ol class="chg-commits crows">.*?</ol>', commits_page, re.S).group(0)
         assert fx.c1[:7] in commits and fx.c2[:7] in commits
         assert merge[:7] not in commits and fx.m2[:7] not in commits
         files = re.search(r'<ul class="chg-files">.*?</ul>', body, re.S).group(0)
