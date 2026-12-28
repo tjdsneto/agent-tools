@@ -1,30 +1,13 @@
-"""links, digest, an asked picture and inline clips on an open question, in a real headless Chrome at
+"""links, digest, the picture and inline clips on an open question, in a real headless Chrome at
 390 px and 1280 px (agent-tools 0181 E-2, E-8, E-9).
 
-Each page is loaded with tests/visual/cdpshot.mjs, which emulates the width, fails when the page scrolls
-sideways, and runs a probe in the page. With SHOTS set to a directory, the full-page PNGs land there
-(SHOT_SCHEME=dark takes them in dark mode).
-
-Skipped when Chrome or Node is missing. Runs the web and frame handlers on free ports, not the live inbox."""
-import json
-import os
+page_probe.py serves and loads the pages. Skipped when Chrome or Node is missing."""
 import shutil
-import subprocess
-import threading
-from pathlib import Path
 
-import pytest
+from page_probe import FIXTURES, WIDTHS, needs_chrome, pages, probe
+from page_probe import ask as _new_ask
 
-from agent_inbox import artifacts, frame, store, web
-from agent_inbox.validate import validate_request
-
-CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-SHOT = Path(__file__).parent / "visual" / "cdpshot.mjs"
-FIXTURES = Path(__file__).parent / "fixtures"
-WIDTHS = ((390, 844), (1280, 800))
-pytestmark = pytest.mark.skipif(
-    not (shutil.which("node") and Path(CHROME).exists()), reason="needs Node and Google Chrome",
-)
+pytestmark = needs_chrome
 CHOICE = {"type": "choice", "options": [
     {"id": "publish", "label": "Publish the findings as drafted", "recommended": True},
     {"id": "revise", "label": "Revise the findings first"},
@@ -61,21 +44,25 @@ DETAIL = "\n\n".join(
 )
 PAGE = "<h3>The 20 pairs</h3><div style='height:420px;background:#e5e7eb'>pairs grid</div>"
 
+def _ask(conn, fields: dict, files=()) -> dict:
+    return _new_ask(conn, {"title": "Publish the bang-motion findings?", "control": CHOICE, **fields}, files)
+
+
 ORDER_PROBE = """(async () => {
   const q = (s) => document.querySelector(s);
   const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top + scrollY, height: r.height, left: r.left, right: r.right }; };
   const follows = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
   const folded = (el) => !!el && !!el.parentElement.closest("details");
-  const title = q("main h1.title"), sum = q(".md.sum"), links = q("nav.links"), digest = q(".md.digest"), form = q('form[action*="/answer"]'), bg = q("details.bg");
+  const title = q("main h1.title"), sum = q(".md.sum"), links = q("nav.links"), digest = q(".md.digest"), form = q('form[action*="/answer"]'), frame = q("main .frame");
   const ctx = [...document.querySelectorAll("details.entry-fold")].find((d) => d.querySelector("summary").textContent.includes("Remember the context"));
   return {
-    found: { title: !!title, sum: !!sum, links: !!links, digest: !!digest, ctx: !!ctx, form: !!form, bg: !!bg },
-    inOrder: [follows(title, links), follows(links, sum), follows(sum, digest), follows(digest, ctx), follows(ctx, form), follows(form, bg)],
+    found: { title: !!title, sum: !!sum, links: !!links, digest: !!digest, ctx: !!ctx, form: !!form, frame: !!frame },
+    inOrder: [follows(title, links), follows(links, sum), follows(sum, digest), follows(digest, ctx), follows(ctx, frame), follows(frame, form)],
     // What the main column shows above the title: nothing (0181 R-11).
     aboveTitle: title ? [...title.parentElement.children].slice(0, [...title.parentElement.children].indexOf(title)).filter((el) => el.checkVisibility()).map((el) => el.outerHTML.slice(0, 80)) : null,
     linkAfterTitle: !!(title && title.nextElementSibling === links),
     labels: links ? [...links.querySelectorAll("a b")].map((b) => b.textContent) : [],
-    folded: { links: folded(links), digest: folded(digest) },
+    folded: { links: folded(links), digest: folded(digest), frame: folded(frame) },
     shown: { links: links && links.checkVisibility(), digest: digest && digest.checkVisibility() },
     buttons: links ? [...links.querySelectorAll("a")].map(box) : [],
     notes: links ? [...links.querySelectorAll("a small")].map((s) => s.textContent) : [],
@@ -92,7 +79,6 @@ FRAME_PROBE = """(async () => {
     frame: !!iframe,
     beforeForm: !!(iframe && form && (iframe.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING)),
     inDetails: !!(iframe && iframe.closest("details")),
-    inBackground: !!(iframe && iframe.closest("details.bg")),
     caption: iframe ? iframe.parentElement.querySelector(":scope > p:not(.frame-fail)").textContent : null,
     height: iframe ? iframe.getBoundingClientRect().height : null,
     vw: innerWidth, sw: document.documentElement.scrollWidth,
@@ -134,89 +120,44 @@ MEDIA_PROBE = """(async () => {
 })()"""
 
 
-def _serve(make):
-    server = make("127.0.0.1", 0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
-
-
-@pytest.fixture
-def pages(conn, monkeypatch):
-    ui, pic = _serve(web.make_server), _serve(frame.make_server)
-    origin = f"http://127.0.0.1:{ui.server_address[1]}"
-    monkeypatch.setenv("INBOX_ALLOW_INSECURE", "1")
-    monkeypatch.setenv("INBOX_UI_ORIGIN", origin)
-    monkeypatch.setenv("INBOX_FRAME_ORIGIN", f"http://127.0.0.1:{pic.server_address[1]}")
-    yield origin
-    for server in (ui, pic):
-        server.shutdown()
-        server.server_close()
-
-
-def _ask(conn, fields: dict, files: tuple[str, ...] | list[str] = ()) -> dict:
-    entry = store.create_entry(
-        conn, "ask", validate_request({"title": "Publish the bang-motion findings?", "control": CHOICE, **fields}, "ask"),
-        engine="claude", session_id="s-1", files=artifacts.to_items(list(files), None),
-    )
-    conn.execute("UPDATE entries SET delivery = delivery || '{\"reachability\": \"live\"}' WHERE id = %s", (entry["id"],))
-    return entry
-
-
-def _probe(url: str, probe: str, shot: str, width: int, height: int) -> dict:
-    shots = Path(os.environ.get("SHOTS") or "/dev/null")
-    env = {**os.environ, "CHROME": CHROME, "PROBE": probe}
-    if not os.environ.get("SHOTS"):
-        env["NOSHOT"] = "1"
-    proc = subprocess.run(
-        ["node", str(SHOT), str(shots / f"{shot}-{width}.png"), url, str(width), str(height), os.environ.get("SHOT_SCHEME", "light")],
-        capture_output=True, text=True, timeout=60, env=env,
-    )
-    line = next((ln for ln in proc.stdout.splitlines() if ln.startswith("PROBE ")), None)
-    assert line, (proc.returncode, proc.stdout, proc.stderr)
-    # cdpshot exits 3 when the page scrolls sideways or the viewport is not the one asked for.
-    assert proc.returncode == 0, proc.stdout
-    return json.loads(line[len("PROBE "):])
-
-
 def test_links_and_digest_come_between_the_summary_and_the_answer_unfolded(conn, pages, monkeypatch):
-    """E-2: title, links (the source first), summary, digest, Remember the context, the answer form,
-    Background; nothing above the title, nothing folded."""
+    """E-2: title, links (the source first), summary, digest, Remember the context, the picture, the answer
+    form; nothing above the title, and only the context folded."""
     monkeypatch.delenv("INBOX_ANA_PANEL_URL", raising=False)
     source = {"kind": "ana-issue", "project": "am-videos", "id": "0465", "title": "The bang-motion test"}
     entry = _ask(conn, {"summary": SUMMARY, "links": LINKS, "digest": DIGEST, "context": CONTEXT, "detail": DETAIL,
                         "html": PAGE, "source": source})
     assert len(SUMMARY.split()) == 66 and 140 <= len(DIGEST.split()) <= 160 and len(DETAIL.split()) >= 1300
     for width, height in WIDTHS:
-        m = _probe(f"{pages}/e/{entry['id']}", ORDER_PROBE, "e2-order", width, height)
+        m = probe(f"{pages}/e/{entry['id']}", ORDER_PROBE, "e2-order", width, height)
         assert all(m["found"].values()), (width, m)
         assert m["inOrder"] == [True] * 6, (width, m)
         assert m["aboveTitle"] == [] and m["linkAfterTitle"], (width, m)
         assert m["labels"] == ["am-videos · 0465", *(link["label"] for link in LINKS)], (width, m)
-        assert m["folded"] == {"links": False, "digest": False}, (width, m)
+        assert m["folded"] == {"links": False, "digest": False, "frame": False}, (width, m)
         assert m["shown"] == {"links": True, "digest": True}, (width, m)
         assert len(m["buttons"]) == 3 and all(b["height"] >= 44 for b in m["buttons"]), (width, m)
         assert all(b["left"] >= 0 and b["right"] <= m["vw"] for b in m["buttons"]), (width, m)
         assert m["notes"] == [source["title"], *(link["note"] for link in LINKS)], (width, m)
         assert m["sw"] <= m["vw"], (width, m)
     # On a phone the three buttons stack; on a desktop they share a row.
-    phone = _probe(f"{pages}/e/{entry['id']}", ORDER_PROBE, "e2-order-again", 390, 844)
+    phone = probe(f"{pages}/e/{entry['id']}", ORDER_PROBE, "e2-order-again", 390, 844)
     assert len({round(b["top"]) for b in phone["buttons"]}) == 3, phone
-    desk = _probe(f"{pages}/e/{entry['id']}", ORDER_PROBE, "e2-order-again", 1280, 800)
+    desk = probe(f"{pages}/e/{entry['id']}", ORDER_PROBE, "e2-order-again", 1280, 800)
     assert len({round(b["top"]) for b in desk["buttons"]}) == 1, desk
 
 
-def test_an_asked_picture_shows_above_the_answer_and_a_plain_one_in_background(conn, pages):
-    """E-8: with "picture": "asked" the frame comes before the form, in no fold, captioned "Answer below."."""
+def test_a_picture_shows_above_the_answer_in_no_fold(conn, pages):
+    """E-8, and 0191 R-2: marked "picture": "asked" or not, the frame comes before the form, in no fold,
+    captioned "Answer below."."""
     asked = _ask(conn, {"summary": SUMMARY, "digest": DIGEST, "html": PAGE, "detail": DETAIL, "picture": "asked"})
     plain = _ask(conn, {"summary": SUMMARY, "digest": DIGEST, "html": PAGE, "detail": DETAIL})
     for width, height in WIDTHS:
-        m = _probe(f"{pages}/e/{asked['id']}", FRAME_PROBE, "e8-asked", width, height)
-        assert m["frame"] and m["beforeForm"] and not m["inDetails"], (width, m)
-        assert m["caption"] == "Answer below.", (width, m)
-        assert m["height"] >= 400, (width, m)
-        m = _probe(f"{pages}/e/{plain['id']}", FRAME_PROBE, "e8-plain", width, height)
-        assert m["frame"] and not m["beforeForm"] and m["inBackground"], (width, m)
-        assert m["caption"] == "Reference only. Answer above.", (width, m)
+        for name, entry in (("asked", asked), ("plain", plain)):
+            m = probe(f"{pages}/e/{entry['id']}", FRAME_PROBE, f"e8-{name}", width, height)
+            assert m["frame"] and m["beforeForm"] and not m["inDetails"], (width, name, m)
+            assert m["caption"] == "Answer below.", (width, name, m)
+            assert m["height"] >= 400, (width, name, m)
 
 
 def test_digest_clips_and_frames_play_inline_above_the_answer(conn, pages, tmp_path):
@@ -232,7 +173,7 @@ def test_digest_clips_and_frames_play_inline_above_the_answer(conn, pages, tmp_p
     entry = _ask(conn, {"summary": "Two moments to judge.", "digest": digest},
                  [str(tmp_path / n) for n in ("q1.mp4", "seal.jpg", "list.md")])
     for width, height in WIDTHS:
-        m = _probe(f"{pages}/e/{entry['id']}", MEDIA_PROBE, "e9-media", width, height)
+        m = probe(f"{pages}/e/{entry['id']}", MEDIA_PROBE, "e9-media", width, height)
         video, img = m["video"], m["img"]
         assert video and video["controls"] and video["playsInline"] and video["preload"] == "metadata", (width, m)
         assert video["readyState"] >= 1 and video["error"] is None and video["videoWidth"] == 160, (width, m)

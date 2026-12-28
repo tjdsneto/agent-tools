@@ -387,19 +387,9 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .more-menu .menu .btn {{ width: 100%; justify-content: flex-start; min-height: 44px; padding: 0 12px; border: 0; background: transparent;
   color: var(--ink); font-size: 15px; }}
 .more-menu .menu .btn:hover {{ background: var(--surf); }}
-/* Background: the detail, the picture and the attachments, under the answer of an open question. */
-.bg {{ margin: 24px 0 0; border-top: 1px solid var(--line); }}
-.bg > summary {{ display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 12px 0; list-style: none; cursor: pointer;
-  font-weight: 600; }}
-.bg > summary::-webkit-details-marker {{ display: none; }}
-.bg > summary:hover span {{ text-decoration: underline; }}
-.bg .tw {{ flex: none; width: 18px; height: 18px; color: var(--mute); transition: transform 120ms ease-out; }}
-.bg[open] > summary .tw {{ transform: rotate(90deg); }}
-.bg-in {{ padding-top: 4px; }}
-.bg-in > :last-child {{ margin-bottom: 0; }}
 .sum {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
 .sum > :first-child {{ margin-top: 0; }} .sum > :last-child {{ margin-bottom: 0; }}
-.md > * {{ max-width: 68ch; }}
+.md :is(img, video, table, pre) {{ max-width: 100%; }}
 .md :is(h1, h2, h3, h4) {{ margin: 20px 0 6px; font-size: 17px; line-height: 1.35; font-weight: 650; }}
 .md code {{ font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: var(--surf); }}
 .sum code {{ background: var(--code); }}
@@ -407,7 +397,7 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .md pre code {{ padding: 0; background: none; }}
 .md table {{ border-collapse: collapse; display: block; overflow-x: auto; }}
 .md th, .md td {{ border: 1px solid var(--line); padding: 6px 10px; text-align: left; }}
-.detail, .entry-fold {{ margin: 0 0 20px; }}
+.entry-fold {{ margin: 0 0 20px; }}
 /* links under the title (the source first) and the digest under the summary: never folded (0181). */
 .links {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }}
 .links a {{ flex: 1 1 15rem; max-width: 100%; min-width: 0; min-height: 44px; display: flex; flex-direction: column;
@@ -423,7 +413,6 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .digest {{ margin: 0 0 20px; }}
 .digest > :first-child {{ margin-top: 0; }}
 /* A picture, clip or sound the text draws where it names it, full width, its caption under it. */
-.md > .inline-media {{ max-width: none; }}
 .inline-media {{ margin: 12px 0 18px; }}
 .inline-media > a {{ display: block; cursor: zoom-in; }}
 .inline-media img, .inline-media video {{ display: block; width: 100%; height: auto; max-height: min(80vh, 720px);
@@ -435,6 +424,12 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .entry-fold > summary {{ padding: 12px 14px; min-height: 44px; cursor: pointer; font-weight: 600; }}
 .entry-fold > summary:hover {{ background: var(--surf); border-radius: 9px; }}
 .entry-fold > .md {{ padding: 0 14px 12px; }}
+.entry-fold > .md + .md {{ margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }}
+/* A file no text places: drawn above the answer, its name as its caption (0191). */
+.unplaced {{ margin: 0 0 20px; }}
+.unplaced .inline-media {{ margin: 0 0 18px; }}
+.unplaced figcaption {{ overflow-wrap: anywhere; }}
+.unplaced .files {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }}
 .frame {{ margin: 0 0 20px; }}
 .frame iframe {{ display: block; width: 100%; height: 0; border: 0; background: transparent; color-scheme: light dark; overflow: hidden; }}
 .frame p {{ margin: 6px 0 0; color: var(--mute); font-size: 14px; }}
@@ -508,29 +503,6 @@ dialog.review menu .btn.primary {{ width: auto; }}
 .art-chip small {{ flex: none; color: var(--mute); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }}
 .sum .art-chip {{ background: var(--bg); }}
 .art-missing {{ color: var(--mute); }}
-.attachments {{ margin: 0 0 20px; }}
-.attachments h2 {{ margin: 0 0 4px; font-size: 16px; }}
-.attachments ul {{ list-style: none; margin: 0; padding: 0; }}
-.attachments li {{ border-bottom: 1px solid var(--line); }}
-.attachments li:last-child {{ border-bottom: 0; }}
-.attachments a {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 0;
-  color: inherit; text-decoration: none; }}
-.attachments a:hover b {{ text-decoration: underline; }}
-.attachments b {{ min-width: 0; font-weight: 550; color: var(--link); overflow-wrap: anywhere; }}
-.attachments small {{ flex: none; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
-.gallery {{ margin: 0 0 20px; }}
-.gallery h2 {{ margin: 0 0 8px; font-size: 16px; }}
-.gal-grid {{ display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); align-items: start; }}
-.gal {{ margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surf); min-width: 0; }}
-.gal > a {{ display: block; cursor: zoom-in; }}
-.gal img, .gal video {{ display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; border-radius: 6px;
-  background: #ffffff; }}
-.gal video {{ background: #000000; }}
-.gal audio {{ display: block; width: 100%; }}
-.gal figcaption {{ display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px;
-  margin: 8px 2px 0; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
-.gal figcaption b {{ min-width: 0; color: var(--ink); font: 600 13px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
-  overflow-wrap: anywhere; }}
 dialog.viewer {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
   width: min(46rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: min(85dvh, 760px); margin: auto; }}
 dialog.viewer[open] {{ display: flex; flex-direction: column; }}
@@ -697,7 +669,7 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
   .btn:active, .copy-id:active {{ transform: none; }}
   .btn.busy::after, .improve-status .spin {{ animation: none; border-right-color: currentColor; }}
   .landed .ticks .t2, .answered.landed {{ animation: none; }}
-  .node .tw, .bg .tw {{ transition: none; }}
+  .node .tw {{ transition: none; }}
 }}
 /* A change under review (change_view.py): the header on its entry and the diff page. */
 .chg {{ display: grid; gap: 8px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }}
@@ -778,8 +750,7 @@ document.documentElement.classList.add("js");
 document.addEventListener("input", () => { dirty = true; });
 // Toggling a Topics branch or Runs group counts as touching the page: a reload would fold it back.
 // A click, not the toggle event: the browser fires toggle for every open branch on load. Enter and Space click too.
-// So does opening or closing an entry's Background: a reload would put it back.
-document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary, .bg > summary")) dirty = true; });
+document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary")) dirty = true; });
 // A /topics#<id> link opens that topic's branch: every fold above it, then scrolls to it. Not a touch, so no dirty.
 // A malformed fragment (#%E0) makes decodeURIComponent throw; it must not stop the rest of this script.
 let target = null;
@@ -1107,18 +1078,8 @@ async function catchUp() {
   const now = document.querySelector(".thread"), next = page.querySelector(".thread");
   const form = document.querySelector('form[action*="/answer"]');
   if (next && now) now.replaceWith(next);
-  // A first reply goes where the server puts the thread: after Background, which follows the form.
-  else if (next && form) (document.querySelector("details.bg") || form).after(next);
-}
-// A picture that loaded inside a closed Background (a phone) measured nothing; opening it loads it again, now visible.
-const bgBox = frame && frame.closest("details.bg");
-if (bgBox) {
-  bgBox.querySelector("summary").addEventListener("click", () => {
-    if (bgBox.open) return;
-    requestAnimationFrame(() => {
-      if (bgBox.open && frame.getBoundingClientRect().height < 10) reloadFrame(frame.getAttribute("src"));
-    });
-  });
+  // A first reply goes where the server puts the thread: after the form.
+  else if (next && form) form.after(next);
 }
 if (frame) {
   addEventListener("message", (e) => {
@@ -1346,7 +1307,7 @@ def _artifact_anchor(entry_id: str, item: dict, inner_html: str, frame_origin: s
 
 
 def _replace_bare_artifacts(
-    segment: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
+    segment: str, entry_id: str, by_name: dict[str, dict], frame_origin: str,
 ) -> str:
     if "artifact:" not in segment or not by_name:
         return segment
@@ -1361,7 +1322,6 @@ def _replace_bare_artifacts(
             item = by_name.get(name)
             if item is None:
                 return m.group(0)
-            seen.add(name)
             return _artifact_anchor(entry_id, item, _esc(name), frame_origin)
 
         out.append(_ART_BARE.sub(bare, part))
@@ -1408,11 +1368,7 @@ def _lift_figures(rendered: str) -> str:
     return _P_BLOCK.sub(para, rendered)
 
 
-def _md_with_artifacts(
-    text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
-    drawn: set[str] | None = None,
-) -> str:
-    """drawn collects the pictures, clips and sounds the text shows inline, so the page does not repeat them."""
+def _md_with_artifacts(text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str) -> str:
     rendered = _md(text)
     if "artifact:" not in rendered:
         return rendered
@@ -1422,13 +1378,8 @@ def _md_with_artifacts(
         item = by_name.get(name)
         if item is None:
             return f'<span class="art-missing">{caption} [missing artifact: {_esc(name)}]</span>'
-        seen.add(name)
         media = _inline_media(entry_id, item, caption, frame_origin)
-        if media is None:
-            return _artifact_anchor(entry_id, item, caption or _esc(name), frame_origin)
-        if drawn is not None:
-            drawn.add(name)
-        return media
+        return media or _artifact_anchor(entry_id, item, caption or _esc(name), frame_origin)
 
     if "<img" in rendered:
         rendered = _lift_figures(_ART_IMG.sub(image, rendered))
@@ -1439,7 +1390,6 @@ def _md_with_artifacts(
         item = by_name.get(name)
         if item is None:
             return f'<span class="art-missing">{inner} [missing artifact: {_esc(name)}]</span>'
-        seen.add(name)
         return _artifact_anchor(entry_id, item, inner, frame_origin)
 
     rendered = _ART_ANCHOR.sub(anchor, rendered)
@@ -1454,17 +1404,14 @@ def _md_with_artifacts(
             item = by_name.get(name)
             if item is None:
                 return f'<span class="art-missing">[missing artifact: {_esc(name)}]</span>'
-            seen.add(name)
             return _artifact_anchor(entry_id, item, _esc(name), frame_origin, chip=True)
 
         with_placeholders = _ART_PLACEHOLDER.sub(placeholder, chunk)
-        chunks.append(_replace_bare_artifacts(with_placeholders, entry_id, by_name, frame_origin, seen))
+        chunks.append(_replace_bare_artifacts(with_placeholders, entry_id, by_name, frame_origin))
     return "".join(chunks)
 
 
-def _reply_with_artifacts(
-    text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
-) -> str:
+def _reply_with_artifacts(text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str) -> str:
     escaped = _esc(text)
     if "artifact:" not in escaped or not by_name:
         return escaped
@@ -1474,7 +1421,6 @@ def _reply_with_artifacts(
         item = by_name.get(name)
         if item is None:
             return m.group(0)
-        seen.add(name)
         return _artifact_anchor(entry_id, item, m.group(1), frame_origin)
 
     def placeholder(m: re.Match) -> str:
@@ -1482,12 +1428,11 @@ def _reply_with_artifacts(
         item = by_name.get(name)
         if item is None:
             return m.group(0)
-        seen.add(name)
         return _artifact_anchor(entry_id, item, _esc(name), frame_origin, chip=True)
 
     out = _ART_MD_LINK.sub(md_link, escaped)
     out = _ART_PLACEHOLDER.sub(placeholder, out)
-    return _replace_bare_artifacts(out, entry_id, by_name, frame_origin, seen)
+    return _replace_bare_artifacts(out, entry_id, by_name, frame_origin)
 
 
 def _viewer_dialog() -> str:
@@ -1502,81 +1447,28 @@ def _viewer_dialog() -> str:
     )
 
 
-_KIND_LABEL = {"image": "Image", "video": "Video", "audio": "Sound", "embed": "Player"}
-
-
 def _media_href(entry_id: str, item: dict, frame_origin: str) -> str:
     if item.get("kind") == "embed":
         return (item.get("embed") or {}).get("link") or "#"
     return f"{frame_origin.rstrip('/')}{artifacts.url_for(entry_id, item)}"
 
 
-def _attachments(
-    entry: dict, seen: set[str], frame_origin: str = "", in_frame: set[str] = frozenset(),
-    in_gallery: set[str] = frozenset(),
-) -> str:
-    """Files the text does not mention, by name. A text file the frame shows as a button is mentioned;
-    a picture is listed even when the frame draws it, so its name is on the page if the frame fails,
-    unless the gallery already draws it on the page."""
-    rows = []
-    eid = quote(entry["id"])
-    for item in entry.get("artifacts") or []:
-        name, size = item["name"], int(item.get("size") or 0)
-        kind = item.get("kind")
-        if name in seen or name in in_gallery or (kind == "text" and name in in_frame):
-            continue
-        if kind == "text":
-            rows.append(
-                f'<li><a class="art-link" href="/e/{eid}/a/{quote(name)}" '
-                f'data-artifact="{_esc(name)}" data-artifact-size="{size}">'
-                f'<b>{_esc(name)}</b><small>{_esc(_fmt_size(size))}</small></a></li>'
-            )
-            continue
-        pic = f' data-image="{_esc(name)}" data-image-size="{size}"' if kind == "image" else ""
-        label = _KIND_LABEL.get(kind, "File") + (f" · {_fmt_size(size)}" if size else "")
-        rows.append(
-            f'<li><a class="art-link" href="{_esc(_media_href(entry["id"], item, frame_origin))}" '
-            f'target="_blank" rel="noopener"{pic}><b>{_esc(name)}</b><small>{_esc(label)}</small></a></li>'
-        )
-    if not rows:
-        return ""
-    return f'<section class="attachments" aria-label="Attached files"><h2>Attached files</h2><ul>{"".join(rows)}</ul></section>'
-
-
-GALLERY_KINDS = ("image", "video", "audio")
-
-
-def _gallery(entry_id: str, items: list[dict], frame_origin: str) -> tuple[str, set[str]]:
-    """Every picture, clip and sound of an entry with an html page, drawn by the entry page itself.
-    The frame can fail (a host down, a refused request, a browser that blocks a sandboxed frame),
-    and a visual question must still show its pictures. Returns the markup and the names it drew."""
-    cards, names = [], set()
+def _unplaced(entry_id: str, items: list[dict], frame_origin: str) -> str:
+    """The files nothing on the page places, open above the answer with their names (0191 R-4).
+    A picture, clip or sound is drawn; a text file and a hosted player are a button that opens them."""
+    media, files = [], []
     for item in items:
-        kind = item.get("kind")
-        if kind not in GALLERY_KINDS or item["name"] in names:
+        figure = _inline_media(entry_id, item, "", frame_origin)
+        if figure:
+            media.append(figure)
             continue
-        name, size = item["name"], int(item.get("size") or 0)
-        names.add(name)
-        href = _esc(_media_href(entry_id, item, frame_origin))
-        if kind == "image":
-            media = (
-                f'<a href="{href}" target="_blank" rel="noopener" data-image="{_esc(name)}" data-image-size="{size}">'
-                f'<img src="{href}" alt="{_esc(name)}"></a>'
-            )
-        elif kind == "video":
-            media = f'<video src="{href}" controls playsinline preload="metadata"></video>'
-        else:
-            media = f'<audio src="{href}" controls preload="metadata"></audio>'
-        label = _KIND_LABEL[kind] + (f" · {_fmt_size(size)}" if size else "")
-        cards.append(
-            f'<figure class="gal">{media}<figcaption><b>{_esc(name)}</b><span>{_esc(label)}</span></figcaption></figure>'
-        )
-    if not cards:
-        return "", names
-    return (
-        '<section class="gallery" aria-label="Pictures and clips"><h2>Pictures and clips</h2>'
-        f'<div class="gal-grid">{"".join(cards)}</div></section>'
-    ), names
+        label = _esc(item["name"])
+        if item.get("kind") == "embed":
+            label = f"Open {label} on {_esc((item.get('embed') or {}).get('provider') or 'its site')}"
+        files.append(_artifact_anchor(entry_id, item, label, frame_origin, chip=True))
+    if files:
+        media.append(f'<p class="files">{"".join(files)}</p>')
+    return f'<div class="unplaced">{"".join(media)}</div>' if media else ""
 
 
 def _frame_images(entry_id: str, items: list[dict], frame_origin: str) -> str:
@@ -1598,6 +1490,25 @@ def _frame_fail(entry_id: str, items: list[dict], src: str, frame_origin: str) -
     return (
         '<p class="frame-fail" role="status" hidden>The picture did not load. '
         f'<a href="{_esc(src)}" target="_blank" rel="noopener">Open it in a new tab</a>.{files}</p>'
+    )
+
+
+def _figure(
+    entry: dict, items: list[dict], framed: list[dict], origin: str, page_host: str | None, can_answer: bool,
+) -> str:
+    """The entry's html page (or its hosted players) in the sandboxed frame, with a line that says how the
+    answer below relates to it while there is one to give. framed is the files it shows, linked if it fails."""
+    # The version in the address makes a newer page a new src, which a touched page swaps in place.
+    src = f"{origin}/h/{_esc(entry['id'])}?v={entry.get('html_version') or 0}"
+    choices, note = "", "Answer below."
+    if bridged(entry):
+        ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
+        choices = f' data-choices="{_esc(json.dumps(ids))}"'
+        note = "Click a choice in the picture to pick it below. Nothing is sent until you send the answer."
+    return (
+        f'<div class="frame"><iframe sandbox="{_frame_sandbox(origin, page_host)}" scrolling="no" src="{_esc(src)}"{choices}'
+        f'{_frame_images(entry["id"], items, origin)} title="Agent attachment"></iframe>'
+        f'{_frame_fail(entry["id"], framed, src, origin)}{f"<p>{_esc(note)}</p>" if can_answer else ""}</div>'
     )
 
 
@@ -2773,22 +2684,11 @@ def _links(entry: dict) -> str:
     return line + row
 
 
-def _background(inner: str, words: int, picture: bool, files: int) -> str:
-    """The detail, the agent's picture and attachments under the answer, labeled with their size.
-
-    Rendered open, so the material is on the page with or without JS; a phone closes it before the first paint."""
-    bits = ["Background"]
-    if words:
-        bits.append(_many(words, "word"))
-    if picture:
-        bits.append("1 picture")
-    if files:
-        bits.append(_many(files, "file"))
-    return (
-        f'<details class="bg" open><summary>{_TWISTY}<span>{_esc(" · ".join(bits))}</span></summary>'
-        f'<div class="bg-in">{inner}</div></details>'
-        '<script>if (matchMedia("(max-width: 759px)").matches) document.currentScript.previousElementSibling.open = false;</script>'
-    )
+def _fold(*layers: str) -> str:
+    """The page's only fold: the background (context, then detail), closed, above the answer (0191 R-1, R-2).
+    What the answer depends on is never in it, so it can stay closed at every width."""
+    inner = "".join(f'<div class="md">{layer}</div>' for layer in layers if layer)
+    return f'<details class="entry-fold"><summary>Remember the context</summary>{inner}</details>' if inner else ""
 
 
 def _dismiss_form(entry_id: str, then: str) -> str:
@@ -2858,22 +2758,19 @@ def _answered(entry: dict) -> str:
     )
 
 
-def _thread(
-    entry: dict, frame_origin: str = "", by_name: dict[str, dict] | None = None, seen: set[str] | None = None,
-) -> str:
+def _thread(entry: dict, frame_origin: str = "", by_name: dict[str, dict] | None = None) -> str:
     events = entry.get("thread") or []
     if not events:
         return ""
     delivered = (entry.get("delivery") or {}).get("delivered_seq") or 0
     failed = set((entry.get("delivery") or {}).get("failed_seqs") or [])
     items = by_name if by_name is not None else {}
-    mentioned = seen if seen is not None else set()
 
     def bubble(event: dict) -> str:
         when = f'<time>{_esc(_clock(event.get("at")))}</time>'
         if event.get("type") != "followup":
             page = "<small>New version of the picture above.</small>" if event.get("html") is not None else ""
-            body = _reply_with_artifacts(event.get("text") or "", entry["id"], items, frame_origin, mentioned)
+            body = _reply_with_artifacts(event.get("text") or "", entry["id"], items, frame_origin)
             return f'<div class="msg agent">{body}{page}<span class="when">{when}</span></div>'
         state = "delivered" if event["seq"] <= delivered and event["seq"] not in failed else "sent"
         return (
@@ -3152,7 +3049,6 @@ def _entry_page(
         not session_id and entry["kind"] == "ask" and entry["state"] == "open" and asker.get("item")
     ) else None
     can_follow_up = bool(session_id or ana_agent)
-    # An open question puts its answer right under the summary; the rest moves into Background below it.
     answering = entry["kind"] == "ask" and entry["state"] == "open"
     chips = "" if activity else _urgent(entry) + _chip(entry)
     pill = _session_pill(entry, detail=True)
@@ -3183,67 +3079,30 @@ def _entry_page(
     origin = (frame_origin or _frame_origin()).rstrip("/")
     items = entry.get("artifacts") or []
     by_name = {item["name"]: item for item in items}
-    seen_artifacts: set[str] = set()
-    page_html = store.current_html(entry)
-    in_frame = set(_ART_BARE.findall(page_html)) if page_html else set()
-    # Pictures, clips and sounds a text draws inline (`![caption](artifact:name)`), which the page then does not repeat.
-    drawn: set[str] = set()
+
+    def text(field: str) -> str:
+        return _md_with_artifacts(entry[field], entry["id"], by_name, origin) if entry.get(field) else ""
+
     if entry.get("summary"):
-        parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts, drawn)}</div>')
+        parts.append(f'<div class="md sum">{text("summary")}</div>')
     # The material the answer acts on, right under the summary on every page and never folded (0181).
     if entry.get("digest"):
-        digest = _md_with_artifacts(entry["digest"], entry["id"], by_name, origin, seen_artifacts, drawn)
-        parts.append(f'<div class="md digest">{digest}</div>')
-    if entry.get("context"):
-        context = _md_with_artifacts(entry["context"], entry["id"], by_name, origin, seen_artifacts, drawn)
-        parts.append(f'<details class="entry-fold"><summary>Remember the context</summary><div class="md">{context}</div></details>')
-    detail = _md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts, drawn) if entry.get("detail") else ""
-    # With no page of its own, the frame draws every file; it is not needed when the text draws them all.
-    has_frame = bool(page_html) or any(item.get("kind") != "text" and item["name"] not in drawn for item in items)
-    material = []
-    # The picture shows above the answer when it is what the question is judged on: a change question's
-    # (R-6 of 0177) or one marked "picture": "asked" (0181). Otherwise it moves into Background below.
-    asked = entry.get("picture") == "asked"
-    lifted = answering and bool(change or asked)
-    where = "above" if answering and not lifted else "below"
-    if has_frame:
-        # The version in the address makes a newer page a new src, which a touched page swaps in place.
-        src = f"{origin}/h/{eid}?v={entry.get('html_version') or 0}"
-        choices, note = "", "Answer below." if answering and asked else f"Reference only. Answer {where}."
-        if bridged(entry):
-            ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
-            choices = f' data-choices="{_esc(json.dumps(ids))}"'
-            note = f"Click a choice in the picture to pick it {where}. Nothing is sent until you send the answer."
-        picture = (
-            f'<div class="frame"><iframe sandbox="{_frame_sandbox(origin, page_host)}" scrolling="no" src="{_esc(src)}"{choices}'
-            f'{_frame_images(entry["id"], items, origin)} title="Agent attachment"></iframe>'
-            f"{_frame_fail(entry['id'], items, src, origin)}<p>{_esc(note)}</p></div>"
-        )
-        # A picture the question is judged on stays in the flow, not in Background.
-        if lifted:
-            parts.append(picture)
-        else:
-            material.append(picture)
-    shown_media = [item for item in items if item["name"] not in drawn]
-    gallery, in_gallery = _gallery(entry["id"], shown_media, origin) if page_html else ("", set())
-    material.append(gallery)
-    if detail:
-        if entry["kind"] == "post" or len(entry["detail"]) > 600:
-            material.append(f'<details class="entry-fold"><summary>Details</summary><div class="md">{detail}</div></details>')
-        else:
-            material.append(f'<div class="md detail">{detail}</div>')
-    thread_html = _thread(entry, origin, by_name, seen_artifacts)
-    files = _attachments(entry, seen_artifacts, origin, in_frame, in_gallery)
-    material.append(files)
-    background = "".join(material)
-    if answering and background:
-        background = _background(
-            background, len((entry.get("detail") or "").split()), has_frame and not lifted, files.count("<li>") + len(in_gallery),
-        )
+        parts.append(f'<div class="md digest">{text("digest")}</div>')
+    parts.append(_fold(text("context"), text("detail")))
+    # The html page, then every file nothing places, open above the answer (0191). Each file shows once.
+    page_html = store.current_html(entry)
+    loose = artifacts.unplaced(entry, items, page_html)
+    if page_html:
+        placed = artifacts.in_html(page_html)
+        framed = [item for item in items if item["name"] in placed]
     else:
-        # A report, or a question already answered: the material is the page, in its old place.
-        parts.append(background)
-        background = ""
+        # With no page of its own, the frame shows the hosted players.
+        framed = [item for item in loose if item.get("kind") == "embed"]
+        loose = [item for item in loose if item.get("kind") != "embed"]
+    if page_html or framed:
+        can_answer = answering and delivery.get("reachability") != "unreachable"
+        parts.append(_figure(entry, items, framed, origin, page_host, can_answer))
+    parts.append(_unplaced(entry["id"], loose, origin))
     parts.append(_answered(entry))
     if entry["kind"] == "ask" and entry["state"] == "undelivered":
         if _delivery_held(entry):
@@ -3289,11 +3148,9 @@ def _entry_page(
             )
             review_button = ""
             review_saved = ""
-    # Under the answer (or the unreachable Dismiss), so the question and its controls lead on a phone.
-    parts.append(background)
     if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
         parts.append(_held_delivery_notice(entry["id"], followup=True))
-    parts.append(thread_html)
+    parts.append(_thread(entry, origin, by_name))
     if can_follow_up:
         pickup = f'<p class="meta">{_esc(ana_agent)} answers on its next run.</p>' if ana_agent else ""
         parts.append(

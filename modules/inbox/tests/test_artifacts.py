@@ -67,11 +67,32 @@ def test_image_video_and_audio_show_on_the_page(conn, tmp_path):
     assert "artifact:" not in page.replace("[missing artifact:", "")
 
 
-def test_artifacts_alone_make_the_page(conn, tmp_path):
-    e = post(conn, None, artifacts.to_items([str(media(tmp_path, "shot.png", PNG))], None))
-    entry = store.get_entry(conn, e["id"])
-    assert store.current_html(entry) is None
-    assert f'<img src="/h/{e["id"]}/a/shot.png' in fetch(f"/h/{e['id']}")[2].decode()
+def test_with_no_html_page_the_frame_shows_only_the_players_nothing_places(conn, tmp_path):
+    shot = [str(media(tmp_path, "shot.png", PNG))]
+    embeds = ["demo=https://youtu.be/dQw4w9WgXcQ", "named=https://vimeo.com/76979871"]
+    e = store.create_entry(
+        conn, "post", validate_request({"title": "report", "summary": "Watch artifact:named first."}, "post"),
+        script="ana", files=artifacts.to_items(shot, embeds),
+    )
+    assert store.current_html(store.get_entry(conn, e["id"])) is None
+    page = fetch(f"/h/{e['id']}")[2].decode()
+    # The entry page draws the picture, and the summary links the named one.
+    assert "youtube-nocookie.com/embed/dQw4w9WgXcQ" in page
+    assert "/a/shot.png" not in page and "player.vimeo.com" not in page
+
+
+def test_unplaced_reads_the_text_as_the_page_renders_it():
+    items = [{"name": n} for n in ("a.png", "b_c-1.mp4", "c.md", "code.png", "in-link.png", "table.png", "reply.png", "html.png",
+                                   "holder.png", "script.png", "none.png")]
+    entry = {
+        "summary": "![A](artifact:a.png) and *artifact:b_c-1.mp4*", "digest": "| Shot |\n|---|\n| {{ artifact:table.png }} |",
+        "context": "`artifact:code.png`\n\n    artifact:code.png", "detail": "[C](artifact:c.md), [artifact:in-link.png](https://x.test/)",
+        "thread": [{"type": "reply", "text": "see artifact:reply.png"}, {"type": "followup", "text": "and artifact:none.png?"}],
+    }
+    page = '<img data-src=\'artifact:html.png\'>{{artifact:holder.png}}<script>play("artifact:script.png")</script>'
+    names = [item["name"] for item in artifacts.unplaced(entry, items, page)]
+    assert names == ["code.png", "in-link.png", "script.png", "none.png"]
+    assert artifacts.unplaced({}, items) == items
 
 
 def test_file_is_served_after_the_source_is_gone(conn, tmp_path):
@@ -421,7 +442,7 @@ def test_an_image_is_a_captioned_card_that_opens_full_size(conn, tmp_path):
     files = artifacts.to_items(
         [str(media(tmp_path, "shot.png", PNG)), str(media(tmp_path, "clip.mp4", MP4))], None,
     )
-    e = post(conn, None, files)
+    e = post(conn, "{{artifact:shot.png}} {{artifact:clip.mp4}}", files)
     page = fetch(f"/h/{e['id']}")[2].decode()
     url = f"/h/{e['id']}/a/shot.png?h="
     # A card with its name: a border, a caption, and the link that opens the file.

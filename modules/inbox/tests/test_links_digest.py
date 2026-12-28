@@ -11,7 +11,7 @@ from http.client import HTTPConnection
 
 import pytest
 
-from agent_inbox import artifacts, db, frame, improve, notify, store
+from agent_inbox import artifacts, db, improve, notify, store
 from agent_inbox.cli import main
 from agent_inbox.constants import EXIT_OK, EXIT_USAGE
 from agent_inbox.errors import ValidationError
@@ -145,8 +145,8 @@ def test_open_question_shows_links_and_digest_above_the_answer_unfolded(conn, ht
     body = _page(http, entry["id"])
     order = [
         _at(body, '<h1 class="title">'), _at(body, 'class="links"'), _at(body, 'class="md sum"'),
-        _at(body, 'class="md digest"'), _at(body, "Remember the context"), _at(body, '<legend>Your answer</legend>'),
-        _at(body, '<details class="bg"'),
+        _at(body, 'class="md digest"'), _at(body, "Remember the context"), _at(body, '<div class="frame">'),
+        _at(body, '<legend>Your answer</legend>'),
     ]
     assert order == sorted(order), order
     assert not _folded(body, _at(body, 'class="links"')) and not _folded(body, _at(body, 'class="md digest"'))
@@ -376,18 +376,18 @@ def test_a_pushed_card_has_the_links(conn, monkeypatch):
 
 # R-8, on a plain page (the browser test checks the placement at 390 and 1280 px)
 
-def test_asked_picture_sits_above_the_answer_captioned_answer_below(conn, http):
-    asked = _ask(conn, html="<p>pairs</p>", picture="asked", digest=DIGEST)
-    body = _page(http, asked["id"])
+@pytest.mark.parametrize("extra", [{}, {"picture": "asked"}])
+def test_the_picture_sits_open_above_the_answer_captioned_answer_below(conn, http, extra):
+    """Marked "asked" or not (0191): the picture is part of the question."""
+    entry = _ask(conn, html="<p>pairs</p>", digest=DIGEST, context="What came before.", **extra)
+    body = _page(http, entry["id"])
     frame, form = _at(body, '<div class="frame">'), _at(body, '<legend>Your answer</legend>')
     assert _at(body, 'class="md digest"') < frame < form and not _folded(body, frame)
     assert "<p>Answer below.</p>" in body and "Reference only" not in body
-    assert '<details class="bg"' not in body
-    plain = _ask(conn, html="<p>pairs</p>", digest=DIGEST)
-    body = _page(http, plain["id"])
-    frame = _at(body, '<div class="frame">')
-    assert _at(body, '<legend>Your answer</legend>') < frame and _folded(body, frame)
-    assert "Reference only. Answer above." in body
+    # Once answered there is nothing below to give.
+    store.answer(conn, entry["id"], "publish", via="web")
+    body = _page(http, entry["id"])
+    assert '<div class="frame">' in body and "Answer below." not in body
 
 
 # R-9: inline pictures, clips and sounds
@@ -425,8 +425,8 @@ def test_digest_draws_attached_media_inline_and_keeps_text_links(conn, http, tmp
     assert not re.search(r"<p>(?:(?!</p>).)*<figure", body, re.S)
     # The text file stays a link that opens the viewer.
     assert re.search(r'<a class="art-link" href="/e/[^"]+/a/list.md" data-artifact="list.md"[^>]*>the list</a>', body)
-    # Drawn inline, so not repeated: no frame, no attached-files row for them.
-    assert '<div class="frame">' not in body and "Attached files" not in body
+    # Drawn inline, so not repeated: no frame, and nothing left to place.
+    assert '<div class="frame">' not in body and 'class="unplaced"' not in body
     # Above the answer.
     assert body.find('class="inline-media"') < body.find('<legend>Your answer</legend>')
 
@@ -439,39 +439,13 @@ def test_detail_draws_media_inline_too_and_a_missing_one_says_so(conn, http, tmp
     assert 'src="artifact:' not in body
 
 
-def test_inline_media_only_some_files_keeps_the_frame_for_the_rest(conn, http, tmp_path):
+def test_a_file_the_text_does_not_draw_shows_open_on_its_own(conn, http, tmp_path):
     entry = _with_files(conn, tmp_path, {"digest": "![One](artifact:one.png)"}, ["one.png", "two.png"])
     body = _page(http, entry["id"])
-    assert '<div class="frame">' in body
-    files = re.search(r'<section class="attachments"[\s\S]*?</section>', body).group(0)
-    assert "two.png" in files and "one.png" not in files
-
-
-def _frame_page(entry_id: str) -> str:
-    server = frame.make_server("127.0.0.1", 0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        client = HTTPConnection(*server.server_address, timeout=5)
-        client.request("GET", f"/h/{entry_id}")
-        resp = client.getresponse()
-        assert resp.status == 200
-        return resp.read().decode()
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-def test_the_frame_skips_a_file_the_text_draws_inline(conn, tmp_path):
-    entry = _with_files(conn, tmp_path, {"digest": "![One](artifact:one.png)"}, ["one.png", "two.png"])
-    page = _frame_page(entry["id"])
-    assert "/a/two.png" in page and "/a/one.png" not in page
-
-
-def test_drawn_inline_reads_the_text_as_the_page_renders_it():
-    items = [{"name": n, "kind": k} for n, k in (("a.png", "image"), ("b.mp4", "video"), ("c.md", "text"), ("d.png", "image"))]
-    entry = {"summary": "![A](artifact:a.png)", "context": "`![D](artifact:d.png)` in code",
-             "detail": "![B](artifact:b.mp4) and ![C](artifact:c.md)"}
-    assert artifacts.drawn_inline(entry, items) == {"a.png", "b.mp4"}
+    assert '<div class="frame">' not in body
+    assert re.findall(r"<figcaption>([^<]+)</figcaption>", body) == ["One", "two.png"]
+    loose = _at(body, '<div class="unplaced">')
+    assert _at(body, 'class="md digest"') < loose < _at(body, '<legend>Your answer</legend>') and not _folded(body, loose)
 
 
 # E-10 (R-10, R-11), E-11 (R-12), E-12 (R-13): the header
