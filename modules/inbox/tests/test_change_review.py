@@ -441,3 +441,71 @@ def test_a_fast_forward_keeps_the_diff_only_with_a_stored_fork(conn, http, fx):
     assert "No changes on this branch." not in body
     _, body = _get(http, f"/e/{old['id']}/change")
     assert "No changes on this branch." in body
+
+
+# 0202: the target was another item's branch, which shipped and was deleted
+def _second_change(conn, fx) -> tuple[list[dict], list[str]]:
+    """tn/next, two commits on top of tn/x, posted with tn/x as its target: once with its fork and once
+    as stored before 0190. Then tn/x is merged into main and deleted."""
+    git(fx.repo, "worktree", "remove", "--force", str(fx.worktree))
+    git(fx.repo, "checkout", "-q", "-b", "tn/next", "tn/x")
+    shas = []
+    for name in ("e.txt", "f.txt"):
+        (fx.repo / name).write_text(f"{name}\n")
+        git(fx.repo, "add", name)
+        git(fx.repo, "commit", "-q", "-m", f"Add {name}")
+        shas.append(git(fx.repo, "rev-parse", "HEAD"))
+    git(fx.repo, "checkout", "-q", "main")
+    change = fx.field(branch="tn/next", base="tn/x", head=shas[-1])
+    old = validate_request({"title": "0151 finished", "summary": "Done.", "change": change}, "post")
+    old["change"].pop("fork")
+    entries = [_post_report(conn, change), store.create_entry(conn, "post", old, engine="claude", session_id="s-1")]
+    _merge_branch(fx)
+    git(fx.repo, "branch", "-q", "-D", "tn/x")
+    return entries, shas
+
+
+def _reads_against_main(http, entry: dict, shas: list[str]) -> None:
+    summary = changes.summary(entry["change"])
+    assert [c.sha for c in summary.commits] == shas[::-1], entry["change"]
+    assert [f.path for f in summary.files] == ["e.txt", "f.txt"]
+    for path in (f"/e/{entry['id']}", f"/e/{entry['id']}/change"):
+        status, body = _get(http, path)
+        assert status == 200 and "<code>tn/next</code> → <code>main</code>" in body, path
+        assert "2 commits · 2 files" in body and "notice warn chg-gone" not in body and "<code>tn/x<" not in body, path
+    assert "since <code>main</code>" in body
+    assert re.findall(r'data-new-path="([^"]*)"', body) == ["e.txt", "f.txt"]
+    status, one = _get(http, f"/e/{entry['id']}/change?commit={shas[0]}")
+    assert status == 200 and re.findall(r'data-new-path="([^"]*)"', one) == ["e.txt"]
+
+
+def test_a_deleted_target_gives_way_to_the_default_branch(conn, http, fx):
+    entries, shas = _second_change(conn, fx)
+    for entry in entries:
+        _reads_against_main(http, entry, shas)
+    # The same after it is merged into main too, and its own branch is deleted.
+    git(fx.repo, "merge", "-q", "--no-ff", "-m", "Merge tn/next", "tn/next")
+    git(fx.repo, "branch", "-q", "-D", "tn/next")
+    for entry in entries:
+        _reads_against_main(http, entry, shas)
+
+
+def test_the_default_branch_is_the_one_origin_names(conn, http, fx):
+    entries, shas = _second_change(conn, fx)
+    git(fx.repo, "branch", "-q", "-m", "main", "trunk")
+    git(fx.repo, "update-ref", "refs/remotes/origin/trunk", "trunk")
+    git(fx.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    for entry in entries:
+        assert [c.sha for c in changes.summary(entry["change"]).commits] == shas[::-1]
+        assert "→ <code>trunk</code>" in _get(http, f"/e/{entry['id']}")[1]
+
+
+def test_no_target_and_no_default_branch_is_said_not_drawn(conn, http, fx):
+    (kept, old), shas = _second_change(conn, fx)
+    git(fx.repo, "branch", "-q", "-m", "main", "trunk")
+    _, body = _get(http, f"/e/{old['id']}/change")
+    text = html.unescape(re.sub(r"<[^>]+>", "", body))
+    assert "The target tn/x is no longer in demo, so the diff can't be shown." in text
+    # The stored fork is enough to draw it, and the target keeps the name it was posted with.
+    assert [c.sha for c in changes.summary(kept["change"]).commits] == shas[::-1]
+    assert "<code>tn/next</code> → <code>tn/x</code>" in _get(http, f"/e/{kept['id']}")[1]
