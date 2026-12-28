@@ -129,7 +129,7 @@ if (mode === "fail") {
 	await evaluate("document.querySelector('dialog.viewer').close()");
 	await viewport(1280);
 	await sleep(200);
-	await evaluate("document.querySelector('.attachments a[data-image]').click()");
+	await evaluate("document.querySelector('.unplaced a[data-image]').click()");
 	let desktop = {};
 	for (let i = 0; i < 30; i++) {
 		await sleep(100);

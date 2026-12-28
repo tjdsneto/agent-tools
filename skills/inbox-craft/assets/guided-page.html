@@ -1,0 +1,261 @@
+<!-- A guided question page for an inbox ask with several judgments: one per screen, the thing he
+     judges next to its question, and the finished answer to copy at the end. Copy it,
+     fill PAGE and #park, then change whatever this question needs. How to use it: ../references/question-page.md -->
+<style>
+#q{--ink:#111827;--mute:#5b6472;--line:#d1d5db;--surf:#f3f4f6;--acc:#2563eb;--on:#fff;
+	color:var(--ink);font:400 16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:1000px;padding:4px 1px 12px}
+@media(prefers-color-scheme:dark){#q{--ink:#e5e7eb;--mute:#a3abb8;--line:#3d434d;--surf:#1c2027;--acc:#60a5fa;--on:#0b1220}}
+#q *{box-sizing:border-box}
+#q [hidden]{display:none!important}
+#q p,#q figure{margin:0}
+#q h2{margin:0;outline:0;font-size:22px;line-height:1.25;font-weight:650;text-wrap:balance}
+#q button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 14px;cursor:pointer;touch-action:manipulation}
+#q button:hover{border-color:var(--acc)}
+#q button:focus-visible,#q summary:focus-visible,#q textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#q button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on)}
+#q .go{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600;min-height:52px}
+/* The inbox's fixed header covers this strip when a new screen scrolls to the top. */
+#q .top{height:60px;display:flex;align-items:center;color:var(--mute);font-size:15px}
+#q .bar{display:flex;align-items:center;gap:12px;min-height:44px;margin-bottom:10px;color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+#q .bar i{flex:1;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+#q .bar b{display:block;height:100%;background:var(--acc)}
+#q .step,#q .say,#q .ans{display:grid;gap:14px;align-content:start}
+#q .say{gap:6px}
+#q .ans{gap:10px}
+#q .hint{color:var(--mute)}
+#q .stage{position:relative;border-radius:10px;overflow:hidden;background:var(--surf)}
+#q .stage video,#q .stage img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain}
+#q .stage audio{display:block;width:100%;margin:14px 0}
+#q .mark{position:absolute;right:10px;top:10px;padding:4px 10px;border-radius:8px;background:#facc15;color:#1c1917;font-size:14px;font-weight:650;pointer-events:none}
+#q .mark:empty{display:none}
+#q .cover{position:absolute;inset:0;width:100%;border:0;border-radius:0;background:rgb(0 0 0/.5);color:#fff;font-weight:650;font-size:18px}
+#q .row{display:flex;flex-wrap:wrap;gap:8px}
+#q .media{display:grid;gap:8px}
+#q .ans .main{min-height:56px;font-weight:600;font-size:17px;text-align:left;padding:10px 16px}
+#q textarea{width:100%;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:72px;resize:vertical}
+#q #out{min-height:150px;font:400 14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
+#q summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--mute)}
+#q summary::before{content:"";width:7px;height:7px;margin-right:10px;border:solid;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+#q details[open] summary::before{transform:rotate(45deg)}
+#q .res{display:grid;gap:4px;padding:12px 14px;border-radius:10px;background:var(--surf)}
+#q .list button{display:flex;width:100%;justify-content:space-between;gap:12px;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 4px}
+#q .list span:last-child{color:var(--mute);text-align:right}
+@media(min-width:640px){
+	#q .step.two{grid-template-columns:minmax(0,1.2fr) minmax(260px,.8fr);column-gap:24px}
+	#q .step.two .media{grid-row:1/span 6}
+}
+</style>
+<div id="q" lang="en">
+	<p class="top" id="top"></p>
+	<div class="bar"><button id="back" type="button"></button><i><b id="fill"></b></i><span id="count"></span></div>
+	<div id="view"></div>
+	<!-- Every file he judges, once each: <video>, <audio> or <img>. The inbox turns artifact:NAME into
+	     the stored file only here, in src, href and poster attributes, never inside the script. -->
+	<div id="park" hidden>
+		<video data-media="shop" src="artifact:shop.mp4" playsinline preload="metadata"></video>
+		<audio data-media="ana" src="artifact:ana.m4a" preload="metadata"></audio>
+		<audio data-media="bento" src="artifact:bento.m4a" preload="metadata"></audio>
+	</div>
+</div>
+<script>
+(function () {
+// ---- What this question asks. Everything he reads is here. ----
+const PAGE = {
+	key: "shop-film-v1", // new for every question; change it to clear the answers saved while you tested
+	head: "Shop film marks", // first line of the answer you will read
+	// "optional" steps come after a stop screen, once the ones before them settled the decision.
+	// answers: [what you will read, what he taps]. The first one is "nothing is wrong here".
+	// media: a list, or a function of the answers so far, such as (a) => [{ file: a.voice + "-14" }].
+	steps: [
+		{
+			id: "M02", title: "Plant leaves",
+			q: "Does the plant end where a plant should?", hint: "Look at the top leaves.",
+			media: [{ file: "shop", from: 2, to: 5, zoom: { x: 80, y: 15, by: 2.5 } }],
+			answers: [["fine", "The leaves end naturally"], ["defect", "The leaves are cut flat"]],
+			mine: "defect", why: "The three top leaves stop on the same straight line. Certainty: high.",
+		},
+		{
+			id: "M15", title: "Bell",
+			q: "Does the bell belong in this shot?", hint: "Listen with sound. The yellow label shows when it rings.",
+			media: [{ file: "shop", from: 6, to: 9, sound: true, marks: [[7.1, 7.9, "bell"]] }],
+			answers: [["fine", "It fits: I hear a shop"], ["defect", "It rings for nothing I can see"]],
+			mine: "fine", why: "The shot is inside a shop. I cannot hear: this comes from the sound list. Certainty: low.",
+		},
+		{
+			id: "voice", title: "Narrator", optional: true,
+			q: "Which voice fits this film?", hint: "Switching keeps the place in the sentence.",
+			media: [{ file: "ana", name: "Ana", sound: true }, { file: "bento", name: "Bento", sound: true }],
+			answers: [["ana", "Ana"], ["bento", "Bento"]],
+			mine: "ana", why: "Ana leaves more room between phrases.",
+		},
+	],
+	// What his marks decide so far, one sentence each. Return [] when nothing follows from them.
+	result: (a) => a.M02 && a.M15 ? [a.M02 === "defect" ? "The new check stays." : "The new check is dropped."] : [],
+	words: {
+		top: "Your answers are kept on this device. You can stop and come back.",
+		back: "Back", play: "Play", pause: "Pause", again: "From the start", cover: "Play with sound",
+		zoomIn: "Zoom in", zoomOut: "Whole picture", unsure: "I can't tell", note: "Add a comment", noteLabel: "Your comment",
+		mine: "What I think", stop: "Done: those were the questions that decide.",
+		rest: (n) => `${n} more change no decision. Answer them, or keep my reading.`,
+		useMine: "Keep my reading for the rest", askRest: "Answer them",
+		end: "Copy this and paste it in the answer box", endHint: "This page cannot send it for you. The answer box is right below.",
+		copy: "Copy the answer", copied: "Copied. Paste it in the answer box and send.", notCopied: "Copy the selected text yourself, then paste it in the answer box.",
+		review: "See or change an answer", none: "no answer", agent: "agent's reading",
+	},
+};
+// ---- The page. Change it when the question needs another shape. ----
+const W = PAGE.words, KEY = "ask-" + PAGE.key, UNSURE = "unsure";
+const $ = (s) => document.querySelector("#q " + s);
+const el = (tag, props, ...kids) => {
+	const e = Object.assign(document.createElement(tag), props || {});
+	e.append(...kids.filter((k) => k != null));
+	return e;
+};
+const button = (text, onclick, className = "") => el("button", { type: "button", textContent: text, onclick, className });
+const files = {};
+document.querySelectorAll("#q #park [data-media]").forEach((m) => { files[m.dataset.media] = m; });
+const main = PAGE.steps.filter((s) => !s.optional), extra = PAGE.steps.filter((s) => s.optional);
+const flow = [...main.map((s) => ({ s })), ...(extra.length ? [{ stop: true }] : []), ...extra.map((s) => ({ s })), { end: true }];
+const END = flow.length - 1;
+let S = { a: {}, note: {}, mine: [], at: 0 };
+try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* private window: answers last until a reload */ }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* same */ } };
+let live = null, frame = 0, revising = false;
+
+function quiet() {
+	cancelAnimationFrame(frame);
+	live = null;
+	for (const m of Object.values(files)) { if (m.pause) m.pause(); $("#park").append(m); }
+}
+function go(n) {
+	if (n >= END) revising = false;
+	S.at = Math.max(0, Math.min(END, n));
+	save();
+	draw();
+	const h = $("h2");
+	h.tabIndex = -1;
+	h.focus({ preventScroll: true });
+	$("#top").scrollIntoView({ block: "start" });
+}
+const next = () => go(revising ? END : S.at + 1);
+
+// One stage; with several media, a row of names switches between them at the same moment.
+function player(list) {
+	const stage = el("div", { className: "stage" }), tools = el("div", { className: "row" }), names = el("div", { className: "row" });
+	const mark = el("div", { className: "mark" });
+	let wide = false;
+	const show = (i, offset) => {
+		quiet();
+		const m = list[i], v = files[m.file], from = m.from || 0;
+		stage.replaceChildren(v, mark);
+		tools.replaceChildren();
+		mark.textContent = "";
+		names.querySelectorAll("button").forEach((b, n) => b.setAttribute("aria-pressed", n === i));
+		v.style.transformOrigin = m.zoom ? `${m.zoom.x}% ${m.zoom.y}%` : "";
+		const zoom = () => { v.style.transform = m.zoom && !wide ? `scale(${m.zoom.by})` : ""; };
+		zoom();
+		const zoomer = m.zoom ? button(wide ? W.zoomIn : W.zoomOut, () => { wide = !wide; zoom(); zoomer.textContent = wide ? W.zoomIn : W.zoomOut; }) : null;
+		if (!v.play) { if (zoomer) tools.append(zoomer); return; }
+		live = m;
+		v.muted = !m.sound;
+		v.playbackRate = m.rate || 1;
+		const seek = (t) => { v.currentTime = from + t; };
+		const play = () => v.play().then(() => cover.remove()).catch(() => { if (live === m) stage.append(cover); });
+		const cover = button(m.sound ? W.cover : W.play, play, "cover");
+		const toggle = button(W.pause, () => { if (v.paused) play(); else v.pause(); });
+		tools.append(toggle, button(W.again, () => { seek(0); play(); }), ...(zoomer ? [zoomer] : []));
+		const start = () => { if (live === m) { seek(offset || 0); play(); } };
+		if (v.readyState) start(); else { v.addEventListener("loadedmetadata", start, { once: true }); v.load(); }
+		const tick = () => {
+			if (live !== m) return;
+			const t = v.currentTime;
+			if (v.ended || (m.to && t >= m.to)) { seek(0); play(); }
+			const hit = (m.marks || []).find((x) => t >= x[0] && t < x[1]);
+			mark.textContent = hit ? hit[2] : "";
+			toggle.textContent = v.paused ? W.play : W.pause;
+			frame = requestAnimationFrame(tick);
+		};
+		frame = requestAnimationFrame(tick);
+	};
+	if (list.length > 1) list.forEach((m, i) => names.append(button(m.name, () => {
+		const now = live && files[live.file] ? files[live.file].currentTime - (live.from || 0) : 0;
+		show(i, now);
+	})));
+	show(0);
+	return el("div", { className: "media" }, list.length > 1 ? names : null, stage, tools);
+}
+
+function question(s) {
+	const box = el("div", { className: "step" + (s.media ? " two" : "") });
+	const say = el("div", { className: "say" }, el("h2", { textContent: s.q }), s.hint ? el("p", { className: "hint", textContent: s.hint }) : null);
+	const pick = (value, text, className) => {
+		const b = button(text, () => { S.a[s.id] = value; S.mine = S.mine.filter((x) => x !== s.id); next(); }, className);
+		b.setAttribute("aria-pressed", S.a[s.id] === value);
+		return b;
+	};
+	const note = el("textarea", { value: S.note[s.id] || "", hidden: !S.note[s.id], placeholder: W.noteLabel, ariaLabel: W.noteLabel });
+	note.oninput = () => { S.note[s.id] = note.value; save(); };
+	const media = s.media ? player(typeof s.media === "function" ? s.media(S.a) : s.media) : null;
+	// On a phone: the question, then the thing, then the answers. Side by side from 640px.
+	box.append(...(matchMedia("(min-width:640px)").matches && media ? [media, say] : media ? [say, media] : [say]),
+		el("div", { className: "ans" }, ...s.answers.map(([value, text]) => pick(value, text, "main"))),
+		el("div", { className: "row" }, pick(UNSURE, W.unsure), button(W.note, () => { note.hidden = !note.hidden; if (!note.hidden) note.focus(); })),
+		note);
+	if (s.why) {
+		const label = (s.answers.find(([value]) => value === s.mine) || [])[1];
+		box.append(el("details", {}, el("summary", { textContent: W.mine }), el("p", {}, label ? el("b", { textContent: label + ". " }) : null, s.why)));
+	}
+	return box;
+}
+
+function result() {
+	const lines = PAGE.result ? PAGE.result(S.a) : [];
+	return lines.length ? el("div", { className: "res" }, ...lines.map((t) => el("p", { textContent: t }))) : null;
+}
+function stop() {
+	const rest = extra.filter((s) => !S.a[s.id] && s.mine);
+	const use = button(W.useMine, () => { rest.forEach((s) => { S.a[s.id] = s.mine; S.mine.push(s.id); }); go(END); }, "go");
+	return el("div", { className: "step" }, el("div", { className: "say" }, el("h2", { textContent: W.stop })), result(),
+		el("p", { textContent: W.rest(extra.length) }), use, button(W.askRest, () => go(S.at + 1)));
+}
+function answer() {
+	return [PAGE.head, ...PAGE.steps.map((s) => {
+		const note = (S.note[s.id] || "").trim().replace(/\s+/g, " ");
+		return `${s.id}: ${S.a[s.id] || W.none}${S.mine.includes(s.id) ? ` (${W.agent})` : ""}${note ? ` | ${note}` : ""}`;
+	})].join("\n");
+}
+function end() {
+	const out = el("textarea", { id: "out", readOnly: true, value: answer(), ariaLabel: W.end }), said = el("p", { className: "hint", role: "status" });
+	const copy = button(W.copy, () => {
+		out.focus();
+		out.setSelectionRange(0, out.value.length);
+		let ok = false;
+		try { ok = document.execCommand("copy"); } catch (e) { /* he copies it himself */ }
+		said.textContent = ok ? W.copied : W.notCopied;
+	}, "go");
+	const list = el("div", { className: "list" });
+	flow.forEach((f, n) => {
+		if (!f.s) return;
+		const chosen = f.s.answers.find(([value]) => value === S.a[f.s.id]);
+		const row = button("", () => { revising = true; go(n); });
+		row.append(el("span", { textContent: f.s.title }), el("span", { textContent: chosen ? chosen[1] : S.a[f.s.id] ? W.unsure : W.none }));
+		list.append(row);
+	});
+	return el("div", { className: "step" }, el("div", { className: "say" }, el("h2", { textContent: W.end }), el("p", { className: "hint", textContent: W.endHint })),
+		out, copy, said, result(), el("details", {}, el("summary", { textContent: W.review }), list));
+}
+
+function draw() {
+	quiet();
+	const f = flow[S.at], done = PAGE.steps.indexOf(f.s) + 1;
+	$("#view").replaceChildren(f.s ? question(f.s) : f.stop ? stop() : end());
+	$("#back").style.visibility = S.at ? "visible" : "hidden";
+	$("#fill").style.width = (100 * (S.at + (f.end ? 1 : 0))) / flow.length + "%";
+	$("#count").textContent = f.s ? `${done} / ${f.s.optional ? PAGE.steps.length : main.length}` : "";
+}
+$("#top").textContent = W.top;
+$("#back").textContent = W.back;
+$("#back").onclick = () => go(revising ? END : S.at - 1);
+draw();
+})();
+</script>

@@ -1,7 +1,7 @@
 """On a phone the question's first option and Send sit on the first screen, even with a long detail.
 
-The detail, the agent's picture and attachments go in a Background disclosure under the answer: closed on a
-phone, open from 760px up, on the page either way. Dismiss lives in the bar's "…" menu, and E still presses it.
+The detail is in the page's one fold, "Remember the context", above the answer and closed at every width (0191).
+Dismiss lives in the bar's "…" menu, and E still presses it.
 
 Skipped when Chrome or Node is missing. Runs the web handler on a free port, not the live inbox."""
 import json
@@ -59,7 +59,6 @@ def measured(conn, monkeypatch, fake_registry):
             "title": "Should the review queue split by project so one hand-back stops holding the rest?",
             "summary": "A hand-back waiting on you holds every item behind it. Splitting by project lets the others drain.",
             "detail": DETAIL,
-            "html": "<p style='height:600px'>queue diagram</p>",
             "control": CHOICE,
         }, "ask"),
         engine="claude", session_id="s-1", cwd="/x/agent-tools",
@@ -94,19 +93,16 @@ def test_first_option_and_send_on_the_first_phone_screen(measured):
     assert send["top"] >= opt["bottom"] and send["bottom"] <= phone["vh"], phone
     # The recommended option leads.
     assert phone["firstOptText"].startswith("Split the queue by project"), phone
-    # The answer comes before the background.
-    assert phone["formTop"] < phone["bg"]["top"], phone
 
 
-def test_background_closed_on_a_phone_open_from_760_and_always_on_the_page(measured):
-    for width, is_open in ((390, False), (760, True), (1280, True)):
-        bg = measured["widths"][width]["bg"]
-        assert bg is not None, width
-        assert bg["open"] is is_open, (width, bg)
-        assert DETAIL_MARK in bg["text"] and bg["hasFrame"], (width, bg)
-        assert bg["label"].startswith("Background") and "words" in bg["label"] and "1 picture" in bg["label"], bg
-    # A picture that loaded while Background was closed still grows to its height once opened on a phone.
-    assert measured["widths"][390]["openedFrameHeight"] >= 500, {w: (m.get("frameHeight"), m.get("openedFrameHeight")) for w, m in measured["widths"].items()}
+def test_the_detail_is_in_one_closed_fold_above_the_answer(measured):
+    for width in WIDTHS:
+        m = measured["widths"][width]
+        fold = m["fold"]
+        assert m["folds"] == 1 and fold["label"] == "Remember the context" and not fold["open"], (width, fold)
+        assert DETAIL_MARK in fold["text"], (width, fold)
+        assert fold["height"] >= 44 and fold["bottom"] <= m["formTop"], (width, fold, m["formTop"])
+        assert m["openedDetail"] is True, width
 
 
 def test_no_view_pills_on_a_phone_entry_page(measured):

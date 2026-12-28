@@ -302,7 +302,8 @@ a.origin-pill:hover {{ border-color: var(--accent); }}
 .origin-state::before {{ content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }}
 .origin-state[data-state="live"]::before {{ background: var(--green-d); }}
 .origin-state[data-state="unknown"]::before {{ background: none; border: 1px solid currentColor; }}
-.origin-detail {{ margin: 4px 0 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }}
+.origin-detail, .origin-intent {{ margin: 4px 0 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }}
+.entry-origin + .crumbs ol {{ margin-top: -4px; }}
 .pick {{ flex: none; display: grid; place-items: center; width: 44px; min-height: 72px; padding-left: 8px; cursor: pointer; }}
 .pick input {{ width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }}
 .row {{ flex: 1; min-width: 0; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "av title time" "av meta meta" "av chips chips";
@@ -369,10 +370,12 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .improve-choice {{ display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0;
   border-radius: 10px; background: transparent; color: var(--ink); font-size: 15px; font-weight: 550; text-align: left; cursor: pointer; }}
 .improve-choice:hover {{ background: var(--surf); }}
+.improve-choice:disabled {{ background: transparent; color: var(--mute); cursor: not-allowed; }}
 .improve-status {{ display: flex; align-items: center; gap: 10px; }}
 .improve-status .spin {{ width: 16px; height: 16px; flex: none; border: 2px solid currentColor; border-right-color: transparent;
   border-radius: 50%; animation: spin .7s linear infinite; }}
-/* The entry's "…" menu in the bar: a pill like Filters that opens a popover holding Dismiss. */
+/* The entry's "…" menu in the bar: a pill like Filters that opens a popover holding Dismiss, and Leave feedback
+   on a page with no Improve menu. */
 .more-menu {{ position: relative; flex: none; }}
 .more-menu summary {{ position: relative; display: grid; place-items: center; width: 44px; height: 36px; border-radius: 18px;
   background: var(--surf); list-style: none; cursor: pointer; }}
@@ -386,19 +389,20 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .more-menu .menu .btn {{ width: 100%; justify-content: flex-start; min-height: 44px; padding: 0 12px; border: 0; background: transparent;
   color: var(--ink); font-size: 15px; }}
 .more-menu .menu .btn:hover {{ background: var(--surf); }}
-/* Background: the detail, the picture and the attachments, under the answer of an open question. */
-.bg {{ margin: 24px 0 0; border-top: 1px solid var(--line); }}
-.bg > summary {{ display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 12px 0; list-style: none; cursor: pointer;
-  font-weight: 600; }}
-.bg > summary::-webkit-details-marker {{ display: none; }}
-.bg > summary:hover span {{ text-decoration: underline; }}
-.bg .tw {{ flex: none; width: 18px; height: 18px; color: var(--mute); transition: transform 120ms ease-out; }}
-.bg[open] > summary .tw {{ transform: rotate(90deg); }}
-.bg-in {{ padding-top: 4px; }}
-.bg-in > :last-child {{ margin-bottom: 0; }}
-.sum {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
-.sum > :first-child {{ margin-top: 0; }} .sum > :last-child {{ margin-bottom: 0; }}
-.md > * {{ max-width: 68ch; }}
+.sum {{ position: relative; margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
+.sum > :first-child {{ margin-top: 0; }} .sum > :nth-last-child(2) {{ margin-bottom: 0; }}
+/* The thumbs sit at the end of the summary's last line, which leaves room for them; under it when it is not a paragraph. */
+.sum > p:nth-last-child(2)::after {{ content: ""; display: inline-block; width: 80px; }}
+.sum > :not(p):nth-last-child(2) {{ margin-bottom: 32px; }}
+.rate {{ position: absolute; right: 3px; bottom: 4px; display: flex; }}
+.rate button {{ display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px;
+  background: transparent; color: var(--mute); cursor: pointer; }}
+.rate button:hover {{ color: var(--ink); }}
+.rate button[aria-pressed="true"] {{ color: var(--accent); }}
+.rate button[aria-pressed="true"] svg {{ fill: currentColor; }}
+.rate svg {{ width: 19px; height: 19px; }}
+.rate-fail {{ margin: -12px 0 20px; color: var(--red-i); font-size: 14px; }}
+.md :is(img, video, table, pre) {{ max-width: 100%; }}
 .md :is(h1, h2, h3, h4) {{ margin: 20px 0 6px; font-size: 17px; line-height: 1.35; font-weight: 650; }}
 .md code {{ font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: var(--surf); }}
 .sum code {{ background: var(--code); }}
@@ -406,17 +410,44 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .md pre code {{ padding: 0; background: none; }}
 .md table {{ border-collapse: collapse; display: block; overflow-x: auto; }}
 .md th, .md td {{ border: 1px solid var(--line); padding: 6px 10px; text-align: left; }}
-.detail, .entry-fold {{ margin: 0 0 20px; }}
+.entry-fold {{ margin: 0 0 20px; }}
+/* links under the title (the source first) and the digest under the summary: never folded (0181). */
+.links {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }}
+.links a {{ flex: 1 1 15rem; max-width: 100%; min-width: 0; min-height: 44px; display: flex; flex-direction: column;
+  justify-content: center; gap: 2px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--ink); text-decoration: none; }}
+.links a:hover {{ background: var(--surf); border-color: var(--field); }}
+.links a:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+.links a span {{ display: flex; align-items: center; gap: 8px; }}
+.links b {{ min-width: 0; color: var(--link); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }}
+.links svg {{ flex: none; width: 15px; height: 15px; margin-left: auto; color: var(--mute); }}
+.links small {{ color: var(--mute); font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }}
+.source-line {{ margin: 0 0 16px; color: var(--mute); font-size: 14px; overflow-wrap: anywhere; }}
+.digest {{ margin: 0 0 20px; }}
+.digest > :first-child {{ margin-top: 0; }}
+/* A picture, clip or sound the text draws where it names it, full width, its caption under it. */
+.inline-media {{ margin: 12px 0 18px; }}
+.inline-media > a {{ display: block; cursor: zoom-in; }}
+.inline-media img, .inline-media video {{ display: block; width: 100%; height: auto; max-height: min(80vh, 720px);
+  object-fit: contain; border-radius: 8px; background: var(--surf); }}
+.inline-media video {{ background: #000000; }}
+.inline-media audio {{ display: block; width: 100%; }}
+.inline-media figcaption {{ margin: 6px 2px 0; color: var(--mute); font-size: 14px; line-height: 1.4; }}
 .entry-fold {{ border: 1px solid var(--line); border-radius: 10px; }}
 .entry-fold > summary {{ padding: 12px 14px; min-height: 44px; cursor: pointer; font-weight: 600; }}
 .entry-fold > summary:hover {{ background: var(--surf); border-radius: 9px; }}
 .entry-fold > .md {{ padding: 0 14px 12px; }}
+.entry-fold > .md + .md {{ margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }}
+/* A file no text places: drawn above the answer, its name as its caption (0191). */
+.unplaced {{ margin: 0 0 20px; }}
+.unplaced .inline-media {{ margin: 0 0 18px; }}
+.unplaced figcaption {{ overflow-wrap: anywhere; }}
+.unplaced .files {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }}
 .frame {{ margin: 0 0 20px; }}
 .frame iframe {{ display: block; width: 100%; height: 0; border: 0; background: transparent; color-scheme: light dark; overflow: hidden; }}
 .frame p {{ margin: 6px 0 0; color: var(--mute); font-size: 14px; }}
 .frame p.frame-fail {{ margin: 0 0 6px; color: var(--ink); overflow-wrap: anywhere; }}
 .frame-fail a {{ color: var(--link); }}
-.source {{ margin: 0 0 20px; }}
 fieldset {{ border: 0; margin: 0; padding: 0; min-width: 0; }}
 legend {{ padding: 0; margin: 0 0 4px; font-weight: 600; }}
 .opt {{ display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }}
@@ -428,16 +459,24 @@ legend {{ padding: 0; margin: 0 0 4px; font-weight: 600; }}
 .field {{ display: block; width: 100%; min-height: 48px; margin: 8px 0 12px; padding: 12px 14px; border: 1px solid var(--field);
   border-radius: 10px; background: var(--bg); line-height: 1.4; }}
 textarea.field {{ min-height: 112px; resize: vertical; }}
+/* The answer's comment starts near one line's height and grows with its text (the script does it where the browser cannot). */
+textarea.comment {{ min-height: 72px; max-height: 60vh; field-sizing: content; }}
 .field::placeholder {{ color: var(--mute); opacity: 1; }}
 .field:focus {{ outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }}
 fieldset:disabled .field {{ background: var(--surf); color: var(--mute); cursor: not-allowed; }}
 fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: not-allowed; }}
 .pair {{ display: flex; gap: 8px; }} .pair .btn {{ flex: 1; min-height: 50px; }}
-.clarify {{ margin-top: 8px; }}
+.clarify {{ flex-wrap: wrap; margin-top: 8px; }}
+/* Sized by their words, so "Ask follow up" keeps to one line on a phone. */
+.clarify .btn {{ flex: 1 1 auto; padding: 0 10px; white-space: nowrap; }}
+/* With no answer form on the page, Ask follow up stands alone and needs no full row on a wide screen. */
+.clarify.alone {{ margin: 0 0 20px; }}
+@media (min-width: 600px) {{ .clarify.alone .btn {{ flex: none; min-width: 200px; }} }}
 .answered {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
 .answered h2 {{ margin: 0 0 2px; color: var(--grey-i); font-size: 14px; font-weight: 600; }}
 .answered b {{ display: block; font-size: 17px; }}
 .answered p {{ margin: 6px 0 0; color: var(--grey-i); font-size: 15px; }}
+.answered .said, .msg .said {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
 .answered .status {{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; }}
 .answered .status .chip {{ white-space: normal; line-height: 1.3; padding-block: 4px; }}
 .sent {{ display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--grey-i); }}
@@ -449,7 +488,7 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
 @keyframes tick {{ from {{ stroke-dashoffset: 12; }} to {{ stroke-dashoffset: 0; }} }}
 @keyframes landed {{ from {{ background: var(--green-t); }} to {{ background: var(--surf); }} }}
 .thread {{ display: flex; flex-direction: column; gap: 8px; margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }}
-.thread h2, .follow h2 {{ margin: 0 0 4px; font-size: 16px; }}
+.thread h2 {{ margin: 0 0 4px; font-size: 16px; }}
 .msg {{ max-width: 85%; padding: 8px 12px; border-radius: 16px; background: var(--surf); }}
 .msg.me {{ align-self: flex-end; background: var(--me); border-bottom-right-radius: 4px; }}
 .msg.agent {{ align-self: flex-start; border-bottom-left-radius: 4px; }}
@@ -459,11 +498,7 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
 .msg .when {{ display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; }}
 .msg .when time {{ margin: 0; }}
 .msg.me .ticks {{ color: var(--blue-i); width: 15px; height: 14px; }}
-.follow {{ margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }}
-.follow .pair {{ align-items: flex-start; }}
-.follow .field {{ margin: 0; flex: 1; min-height: 48px; }}
-.follow .btn {{ flex: none; min-height: 48px; }}
-.review-saved {{ margin: 8px 0 0; color: var(--mute); font-size: 14px; }}
+.review-saved {{ margin: -8px 0 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); font-size: 14px; }}
 dialog.review {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
   width: min(32rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); margin: auto; }}
 dialog.review::backdrop {{ background: rgba(0, 0, 0, .45); }}
@@ -485,29 +520,6 @@ dialog.review menu .btn.primary {{ width: auto; }}
 .art-chip small {{ flex: none; color: var(--mute); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }}
 .sum .art-chip {{ background: var(--bg); }}
 .art-missing {{ color: var(--mute); }}
-.attachments {{ margin: 0 0 20px; }}
-.attachments h2 {{ margin: 0 0 4px; font-size: 16px; }}
-.attachments ul {{ list-style: none; margin: 0; padding: 0; }}
-.attachments li {{ border-bottom: 1px solid var(--line); }}
-.attachments li:last-child {{ border-bottom: 0; }}
-.attachments a {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 0;
-  color: inherit; text-decoration: none; }}
-.attachments a:hover b {{ text-decoration: underline; }}
-.attachments b {{ min-width: 0; font-weight: 550; color: var(--link); overflow-wrap: anywhere; }}
-.attachments small {{ flex: none; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
-.gallery {{ margin: 0 0 20px; }}
-.gallery h2 {{ margin: 0 0 8px; font-size: 16px; }}
-.gal-grid {{ display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); align-items: start; }}
-.gal {{ margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surf); min-width: 0; }}
-.gal > a {{ display: block; cursor: zoom-in; }}
-.gal img, .gal video {{ display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; border-radius: 6px;
-  background: #ffffff; }}
-.gal video {{ background: #000000; }}
-.gal audio {{ display: block; width: 100%; }}
-.gal figcaption {{ display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px;
-  margin: 8px 2px 0; color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }}
-.gal figcaption b {{ min-width: 0; color: var(--ink); font: 600 13px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
-  overflow-wrap: anywhere; }}
 dialog.viewer {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
   width: min(46rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: min(85dvh, 760px); margin: auto; }}
 dialog.viewer[open] {{ display: flex; flex-direction: column; }}
@@ -535,10 +547,6 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
 .crumbs ol {{ display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0 0 6px; padding: 0; list-style: none;
   color: var(--mute); font-size: 14px; line-height: 1.4; }}
 .crumbs li + li::before {{ content: "›"; margin-right: 6px; }}
-.about {{ margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--surf);
-  color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }}
-.about h2 {{ margin: 0 0 2px; font-size: 13px; color: var(--mute); }}
-.asked-from {{ margin: 4px 0 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }}
 .ontopic {{ margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }}
 .ontopic h2 {{ margin: 0 0 4px; font-size: 16px; }}
 .ontopic ul {{ list-style: none; margin: 0; padding: 0; }}
@@ -678,7 +686,7 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
   .btn:active, .copy-id:active {{ transform: none; }}
   .btn.busy::after, .improve-status .spin {{ animation: none; border-right-color: currentColor; }}
   .landed .ticks .t2, .answered.landed {{ animation: none; }}
-  .node .tw, .bg .tw {{ transition: none; }}
+  .node .tw {{ transition: none; }}
 }}
 /* A change under review (change_view.py): the header on its entry and the diff page. */
 .chg {{ display: grid; gap: 8px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }}
@@ -759,8 +767,7 @@ document.documentElement.classList.add("js");
 document.addEventListener("input", () => { dirty = true; });
 // Toggling a Topics branch or Runs group counts as touching the page: a reload would fold it back.
 // A click, not the toggle event: the browser fires toggle for every open branch on load. Enter and Space click too.
-// So does opening or closing an entry's Background: a reload would put it back.
-document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary, .bg > summary")) dirty = true; });
+document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary")) dirty = true; });
 // A /topics#<id> link opens that topic's branch: every fold above it, then scrolls to it. Not a touch, so no dirty.
 // A malformed fragment (#%E0) makes decodeURIComponent throw; it must not stop the rest of this script.
 let target = null;
@@ -794,17 +801,9 @@ const more = document.querySelector(".bar .more-menu");
 addEventListener("beforeunload", () => { leaving = true; es.close(); });
 // Answer and follow-up posts navigate away. Show progress on the clicked button and ignore a second click.
 // Do not disable it: a disabled submitter drops its name and value from the post.
-const reviewDialog = document.querySelector("dialog.review:not(.improve-dialog)");
-const openReview = document.querySelector("[data-open-review]");
-if (reviewDialog && openReview) {
-  openReview.addEventListener("click", () => reviewDialog.showModal());
-  reviewDialog.querySelector("[data-close-review]").addEventListener("click", () => reviewDialog.close());
-}
 const impSplit = document.querySelector(".improve-split");
 const impToggle = impSplit && impSplit.querySelector("[data-improve-menu]");
 const impMenu = impSplit && impSplit.querySelector(".improve-menu");
-const impDialog = document.querySelector("dialog.improve-dialog");
-const openImp = document.querySelector("[data-open-improve]");
 const closeImpMenu = () => {
   if (!impMenu || !impToggle) return;
   impMenu.hidden = true;
@@ -824,16 +823,53 @@ if (impToggle && impMenu) {
     if (e.key === "Escape" && !impMenu.hidden) { closeImpMenu(); impToggle.focus(); }
   });
 }
-if (impDialog && openImp) {
-  openImp.addEventListener("click", () => {
+// The entry's dialogs. A button in a menu closes its menu first. Closing one keeps what was typed in it.
+["improve", "review", "follow"].forEach((key) => {
+  const dialog = document.querySelector("dialog." + key + "-dialog");
+  const opener = document.querySelector("[data-open-" + key + "]");
+  if (!dialog || !opener) return;
+  opener.addEventListener("click", () => {
     closeImpMenu();
-    impDialog.showModal();
-    const ta = impDialog.querySelector("textarea");
+    if (more) more.open = false;
+    dialog.showModal();
+    // The review's note is its last question, so that one starts at the top.
+    const ta = key !== "review" && dialog.querySelector("textarea");
     if (ta) ta.focus();
   });
-  impDialog.querySelector("[data-close-improve]").addEventListener("click", () => impDialog.close());
-  impDialog.addEventListener("click", (e) => { if (e.target === impDialog) impDialog.close(); });
+  dialog.querySelector("[data-close-" + key + "]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+});
+// Thumbs on the summary save on the press, without leaving the page. Pressing the saved one again clears it.
+// Presses are saved in order; one that fails puts back what is saved and says why.
+const rate = document.querySelector(".rate");
+if (rate) {
+  const buttons = [...rate.querySelectorAll("button")], fail = document.querySelector(".rate-fail");
+  const pressed = () => (buttons.find((b) => b.getAttribute("aria-pressed") === "true") || { value: "" }).value;
+  const show = (value) => buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.value === value)));
+  let saved = pressed(), queue = Promise.resolve();
+  buttons.forEach((btn) => btn.addEventListener("click", () => {
+    const want = pressed() === btn.value ? "" : btn.value;
+    show(want);
+    fail.hidden = true;
+    queue = queue.then(async () => {
+      try {
+        const res = await fetch(rate.dataset.action, { method: "POST", body: new URLSearchParams({ rating: want, mark: rate.dataset.mark }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        saved = data.summary_rating || "";
+      } catch (err) {
+        show(saved);
+        fail.textContent = "Your rating was not saved. " + (err instanceof TypeError || err instanceof SyntaxError ? "Try again." : err.message);
+        fail.hidden = false;
+      }
+    });
+  }));
 }
+// Where the browser cannot size a textarea to its text, the comment grows here.
+if (!CSS.supports("field-sizing", "content")) document.querySelectorAll("textarea.comment").forEach((el) => {
+  const edge = el.offsetHeight - el.clientHeight;
+  el.addEventListener("input", () => { el.style.height = "auto"; el.style.height = el.scrollHeight + edge + "px"; });
+});
 const viewerDialog = document.querySelector("dialog.viewer");
 const viewerName = viewerDialog && viewerDialog.querySelector(".viewer-name");
 const viewerInfo = viewerDialog && viewerDialog.querySelector(".viewer-info");
@@ -1088,18 +1124,8 @@ async function catchUp() {
   const now = document.querySelector(".thread"), next = page.querySelector(".thread");
   const form = document.querySelector('form[action*="/answer"]');
   if (next && now) now.replaceWith(next);
-  // A first reply goes where the server puts the thread: after Background, which follows the form.
-  else if (next && form) (document.querySelector("details.bg") || form).after(next);
-}
-// A picture that loaded inside a closed Background (a phone) measured nothing; opening it loads it again, now visible.
-const bgBox = frame && frame.closest("details.bg");
-if (bgBox) {
-  bgBox.querySelector("summary").addEventListener("click", () => {
-    if (bgBox.open) return;
-    requestAnimationFrame(() => {
-      if (bgBox.open && frame.getBoundingClientRect().height < 10) reloadFrame(frame.getAttribute("src"));
-    });
-  });
+  // A first reply goes where the server puts the thread: after the form.
+  else if (next && form) form.after(next);
 }
 if (frame) {
   addEventListener("message", (e) => {
@@ -1285,6 +1311,11 @@ _ART_ANCHOR = re.compile(r'<a\b[^>]*\bhref="artifact:([^"]+)"[^>]*>([\s\S]*?)</a
 _ART_PLACEHOLDER = re.compile(r"\{\{\s*artifact:([^}\s]+)\s*\}\}")
 _ART_BARE = re.compile(r"\bartifact:([A-Za-z0-9][A-Za-z0-9._-]{0,99})")
 _ART_MD_LINK = re.compile(r"\[([^\]]+)\]\(artifact:([^)\s]+)\)")
+# `![caption](artifact:name)` as markdown-it writes it; the caption is the alt text, already escaped.
+_ART_IMG = re.compile(r'<img src="artifact:([^"]+)" alt="([^"]*)"(?: title="[^"]*")? />')
+_INLINE_FIGURE = re.compile(r'(<figure class="inline-media"[\s\S]*?</figure>)')
+_P_BLOCK = re.compile(r"<p>([\s\S]*?)</p>")
+_EDGE_BREAKS = re.compile(r"^(?:\s|<br />)+|(?:\s|<br />)+$")
 
 
 def _fmt_size(n: int) -> str:
@@ -1322,7 +1353,7 @@ def _artifact_anchor(entry_id: str, item: dict, inner_html: str, frame_origin: s
 
 
 def _replace_bare_artifacts(
-    segment: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
+    segment: str, entry_id: str, by_name: dict[str, dict], frame_origin: str,
 ) -> str:
     if "artifact:" not in segment or not by_name:
         return segment
@@ -1337,19 +1368,67 @@ def _replace_bare_artifacts(
             item = by_name.get(name)
             if item is None:
                 return m.group(0)
-            seen.add(name)
             return _artifact_anchor(entry_id, item, _esc(name), frame_origin)
 
         out.append(_ART_BARE.sub(bare, part))
     return "".join(out)
 
 
-def _md_with_artifacts(
-    text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
-) -> str:
+def _inline_media(entry_id: str, item: dict, caption: str, frame_origin: str) -> str | None:
+    """An attached picture, clip or sound drawn where the text names it, its caption under it.
+    caption is HTML-escaped text. None for a kind that stays a link (a text file, a hosted player)."""
+    kind = item.get("kind")
+    name, size = _esc(item["name"]), int(item.get("size") or 0)
+    href = _esc(_media_href(entry_id, item, frame_origin))
+    cap = caption or name
+    if kind == "image":
+        media = (
+            f'<a href="{href}" target="_blank" rel="noopener" data-image="{name}" data-image-size="{size}" '
+            f'title="Open {name} full size"><img src="{href}" alt="{cap}"></a>'
+        )
+    elif kind == "video":
+        media = f'<video src="{href}" controls playsinline preload="metadata" aria-label="{cap}"></video>'
+    elif kind == "audio":
+        media = f'<audio src="{href}" controls preload="metadata" aria-label="{cap}"></audio>'
+    else:
+        return None
+    return f'<figure class="inline-media">{media}<figcaption>{cap}</figcaption></figure>'
+
+
+def _lift_figures(rendered: str) -> str:
+    """A figure cannot sit inside a paragraph: split the paragraph around it, dropping empty halves."""
+    def para(m: re.Match) -> str:
+        inner = m.group(1)
+        if '<figure class="inline-media"' not in inner:
+            return m.group(0)
+        out = []
+        for i, part in enumerate(_INLINE_FIGURE.split(inner)):
+            if i % 2:
+                out.append(part)
+                continue
+            trimmed = _EDGE_BREAKS.sub("", part)
+            if trimmed:
+                out.append(f"<p>{trimmed}</p>")
+        return "".join(out)
+
+    return _P_BLOCK.sub(para, rendered)
+
+
+def _md_with_artifacts(text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str) -> str:
     rendered = _md(text)
     if "artifact:" not in rendered:
         return rendered
+
+    def image(m: re.Match) -> str:
+        name, caption = html.unescape(m.group(1)), m.group(2)
+        item = by_name.get(name)
+        if item is None:
+            return f'<span class="art-missing">{caption} [missing artifact: {_esc(name)}]</span>'
+        media = _inline_media(entry_id, item, caption, frame_origin)
+        return media or _artifact_anchor(entry_id, item, caption or _esc(name), frame_origin)
+
+    if "<img" in rendered:
+        rendered = _lift_figures(_ART_IMG.sub(image, rendered))
 
     def anchor(m: re.Match) -> str:
         name = html.unescape(m.group(1))
@@ -1357,7 +1436,6 @@ def _md_with_artifacts(
         item = by_name.get(name)
         if item is None:
             return f'<span class="art-missing">{inner} [missing artifact: {_esc(name)}]</span>'
-        seen.add(name)
         return _artifact_anchor(entry_id, item, inner, frame_origin)
 
     rendered = _ART_ANCHOR.sub(anchor, rendered)
@@ -1372,17 +1450,14 @@ def _md_with_artifacts(
             item = by_name.get(name)
             if item is None:
                 return f'<span class="art-missing">[missing artifact: {_esc(name)}]</span>'
-            seen.add(name)
             return _artifact_anchor(entry_id, item, _esc(name), frame_origin, chip=True)
 
         with_placeholders = _ART_PLACEHOLDER.sub(placeholder, chunk)
-        chunks.append(_replace_bare_artifacts(with_placeholders, entry_id, by_name, frame_origin, seen))
+        chunks.append(_replace_bare_artifacts(with_placeholders, entry_id, by_name, frame_origin))
     return "".join(chunks)
 
 
-def _reply_with_artifacts(
-    text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str, seen: set[str],
-) -> str:
+def _reply_with_artifacts(text: str, entry_id: str, by_name: dict[str, dict], frame_origin: str) -> str:
     escaped = _esc(text)
     if "artifact:" not in escaped or not by_name:
         return escaped
@@ -1392,7 +1467,6 @@ def _reply_with_artifacts(
         item = by_name.get(name)
         if item is None:
             return m.group(0)
-        seen.add(name)
         return _artifact_anchor(entry_id, item, m.group(1), frame_origin)
 
     def placeholder(m: re.Match) -> str:
@@ -1400,12 +1474,11 @@ def _reply_with_artifacts(
         item = by_name.get(name)
         if item is None:
             return m.group(0)
-        seen.add(name)
         return _artifact_anchor(entry_id, item, _esc(name), frame_origin, chip=True)
 
     out = _ART_MD_LINK.sub(md_link, escaped)
     out = _ART_PLACEHOLDER.sub(placeholder, out)
-    return _replace_bare_artifacts(out, entry_id, by_name, frame_origin, seen)
+    return _replace_bare_artifacts(out, entry_id, by_name, frame_origin)
 
 
 def _viewer_dialog() -> str:
@@ -1420,81 +1493,28 @@ def _viewer_dialog() -> str:
     )
 
 
-_KIND_LABEL = {"image": "Image", "video": "Video", "audio": "Sound", "embed": "Player"}
-
-
 def _media_href(entry_id: str, item: dict, frame_origin: str) -> str:
     if item.get("kind") == "embed":
         return (item.get("embed") or {}).get("link") or "#"
     return f"{frame_origin.rstrip('/')}{artifacts.url_for(entry_id, item)}"
 
 
-def _attachments(
-    entry: dict, seen: set[str], frame_origin: str = "", in_frame: set[str] = frozenset(),
-    in_gallery: set[str] = frozenset(),
-) -> str:
-    """Files the text does not mention, by name. A text file the frame shows as a button is mentioned;
-    a picture is listed even when the frame draws it, so its name is on the page if the frame fails,
-    unless the gallery already draws it on the page."""
-    rows = []
-    eid = quote(entry["id"])
-    for item in entry.get("artifacts") or []:
-        name, size = item["name"], int(item.get("size") or 0)
-        kind = item.get("kind")
-        if name in seen or name in in_gallery or (kind == "text" and name in in_frame):
-            continue
-        if kind == "text":
-            rows.append(
-                f'<li><a class="art-link" href="/e/{eid}/a/{quote(name)}" '
-                f'data-artifact="{_esc(name)}" data-artifact-size="{size}">'
-                f'<b>{_esc(name)}</b><small>{_esc(_fmt_size(size))}</small></a></li>'
-            )
-            continue
-        pic = f' data-image="{_esc(name)}" data-image-size="{size}"' if kind == "image" else ""
-        label = _KIND_LABEL.get(kind, "File") + (f" · {_fmt_size(size)}" if size else "")
-        rows.append(
-            f'<li><a class="art-link" href="{_esc(_media_href(entry["id"], item, frame_origin))}" '
-            f'target="_blank" rel="noopener"{pic}><b>{_esc(name)}</b><small>{_esc(label)}</small></a></li>'
-        )
-    if not rows:
-        return ""
-    return f'<section class="attachments" aria-label="Attached files"><h2>Attached files</h2><ul>{"".join(rows)}</ul></section>'
-
-
-GALLERY_KINDS = ("image", "video", "audio")
-
-
-def _gallery(entry_id: str, items: list[dict], frame_origin: str) -> tuple[str, set[str]]:
-    """Every picture, clip and sound of an entry with an html page, drawn by the entry page itself.
-    The frame can fail (a host down, a refused request, a browser that blocks a sandboxed frame),
-    and a visual question must still show its pictures. Returns the markup and the names it drew."""
-    cards, names = [], set()
+def _unplaced(entry_id: str, items: list[dict], frame_origin: str) -> str:
+    """The files nothing on the page places, open above the answer with their names (0191 R-4).
+    A picture, clip or sound is drawn; a text file and a hosted player are a button that opens them."""
+    media, files = [], []
     for item in items:
-        kind = item.get("kind")
-        if kind not in GALLERY_KINDS or item["name"] in names:
+        figure = _inline_media(entry_id, item, "", frame_origin)
+        if figure:
+            media.append(figure)
             continue
-        name, size = item["name"], int(item.get("size") or 0)
-        names.add(name)
-        href = _esc(_media_href(entry_id, item, frame_origin))
-        if kind == "image":
-            media = (
-                f'<a href="{href}" target="_blank" rel="noopener" data-image="{_esc(name)}" data-image-size="{size}">'
-                f'<img src="{href}" alt="{_esc(name)}"></a>'
-            )
-        elif kind == "video":
-            media = f'<video src="{href}" controls playsinline preload="metadata"></video>'
-        else:
-            media = f'<audio src="{href}" controls preload="metadata"></audio>'
-        label = _KIND_LABEL[kind] + (f" · {_fmt_size(size)}" if size else "")
-        cards.append(
-            f'<figure class="gal">{media}<figcaption><b>{_esc(name)}</b><span>{_esc(label)}</span></figcaption></figure>'
-        )
-    if not cards:
-        return "", names
-    return (
-        '<section class="gallery" aria-label="Pictures and clips"><h2>Pictures and clips</h2>'
-        f'<div class="gal-grid">{"".join(cards)}</div></section>'
-    ), names
+        label = _esc(item["name"])
+        if item.get("kind") == "embed":
+            label = f"Open {label} on {_esc((item.get('embed') or {}).get('provider') or 'its site')}"
+        files.append(_artifact_anchor(entry_id, item, label, frame_origin, chip=True))
+    if files:
+        media.append(f'<p class="files">{"".join(files)}</p>')
+    return f'<div class="unplaced">{"".join(media)}</div>' if media else ""
 
 
 def _frame_images(entry_id: str, items: list[dict], frame_origin: str) -> str:
@@ -1516,6 +1536,25 @@ def _frame_fail(entry_id: str, items: list[dict], src: str, frame_origin: str) -
     return (
         '<p class="frame-fail" role="status" hidden>The picture did not load. '
         f'<a href="{_esc(src)}" target="_blank" rel="noopener">Open it in a new tab</a>.{files}</p>'
+    )
+
+
+def _figure(
+    entry: dict, items: list[dict], framed: list[dict], origin: str, page_host: str | None, can_answer: bool,
+) -> str:
+    """The entry's html page (or its hosted players) in the sandboxed frame, with a line that says how the
+    answer below relates to it while there is one to give. framed is the files it shows, linked if it fails."""
+    # The version in the address makes a newer page a new src, which a touched page swaps in place.
+    src = f"{origin}/h/{_esc(entry['id'])}?v={entry.get('html_version') or 0}"
+    choices, note = "", "Answer below."
+    if bridged(entry):
+        ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
+        choices = f' data-choices="{_esc(json.dumps(ids))}"'
+        note = "Click a choice in the picture to pick it below. Nothing is sent until you send the answer."
+    return (
+        f'<div class="frame"><iframe sandbox="{_frame_sandbox(origin, page_host)}" scrolling="no" src="{_esc(src)}"{choices}'
+        f'{_frame_images(entry["id"], items, origin)} title="Agent attachment"></iframe>'
+        f'{_frame_fail(entry["id"], framed, src, origin)}{f"<p>{_esc(note)}</p>" if can_answer else ""}</div>'
     )
 
 
@@ -2559,7 +2598,7 @@ def clarify_text(kind: str, entry_id: str) -> str:
     """What More info and Simplify send to the session. The same words land in the thread."""
     command = (
         f"Run `agt inbox update {entry_id}` with JSON on stdin "
-        '(any of "summary", "context", "detail", "html", "title"; omit a field to leave it). '
+        '(any of "summary", "digest", "links", "context", "detail", "html", "title"; omit a field to leave it). '
         "Do not point me at a file, and do not open a second question."
     )
     if kind == "more":
@@ -2612,6 +2651,11 @@ def _control_buttons(control: dict, *, change: bool = False) -> str:
     return '<div class="send"><button class="btn primary" type="submit">Send answer</button></div>' if control.get("type") else ""
 
 
+def _comment_field(hint: str, label: str = "Comment") -> str:
+    """Several lines, growing with the text (0191 R-9)."""
+    return f'<textarea class="field comment" name="comment" rows="1" placeholder="{hint}" aria-label="{label}"></textarea>'
+
+
 def _closed_notice(delivery: dict) -> str:
     word = delivery.get("reachability")
     if word == "held":
@@ -2646,32 +2690,90 @@ _DOTS = (
 )
 
 
+def _more_menu(*items: str) -> str:
+    """The bar's "…" menu, on a page that has something to put in it."""
+    inner = "".join(items)
+    if not inner:
+        return ""
+    return (
+        f'<details class="more-menu"><summary aria-label="More actions" title="More actions">{_DOTS}</summary>'
+        f'<div class="menu">{inner}</div></details>'
+    )
+
+
 def _drop_form(entry: dict, then: str) -> str:
     """The Dismiss item in the bar's "…" menu, for every entry that has no full-width one. E presses it, closed or open."""
     ask = ' data-confirm="' + _esc(WITHDRAW_CONFIRM) + '"' if entry["kind"] == "ask" and entry["state"] == "open" else ""
     return (
-        f'<details class="more-menu"><summary aria-label="More actions" title="More actions">{_DOTS}</summary>'
-        f'<div class="menu"><form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
-        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form></div></details>'
+        f'<form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
+        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form>'
     )
 
 
-def _background(inner: str, words: int, picture: bool, files: int) -> str:
-    """The detail, the agent's picture and attachments under the answer, labeled with their size.
+_OPEN_ICON = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H4.5v11.5H16V12"/>'
+    '<path d="M11 3.5h5.5V9M16.5 3.5 9 11"/></svg>'
+)
 
-    Rendered open, so the material is on the page with or without JS; a phone closes it before the first paint."""
-    bits = ["Background"]
-    if words:
-        bits.append(_many(words, "word"))
-    if picture:
-        bits.append("1 picture")
-    if files:
-        bits.append(_many(files, "file"))
+
+def _link_button(url: str, label: str, note: str | None = None) -> str:
     return (
-        f'<details class="bg" open><summary>{_TWISTY}<span>{_esc(" · ".join(bits))}</span></summary>'
-        f'<div class="bg-in">{inner}</div></details>'
-        '<script>if (matchMedia("(max-width: 759px)").matches) document.currentScript.previousElementSibling.open = false;</script>'
+        f'<a href="{_esc(url)}" target="_blank" rel="noopener"><span><b>{_esc(label)}</b>{_OPEN_ICON}</span>'
+        + (f"<small>{_esc(note)}</small>" if note else "")
+        + "</a>"
     )
+
+
+def _links(entry: dict) -> str:
+    """Right under the title: the item the entry is about, then the pages to open, as large buttons.
+    Never folded (0181 R-12). A source with no address is a plain line in the same place."""
+    buttons, line, url = [], "", ""
+    source = entry.get("source")
+    if source:
+        identity, title, url = _source_identity(source), source.get("title") or "", _source_url(source)
+        if url:
+            buttons.append(_link_button(url, identity or title or "Open source", title if identity else None))
+        elif identity or title:
+            line = f'<p class="source-line">{_esc(_source_label(source))}</p>'
+    # A link to the item the source button already opens would say it twice.
+    buttons += [
+        _link_button(link["url"], link["label"], link.get("note"))
+        for link in entry.get("links") or [] if not url or link["url"] != url
+    ]
+    row = f'<nav class="links" aria-label="Links to open">{"".join(buttons)}</nav>' if buttons else ""
+    return line + row
+
+
+_THUMB = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"{turn}><path d="M6.2 8.6v8H3.4v-8zM6.2 8.6l3.3-5.8c1.2 0 2 .9 2 2.1v2.9h4a1.5 1.5 0 '
+    '0 1 1.5 1.8l-1.1 5.7a1.6 1.6 0 0 1-1.6 1.3H6.2"/></svg>'
+)
+
+
+def _summary(entry: dict, rendered: str) -> str:
+    """The summary, with the thumbs that rate it (0191 R-10). The mark says which text the page shows."""
+    if not rendered:
+        return ""
+    now = entry.get("summary_rating")
+    buttons = "".join(
+        f'<button type="button" value="{value}" aria-pressed="{"true" if value == now else "false"}" '
+        f'aria-label="{label}" title="{label}">{_THUMB.format(turn=turn)}</button>'
+        for value, label, turn in (("up", "Good summary", ""), ("down", "Bad summary", ' style="transform: rotate(180deg)"'))
+    )
+    return (
+        f'<div class="md sum">{rendered}<div class="rate" role="group" aria-label="Rate this summary" '
+        f'data-action="/e/{_esc(quote(entry["id"]))}/rating" data-mark="{store.summary_mark(entry["summary"])}">{buttons}</div></div>'
+        '<p class="rate-fail" role="alert" hidden></p>'
+    )
+
+
+def _fold(*layers: str) -> str:
+    """The page's only fold: the background (context, then detail), closed, above the answer (0191 R-1, R-2).
+    What the answer depends on is never in it, so it can stay closed at every width."""
+    inner = "".join(f'<div class="md">{layer}</div>' for layer in layers if layer)
+    return f'<details class="entry-fold"><summary>Remember the context</summary>{inner}</details>' if inner else ""
 
 
 def _dismiss_form(entry_id: str, then: str) -> str:
@@ -2726,7 +2828,7 @@ def _answered(entry: dict) -> str:
     else:
         words = "Delivering to the session" if delivery.get("inflight") else "Sent, waiting to deliver"
         mark, state = f'<span class="sent">{_ticks("sent")}{_esc(words)}</span>', "sent"
-    comment = f"<p>{_esc(answer['comment'])}</p>" if answer.get("comment") else ""
+    comment = f'<p class="said">{_esc(answer["comment"])}</p>' if answer.get("comment") else ""
     if answer.get("comments"):
         lines = "".join(
             f"<li><code>{_esc(change_view.comment_label(c))}</code> {_esc(c['text'])}</li>" for c in answer["comments"]
@@ -2741,27 +2843,24 @@ def _answered(entry: dict) -> str:
     )
 
 
-def _thread(
-    entry: dict, frame_origin: str = "", by_name: dict[str, dict] | None = None, seen: set[str] | None = None,
-) -> str:
+def _thread(entry: dict, frame_origin: str = "", by_name: dict[str, dict] | None = None) -> str:
     events = entry.get("thread") or []
     if not events:
         return ""
     delivered = (entry.get("delivery") or {}).get("delivered_seq") or 0
     failed = set((entry.get("delivery") or {}).get("failed_seqs") or [])
     items = by_name if by_name is not None else {}
-    mentioned = seen if seen is not None else set()
 
     def bubble(event: dict) -> str:
         when = f'<time>{_esc(_clock(event.get("at")))}</time>'
         if event.get("type") != "followup":
             page = "<small>New version of the picture above.</small>" if event.get("html") is not None else ""
-            body = _reply_with_artifacts(event.get("text") or "", entry["id"], items, frame_origin, mentioned)
+            body = _reply_with_artifacts(event.get("text") or "", entry["id"], items, frame_origin)
             return f'<div class="msg agent">{body}{page}<span class="when">{when}</span></div>'
         state = "delivered" if event["seq"] <= delivered and event["seq"] not in failed else "sent"
         return (
             f'<div class="msg me" data-ticks="{_esc(entry["id"])}:f{event["seq"]}" data-state="{state}">'
-            f'{_esc(event.get("text") or "")}<span class="when">{when}{_ticks(state)}</span></div>'
+            f'<span class="said">{_esc(event.get("text") or "")}</span><span class="when">{when}{_ticks(state)}</span></div>'
         )
 
     bubbles = "".join(bubble(event) for event in events)
@@ -2783,7 +2882,9 @@ _REVIEW_TAG = (
 
 
 def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
-    """Split Improve button, live status notice, and feedback modal for open asks and non-archived posts."""
+    """Split Improve button, live status notice, and feedback modal for open asks and non-archived posts.
+
+    Its menu also holds Leave feedback, which stays available while a round runs."""
     if not improve.improvable(entry):
         return "", "", ""
     eid = _esc(entry["id"])
@@ -2798,10 +2899,11 @@ def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
         f'<form class="improve-form" method="post" action="/e/{eid}/improve{then}">'
         f'<button class="btn improve-main" type="submit"{dis}>Improve</button></form>'
         f'<button class="btn improve-toggle" type="button" aria-haspopup="menu" aria-expanded="false" '
-        f'aria-label="More improve options" data-improve-menu{dis}>{_CHEVRON_DOWN}</button>'
+        f'aria-label="More options" data-improve-menu>{_CHEVRON_DOWN}</button>'
         '<div class="improve-menu" hidden role="menu">'
-        '<button class="improve-choice" type="button" role="menuitem" data-open-improve>'
+        f'<button class="improve-choice" type="button" role="menuitem" data-open-improve{dis}>'
         "Improve with feedback…</button>"
+        '<button class="improve-choice" type="button" role="menuitem" data-open-review>Leave feedback</button>'
         "</div></div>"
     )
     status_notice = ""
@@ -2832,8 +2934,24 @@ def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
     return split_button, status_notice, dialog
 
 
-def _review_box(entry: dict, then: str) -> str:
-    """Revisar opens a modal. The saved review stays on the entry for later skill work."""
+def _follow_dialog(entry: dict, then: str, ana_agent: str | None) -> str:
+    """What Ask follow up opens: a message to the asker. The question stays open."""
+    bits = (
+        f"{_esc(ana_agent)} answers on its next run." if ana_agent else "The agent's reply shows on this page.",
+        "The question stays open." if entry["kind"] == "ask" and entry["state"] == "open" else "",
+    )
+    return (
+        f'<dialog class="review follow-dialog"><form method="post" action="/e/{_esc(entry["id"])}/followup{then}">'
+        f'<h2>Ask follow up</h2><p class="hint">{" ".join(filter(None, bits))}</p>'
+        '<textarea class="field" name="text" rows="4" placeholder="Message the agent" '
+        'aria-label="Follow-up message" required></textarea>'
+        '<menu><button class="btn" type="button" data-close-follow>Cancel</button>'
+        '<button class="btn primary" type="submit">Send</button></menu></form></dialog>'
+    )
+
+
+def _review_box(entry: dict, then: str) -> tuple[str, str]:
+    """The saved review's line and the modal Leave feedback opens. The review stays on the entry for later skill work."""
     review = entry.get("review") or {}
     verdict = review.get("verdict")
     tags = set(review.get("tags") or [])
@@ -2853,9 +2971,8 @@ def _review_box(entry: dict, then: str) -> str:
         note = (review.get("note") or "").strip()
         extra = f" — {_esc(note)}" if note else ""
         saved = f'<p class="review-saved">Última revisão: {_esc(label)}{extra}</p>'
-    button = '<button class="btn" type="button" data-open-review>Review</button>'
     dialog = (
-        f'<dialog class="review"><form method="post" action="/e/{_esc(entry["id"])}/review{then}">'
+        f'<dialog class="review review-dialog"><form method="post" action="/e/{_esc(entry["id"])}/review{then}">'
         f"<h2>Revisar esta entrada</h2>"
         f'<p class="hint">Isto fica guardado para melhorar as skills. Não chama o agente.</p>'
         f'<div class="group" role="radiogroup" aria-label="A entrada se sustentou sozinha?"><p>A entrada se sustentou sozinha?</p>{radios}</div>'
@@ -2865,7 +2982,7 @@ def _review_box(entry: dict, then: str) -> str:
         f'<menu><button class="btn" type="button" data-close-review>Cancelar</button>'
         f'<button class="btn primary" type="submit">Salvar</button></menu></form></dialog>'
     )
-    return button, saved, dialog
+    return saved, dialog
 
 
 def _source_identity(source: dict) -> str:
@@ -2889,24 +3006,34 @@ def _source_url(source: dict) -> str:
     return f"{panel}/#/issues/{quote(source['project'], safe='')}/{quote(source['id'], safe='')}"
 
 
-def _question_context(entry: dict) -> str:
-    source = entry.get("source")
+def _explicit_path(entry: dict) -> tuple[list, bool]:
+    """The entry's topic path, and whether the asker named it (a script, or --topic) rather than the registry."""
     path = grouping.path_of(entry)
-    explicit = path and path[-1].get("explicit", bool((entry.get("asker") or {}).get("script")))
+    return path, bool(path and path[-1].get("explicit", bool((entry.get("asker") or {}).get("script"))))
+
+
+def _working_on(entry: dict) -> str:
+    """The intent the session was working on when it asked, shown under its pill (0181 R-13).
+
+    Empty when it would repeat the session's own title or the item the question is about."""
+    path, explicit = _explicit_path(entry)
     intent = path[-1].get("asked_from") if explicit else grouping.intent_of(path)
-    asked_from = ""
-    if intent:
-        name = grouping.name(intent)
-        subjects = (source["title"], _source_label(source)) if source else ()
-        if name.strip().casefold() not in {subject.strip().casefold() for subject in subjects}:
-            asked_from = f'<p class="asked-from">Asked from: {_esc(name)}</p>'
-    if not source:
-        return _crumbs(entry) if explicit else asked_from
-    label = _esc(_source_label(source))
-    url = _source_url(source)
-    if url:
-        label = f'<a href="{_esc(url)}" target="_blank" rel="noopener">{label}</a>'
-    return f'<section class="about" aria-label="About"><h2>About</h2>{label}{asked_from}</section>'
+    if not intent:
+        return ""
+    name = grouping.name(intent)
+    source = entry.get("source")
+    said = [(entry.get("session_origin") or {}).get("title")]
+    if source:
+        said += [source["title"], _source_label(source)]
+    return "" if name.strip().casefold() in {bit.strip().casefold() for bit in said if bit} else name
+
+
+def _header_crumbs(entry: dict) -> str:
+    """A report's topic path, or a question's the asker named, among the meta lines under the title."""
+    if entry["kind"] != "ask":
+        return _crumbs(entry)
+    _, explicit = _explicit_path(entry)
+    return _crumbs(entry) if explicit and not entry.get("source") else ""
 
 
 def _crumbs(entry: dict) -> str:
@@ -2990,14 +3117,16 @@ def _entry_page(
     base = f"/e/{quote(entry['id'])}"
     delivery = entry.get("delivery") or {}
     # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed
-    # gets the one in the bar's "…" menu.
+    # gets the one in the bar's "…" menu. That menu also holds Leave feedback when there is no Improve menu for it.
     wide_dismiss = entry["kind"] == "ask" and (
         (entry["state"] == "undelivered" and not _dismissed(entry))
         or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
     )
     drop = _drop_form(entry, then) if not activity and _dismissable(entry) and not wide_dismiss else ""
     tabs, filters = _nav(qs or {}, intents, sort=sort, base=base, counts=counts)
-    tools = filters + (_PANE_TOGGLE if sidebar is not None else "") + drop + _step(next_id, vq)
+    improve_split, improve_status, improve_dialog = _improve_box(entry, then)
+    feedback = "" if improve_split else '<button class="btn" type="button" data-open-review>Leave feedback</button>'
+    tools = filters + (_PANE_TOGGLE if sidebar is not None else "") + _more_menu(drop, feedback) + _step(next_id, vq)
     picker = _project_picker(qs or {}, projects, base)
     parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
@@ -3019,92 +3148,67 @@ def _entry_page(
             f'<button type="button" class="pane-scrim" aria-label="Close list" tabindex="-1"></button>'
         )
     parts.append("<main>")
-    if error:
-        parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
     asker = entry.get("asker") or {}
     session_id = asker.get("session_id")
     ana_agent = asker.get("agent") if (
         not session_id and entry["kind"] == "ask" and entry["state"] == "open" and asker.get("item")
     ) else None
     can_follow_up = bool(session_id or ana_agent)
-    # An open question puts its answer right under the summary; the rest moves into Background below it.
+    follow_button = '<button class="btn" type="button" data-open-follow>Ask follow up</button>' if can_follow_up else ""
     answering = entry["kind"] == "ask" and entry["state"] == "open"
     chips = "" if activity else _urgent(entry) + _chip(entry)
     pill = _session_pill(entry, detail=True)
+    working_on = _working_on(entry) if entry["kind"] == "ask" else ""
+    if working_on:
+        pill += f'<p class="origin-intent">Working on: {_esc(working_on)}</p>'
     origin_meta = f'<div class="entry-origin">{pill}</div>' if pill else ""
-    improve_split, improve_status, improve_dialog = _improve_box(entry, then)
     # Improve sits at the end of the chip line; on an unreachable question it joins the wide Dismiss below.
     actions_html = f'<div class="sub-actions">{improve_split}</div>' if improve_split and not wide_dismiss else ""
+    # The title comes first; nothing sits above it (0181 R-11).
     parts.append(
-        (_question_context(entry) if entry["kind"] == "ask" else _crumbs(entry))
-        + f'<h1 class="title">{_esc(entry["title"])}</h1>'
-        f'<p class="meta who">{_avatar(entry, small=True, initials=initials)}<span>{meta}</span></p>'
+        f'<h1 class="title">{_esc(entry["title"])}</h1>'
+        + _links(entry)
+        + f'<p class="meta who">{_avatar(entry, small=True, initials=initials)}<span>{meta}</span></p>'
         + origin_meta
+        + _header_crumbs(entry)
         + f'<div class="meta sub">{chips}<span>{_esc(kind)} · {_copy_id(entry["id"])}</span>{actions_html}</div>'
     )
+    review_saved, review_dialog = _review_box(entry, then)
+    improve_dialog += review_dialog  # both open from the header's menus, so they go wherever the header goes
+    parts.append(review_saved)
+    if error:
+        parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
     if improve_status:
         parts.append(improve_status)
     change = entry.get("change")
     if change:
         parts.append(change_view.header(entry["id"], change, changes.summary(change)))
-    review_button, review_saved, review_dialog = _review_box(entry, then)
     origin = (frame_origin or _frame_origin()).rstrip("/")
     items = entry.get("artifacts") or []
     by_name = {item["name"]: item for item in items}
-    seen_artifacts: set[str] = set()
+
+    def text(field: str) -> str:
+        return _md_with_artifacts(entry[field], entry["id"], by_name, origin) if entry.get(field) else ""
+
+    parts.append(_summary(entry, text("summary")))
+    # The material the answer acts on, right under the summary on every page and never folded (0181).
+    if entry.get("digest"):
+        parts.append(f'<div class="md digest">{text("digest")}</div>')
+    parts.append(_fold(text("context"), text("detail")))
+    # The html page, then every file nothing places, open above the answer (0191). Each file shows once.
     page_html = store.current_html(entry)
-    in_frame = set(_ART_BARE.findall(page_html)) if page_html else set()
-    if entry.get("summary"):
-        parts.append(f'<div class="md sum">{_md_with_artifacts(entry["summary"], entry["id"], by_name, origin, seen_artifacts)}</div>')
-    if entry.get("context"):
-        context = _md_with_artifacts(entry["context"], entry["id"], by_name, origin, seen_artifacts)
-        parts.append(f'<details class="entry-fold"><summary>Remember the context</summary><div class="md">{context}</div></details>')
-    has_frame = bool(page_html) or any(item.get("kind") != "text" for item in items)
-    material = []
-    # A change question keeps its picture above the answer (R-6 of 0177); others move it below.
-    where = "above" if answering and not change else "below"
-    if has_frame:
-        # The version in the address makes a newer page a new src, which a touched page swaps in place.
-        src = f"{origin}/h/{eid}?v={entry.get('html_version') or 0}"
-        choices, note = "", f"Reference only. Answer {where}."
-        if bridged(entry):
-            ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
-            choices = f' data-choices="{_esc(json.dumps(ids))}"'
-            note = f"Click a choice in the picture to pick it {where}. Nothing is sent until you send the answer."
-        picture = (
-            f'<div class="frame"><iframe sandbox="{_frame_sandbox(origin, page_host)}" scrolling="no" src="{_esc(src)}"{choices}'
-            f'{_frame_images(entry["id"], items, origin)} title="Agent attachment"></iframe>'
-            f"{_frame_fail(entry['id'], items, src, origin)}<p>{_esc(note)}</p></div>"
-        )
-        # A change question is judged on its picture too: it stays in the flow, not in Background.
-        if answering and change:
-            parts.append(picture)
-        else:
-            material.append(picture)
-    gallery, in_gallery = _gallery(entry["id"], items, origin) if page_html else ("", set())
-    material.append(gallery)
-    if entry.get("detail"):
-        detail = _md_with_artifacts(entry["detail"], entry["id"], by_name, origin, seen_artifacts)
-        if entry["kind"] == "post" or len(entry["detail"]) > 600:
-            material.append(f'<details class="entry-fold"><summary>Details</summary><div class="md">{detail}</div></details>')
-        else:
-            material.append(f'<div class="md detail">{detail}</div>')
-    thread_html = _thread(entry, origin, by_name, seen_artifacts)
-    files = _attachments(entry, seen_artifacts, origin, in_frame, in_gallery)
-    material.append(files)
-    background = "".join(material)
-    if answering and background:
-        background = _background(
-            background, len((entry.get("detail") or "").split()), has_frame and not change, files.count("<li>") + len(in_gallery),
-        )
+    loose = artifacts.unplaced(entry, items, page_html)
+    if page_html:
+        placed = artifacts.in_html(page_html)
+        framed = [item for item in items if item["name"] in placed]
     else:
-        # A report, or a question already answered: the material is the page, in its old place.
-        parts.append(background)
-        background = ""
-    source = entry.get("source") or {}
-    source_url = _source_url(source) if entry["kind"] != "ask" else ""
-    if source_url:
-        parts.append(f'<p class="source"><a href="{_esc(source_url)}" target="_blank" rel="noopener">Open source</a></p>')
+        # With no page of its own, the frame shows the hosted players.
+        framed = [item for item in loose if item.get("kind") == "embed"]
+        loose = [item for item in loose if item.get("kind") != "embed"]
+    if page_html or framed:
+        can_answer = answering and delivery.get("reachability") != "unreachable"
+        parts.append(_figure(entry, items, framed, origin, page_host, can_answer))
+    parts.append(_unplaced(entry["id"], loose, origin))
     parts.append(_answered(entry))
     if entry["kind"] == "ask" and entry["state"] == "undelivered":
         if _delivery_held(entry):
@@ -3137,39 +3241,30 @@ def _entry_page(
             clarify = ""
             if can_follow_up:
                 clarify = (
+                    '<div class="pair clarify">'
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="more">More info</button>'
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="simpler">Simplify</button>'
+                    f"{follow_button}</div>"
                 )
+                follow_button = ""
             drafted = change_view.comment_list(entry["id"], comments or []) if change else ""
             parts.append(
                 f'<form method="post" action="/e/{eid}/answer{then}"><fieldset{closed}><legend>Your answer</legend>'
                 f"{_control_fields(control)}{drafted}"
-                f'<input class="field" name="comment" placeholder="{hint}" aria-label="Comment">'
-                f"{_control_buttons(control, change=bool(change))}</fieldset>"
-                f'<div class="pair clarify">{clarify}{review_button}</div>{review_saved}</form>'
+                f"{_comment_field(hint)}"
+                f"{_control_buttons(control, change=bool(change))}</fieldset>{clarify}</form>"
             )
-            review_button = ""
-            review_saved = ""
-    # Under the answer (or the unreachable Dismiss), so the question and its controls lead on a phone.
-    parts.append(background)
     if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
         parts.append(_held_delivery_notice(entry["id"], followup=True))
-    parts.append(thread_html)
+    if follow_button:
+        parts.append(f'<div class="pair clarify alone">{follow_button}</div>')
+    parts.append(_thread(entry, origin, by_name))
     if can_follow_up:
-        pickup = f'<p class="meta">{_esc(ana_agent)} answers on its next run.</p>' if ana_agent else ""
-        parts.append(
-            f'<form class="follow" method="post" action="/e/{eid}/followup{then}"><h2>Follow up</h2>{pickup}<div class="pair">'
-            '<textarea class="field" name="text" rows="1" placeholder="Message the agent" aria-label="Follow-up message"></textarea>'
-            f'<button class="btn" type="submit">Send</button>{review_button}</div>{review_saved}</form>'
-        )
-        review_button = ""
-    elif review_button:
-        parts.append(f'<div class="pair clarify">{review_button}</div>{review_saved}')
-    parts.append(review_dialog)
+        parts.append(_follow_dialog(entry, then, ana_agent))
     parts.append(improve_dialog)
     parts.append(_viewer_dialog())
-    # After the follow-up form, so the thread and its reply box stay together.
     label = "On this topic"
+    source = entry.get("source") or {}
     if source and entry["kind"] == "ask":
         label = "On this issue" if source["kind"] in {"ana-issue", "github-issue"} else "On this source"
     parts.append(_on_topic(related or [], vq, label=label))
@@ -3187,7 +3282,7 @@ def _change_answer(entry: dict, comments: list[dict]) -> str:
         f'{_closed_notice(delivery)}<form class="chg-answer" method="post" action="/e/{_esc(quote(entry["id"]))}/answer">'
         f'<fieldset{closed}><legend>Your answer</legend>{_control_fields(control)}'
         f'{change_view.comment_list(entry["id"], comments)}'
-        f'<input class="field" name="comment" placeholder="{hint}" aria-label="Note">'
+        f'{_comment_field(hint, "Note")}'
         f"{_control_buttons(control, change=True)}</fieldset></form>"
     )
 
@@ -3538,6 +3633,10 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "POST" and match:
             self._comment(unquote(match.group(1)))
             return
+        match = re.fullmatch(r"/e/([^/]+)/rating", path)
+        if method == "POST" and match:
+            self._rating(unquote(match.group(1)))
+            return
         match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss|review|improve)", path)
         if method == "POST" and match:
             self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"), qs)
@@ -3682,6 +3781,24 @@ class InboxHandler(BaseHTTPRequestHandler):
             status, payload = 404, {"error": str(exc)}
         self._bytes(status, json.dumps(payload).encode(), "application/json")
 
+    def _rating(self, entry_id: str) -> None:
+        """Save or clear the thumbs on an entry's summary."""
+        form = self._form()
+        status, payload = 200, {}
+        try:
+            with db.connect() as conn:
+                saved = store.rate_summary(
+                    conn, store.canonical_id(conn, entry_id), (form.get("rating") or [""])[0], (form.get("mark") or [""])[0],
+                )
+                payload = {"summary_rating": saved}
+        except ValidationError as exc:
+            status, payload = 400, {"error": str(exc)}
+        except ConflictError as exc:
+            status, payload = 409, {"error": str(exc)}
+        except NotFoundError as exc:
+            status, payload = 404, {"error": str(exc)}
+        self._bytes(status, json.dumps(payload).encode(), "application/json")
+
     def _post_entry(
         self, entry_id: str, action: str, after: str | None = None, qs: dict | None = None,
     ) -> None:
@@ -3781,11 +3898,12 @@ class InboxHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        self.wfile.write(b"data: refresh\n\n")
-        self.wfile.flush()
         conn = db.connect()
         try:
+            # Listen before the first message: a change between the two would never reach the page.
             conn.execute(f"LISTEN {NOTIFY_CHANNEL}")
+            self.wfile.write(b"data: refresh\n\n")
+            self.wfile.flush()
             while True:
                 for _note in conn.notifies(timeout=25, stop_after=1):
                     self.wfile.write(b"data: refresh\n\n")
@@ -3798,7 +3916,11 @@ class InboxHandler(BaseHTTPRequestHandler):
     def _form(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(min(length, 1_000_000)).decode()
-        return parse_qs(raw, keep_blank_values=True)
+        # A browser sends a textarea's line breaks as CRLF.
+        return {
+            key: [value.replace("\r\n", "\n") for value in values]
+            for key, values in parse_qs(raw, keep_blank_values=True).items()
+        }
 
     def _bytes(self, status: int, payload: bytes, content_type: str, cookie: str | list[str] | None = None) -> None:
         self.send_response(status)

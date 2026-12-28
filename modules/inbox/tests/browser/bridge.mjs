@@ -122,7 +122,7 @@ await waitForEventStream();
 
 // A half-typed answer, which neither a pick nor a new picture may drop.
 await evaluate(
-	"(() => { window.__samePage = true; const c = document.querySelector('input[name=comment]'); c.value = 'half typed';"
+	"(() => { window.__samePage = true; const c = document.querySelector('[name=comment]'); c.value = 'half typed';"
 	+ " c.dispatchEvent(new Event('input', {bubbles: true})); })()",
 );
 // Somewhere other than the frame: the page itself, then a second frame on the page.
@@ -145,7 +145,7 @@ const frameUrl = await evaluate("document.querySelector('.frame iframe').src");
 const [foreignValue, implicitOther, matching] = await clickChoices(frameUrl, ["zzz", "other", "b"]);
 const result = {
 	fromElsewhere, foreignValue, implicitOther, matching,
-	comment: await evaluate("document.querySelector('input[name=comment]').value"),
+	comment: await evaluate("document.querySelector('[name=comment]').value"),
 	href: await evaluate("location.href"),
 };
 
@@ -177,7 +177,7 @@ console.log(JSON.stringify({
 	srcBefore: src,
 	srcAfter: after,
 	picked: newPick,
-	comment: await evaluate("document.querySelector('input[name=comment]').value"),
+	comment: await evaluate("document.querySelector('[name=comment]').value"),
 	thread: await evaluate("(document.querySelector('.thread') || {}).textContent || ''"),
 	samePage: await evaluate("window.__samePage === true"),
 }));

@@ -147,6 +147,8 @@ const runningPhone = await evaluate(`(() => {
 		statusText: st ? st.textContent.trim() : '',
 		mainDisabled: Boolean(main && main.disabled),
 		toggleDisabled: Boolean(toggle && toggle.disabled),
+		againDisabled: Boolean(document.querySelector('[data-open-improve]')?.disabled),
+		feedbackDisabled: Boolean(document.querySelector('[data-open-review]')?.disabled),
 		w: innerWidth, sw: document.documentElement.scrollWidth,
 	};
 })()`);

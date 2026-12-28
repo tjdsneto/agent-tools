@@ -1,0 +1,10 @@
+{
+  "title": "Defeitos do laboratório de hoje: quais entram nos defeitos conhecidos?",
+  "summary": "O item 0628, que soma ao conjunto de defeitos conhecidos os defeitos que escaparam dos avaliadores, espera duas respostas sobre a lista de hoje: qual som era o crunch do mascote e se um slop que só os avaliadores acharam entra. Aprovar aceita as recomendações; Revisar leva o número que você muda.",
+  "context": "O am-videos faz filmes curtos de marketing, e agentes avaliadores julgam cada filme pronto e apontam os defeitos que veem. Para saber se um avaliador presta, ele é medido contra o conjunto de defeitos conhecidos: uma lista de defeitos reais, cada um com o filme e o trecho em segundos.",
+  "detail": "**Como responder.** Approve aceita a recomendação das duas perguntas. Cada pergunta tem a sua figura numa aba.\n\n## Q1 · A esquete do mascote: qual som era o crunch?\n\n- **A entrada, 7,4–7,8 s:** o mascote salta para dentro do quadro, e o som ali é um boing.\n- **O envelope, 21,4–21,7 s:** o chomp toca aos 21,53 s, quando o cartão entra no envelope que o mascote segura.\n\n- **(a) Recomendado, um palpite:** a entrada.\n- (b) O envelope.\n- (c) Os dois.\n\nOs dois trechos estão na aba Q1, com som.\n\n## Q2 · O celular com a selfie: é o slop que você viu?\n\nUma ceramista fotografa a caneca com o celular, mas a tela do celular está virada para quem assiste, de cerca de 10,8 s até 12,2 s.\n\n- **(a) Recomendado:** entra, porque é o slop que você viu.\n- (b) Fica de fora.\n\nA figura está na aba Q2.",
+  "html": "<div role=\"tablist\"><button>Q1</button><button>Q2</button></div><video src=\"artifact:q1-entrada.mp4\" controls></video><video src=\"artifact:q1-envelope.mp4\" controls></video><img src=\"artifact:c1-phone.jpg\" alt=\"O celular com a selfie\">",
+  "control": {
+    "type": "approve"
+  }
+}

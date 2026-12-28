@@ -335,3 +335,68 @@ def test_post_with_an_earlier_source_is_stored_and_shown(source, shown, inbox_db
     assert main(["get", eid]) == EXIT_OK
     got = out(capsys)["source"]
     assert {key: got.get(key) for key in shown} == shown
+
+
+WARNED = "warning: inbox clarity: media_not_placed: "
+BLOBS = {
+    ".png": b"\x89PNG\r\n\x1a\n" + b"\x00" * 32, ".mp4": b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 16,
+    ".mp3": b"ID3\x04\x00" + b"\x01" * 32, ".md": b"# notes\n",
+}
+
+
+@pytest.mark.parametrize("verb", ["ask", "post"])
+def test_send_names_each_file_nothing_places(verb, inbox_db, tmp_path, monkeypatch, capsys):
+    """agent-tools 0191 R-4: stored either way, with a warning so the asker can place it."""
+    paths = [tmp_path / name for name in ("after.png", "clip.mp4", "notes.md", "placed.png", "take.mp3")]
+    for path in paths:
+        path.write_bytes(BLOBS[path.suffix])
+    flags = [flag for path in paths for flag in ("--attach", str(path))]
+    request = {"title": "Which row is clearer?", "digest": "![The row](artifact:placed.png)"}
+    request |= {"control": CHOICE} if verb == "ask" else {}
+    stdin(monkeypatch, request)
+    assert main([verb, *ASKER, *flags]) == EXIT_OK
+    result = capsys.readouterr()
+    # A text file is something to open, not something to look at, so it needs no place.
+    line = next(line for line in result.err.splitlines() if line.startswith(WARNED))
+    assert line.startswith(f"{WARNED}after.png, clip.mp4, take.mp3 (") and "![caption](artifact:after.png)" in line
+    assert main(["get", json.loads(result.out)["entry"]]) == EXIT_OK
+    assert len(out(capsys)["artifacts"]) == 5
+    # Placed by the text, by the html page, or in the fold: no warning.
+    request["digest"] += "\n\n![After](artifact:after.png)"
+    request["detail"] = "![Take](artifact:take.mp3)"
+    request["html"] = '<video src="artifact:clip.mp4"></video>'
+    stdin(monkeypatch, request)
+    assert main([verb, *ASKER, *flags]) == EXIT_OK
+    assert WARNED not in capsys.readouterr().err
+
+
+def test_send_asks_for_a_place_for_a_player_only_when_there_is_a_page(inbox_db, monkeypatch, capsys):
+    """With no page the player shows above the answer by itself, and a drawing in the text is only a link to it."""
+    request = {"title": "Which row is clearer?", "control": CHOICE}
+    embed = ["--embed", "demo=https://youtu.be/dQw4w9WgXcQ"]
+    for html, warned in ((None, False), ("<p>Rows</p>", True), ("<p>Rows</p>{{artifact:demo}}", False)):
+        stdin(monkeypatch, request | ({"html": html} if html else {}))
+        assert main(["ask", *ASKER, *embed]) == EXIT_OK
+        lines = [line for line in capsys.readouterr().err.splitlines() if line.startswith(WARNED)]
+        assert len(lines) == warned
+        assert not warned or "{{artifact:demo}}" in lines[0] and "![" not in lines[0]
+
+
+def test_update_names_the_files_still_unplaced(inbox_db, tmp_path, monkeypatch, capsys):
+    shot = tmp_path / "row.png"
+    shot.write_bytes(BLOBS[".png"])
+    stdin(monkeypatch, {"title": "Which row is clearer?", "control": CHOICE})
+    assert main(["ask", *ASKER]) == EXIT_OK
+    eid = json.loads(capsys.readouterr().out)["entry"]
+    assert main(["update", eid, "--attach", str(shot)]) == EXIT_OK
+    assert f"{WARNED}row.png (" in capsys.readouterr().err
+    # The stored file counts with the new text.
+    stdin(monkeypatch, {"digest": "![The row](artifact:row.png)"})
+    assert main(["update", eid]) == EXIT_OK
+    assert WARNED not in capsys.readouterr().err
+    # And the stored text with a new file.
+    assert main(["update", eid, "--attach", f"row.png={shot}"]) == EXIT_OK
+    assert WARNED not in capsys.readouterr().err
+    stdin(monkeypatch, {"digest": "The row wraps."})
+    assert main(["update", eid]) == EXIT_OK
+    assert f"{WARNED}row.png (" in capsys.readouterr().err

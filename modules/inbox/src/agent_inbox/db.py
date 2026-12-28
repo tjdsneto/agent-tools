@@ -122,6 +122,25 @@ MIGRATIONS = (
         """,
         "SELECT 1 WHERE to_regclass('reviews') IS NOT NULL",
     ),
+    # Thumbs up or down on a summary, with the text as it was rated: a rewritten summary starts unrated and
+    # the old text keeps its rating. Not an event, so it does not wake the asking session.
+    (
+        """
+        CREATE TABLE IF NOT EXISTS summary_ratings (
+            id         bigserial PRIMARY KEY,
+            entry_id   text NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            updated_at timestamptz NOT NULL DEFAULT now(),
+            rating     text NOT NULL CHECK (rating IN ('up', 'down')),
+            summary    text NOT NULL
+        )
+        """,
+        "SELECT 1 WHERE to_regclass('summary_ratings') IS NOT NULL",
+    ),
+    (
+        "CREATE UNIQUE INDEX IF NOT EXISTS summary_ratings_text ON summary_ratings (entry_id, md5(summary))",
+        "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'summary_ratings_text'",
+    ),
     (
         """
         CREATE TABLE IF NOT EXISTS id_counters (
@@ -171,6 +190,22 @@ MIGRATIONS = (
     (
         "CREATE INDEX IF NOT EXISTS change_comments_entry ON change_comments (entry_id, id)",
         "SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'change_comments_entry'",
+    ),
+    # Above the answer (0181): the pages to open, the digested material, and whether the picture is asked about.
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS links jsonb",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'links'",
+    ),
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS digest text",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'digest'",
+    ),
+    (
+        "ALTER TABLE entries ADD COLUMN IF NOT EXISTS picture text CHECK (picture IN ('asked'))",
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'entries' AND column_name = 'picture'",
     ),
 )
 OPS = """

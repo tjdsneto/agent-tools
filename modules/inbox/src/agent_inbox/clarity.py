@@ -17,6 +17,14 @@ LIMITS = {
     "unexplained_jargon": 0,  # tracked terms with no gloss right after them
     "file_pointer_only": 0,  # detail points at tmp/file instead of holding the judged text
     "prose_compare_missing_arms": 0,  # style/prose A/B without the arms on the page
+    "judged_list_without_page": 0,  # a list of labelled items to judge, and no html page that shows each one
+    # What the answer depends on is in the open part of the page (agent-tools 0182).
+    "sent_to_background": 0,  # text that sends him to Background, a part the page no longer has (0191)
+    "decision_in_fold": 0,  # context or detail holds a recommendation, or what an answer leads to
+    "material_not_visible": 0,  # an option acts on material (findings, a draft) the open part does not show
+    "moment_without_media": 0,  # a moment in a film is named, and no page and no clip or frame placed in the open part shows it
+    "open_without_link": 0,  # he is asked to open, watch or vote something, and there is no link or media
+    "local_link": 0,  # a link to this computer, which does not open on his phone
 }
 
 LEADING_ID = re.compile(
@@ -152,6 +160,50 @@ CONTEXT_BOLD_HEADING = re.compile(
 ATX_HEADING = re.compile(r"^\s*(?P<hashes>#{1,6})\s+\S")
 BOLD_HEADING = re.compile(r"^\s*\*\*[^*]+\*\*\s*$")
 CODE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+# A line that opens with an item's label: "**M01** · film · 10.3 s", "- F3: ...", "### B2".
+JUDGED_ITEM = re.compile(r"(?m)^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)?(?:\*\*|`)?(?P<label>[A-Z]{1,3}\d{1,3})\b")
+JUDGED_LIST_MIN = 3
+
+# What the answer depends on, kept in the open part (agent-tools 0182). Asks are in English or Portuguese.
+# "Background" with its capital was a section of the page; "in the background" is ordinary English.
+TO_BACKGROUND = re.compile(r"\b(?i:open|see|in|under|abra|abrir|veja|no)\s+(?i:the\s+|o\s+)?[`\"“]?Background\b")
+DECIDES = re.compile(
+    r"\b(?:recommend(?:ed|ation|ing)?|i\s+lean|if\s+you\s+do\s+nothing|(?:each|either)\s+(?:answer|option|choice)\b"
+    r"|recomend(?:o|ado|ada|ação)|me\s+inclino|se\s+você\s+não\s+(?:fizer|responder)|cada\s+(?:resposta|opção|escolha))",
+    re.I,
+)
+OPTION_LABEL_MIN_WORDS = 3  # a shorter label ("Keep it") turns up in ordinary sentences
+ACTS_ON = re.compile(
+    r"\b(?:publish|approve|accept|apply|merge|ship|send|post|close|publicar|aprovar|aceitar|aplicar|enviar|postar|fechar)\s+"
+    r"(?:[\w'’-]+\s+){0,3}?"
+    r"(?:findings|drafts?|changes?|diff|report|plan|pairs|films|page"
+    r"|achados|rascunho|mudanças?|relatório|plano|pares|filmes|página)\b",
+    re.I,
+)
+FILM = re.compile(
+    r"\b(?:films?|videos?|clips?|scenes?|shots?|frames?|voice(?:-over)?|sounds?"
+    r"|filmes?|vídeos?|clipes?|cenas?|planos?|quadros?|voz|locução|som|sons)\b",
+    re.I,
+)
+SECONDS = r"\d+(?:[.,]\d+)?"
+# A place in a film, not a length: "7.4–7.8 s", "at 21 s", "from 2 to 5 s", "0:21"; not "20–30 s" or a 9:16 frame.
+MOMENT = re.compile(
+    rf"\b\d+[.,]\d+\s*(?:s\s*)?(?:[–—-]|to|and|a|e)\s*{SECONDS}\s*s\b"
+    rf"|(?:\b(?:at|from|aos?|em)|@)\s+{SECONDS}\s*(?:(?:[–—-]|to|a)\s*{SECONDS}\s*)?s\b"
+    r"|(?<![\d:])(?!9:16\b)\d:[0-5]\d(?![\d:])",
+    re.I,
+)
+INLINE_MEDIA = re.compile(r"!\[[^\]]*\]\(artifact:[^)]+\)")
+EN_OBJECT = r"(?:the|this|these|those|each|all|both|them|it|[1-9]\d*)\b"
+PT_OBJECT = r"(?:os?|as?|est[ea]s?|cada|[1-9]\d*)\b"
+ASKS_TO_OPEN = re.compile(
+    rf"\b(?:vote|grade|watch|open)\s+{EN_OBJECT}|\b(?:assist[ae]|assistir|abr[ae]|abrir|vot[ae]|votar)\s+{PT_OBJECT}",
+    re.I,
+)
+# What he is told to read can be in the digest itself, so these count only when there is none.
+ASKS_TO_READ = re.compile(rf"\b(?:review|read)\s+{EN_OBJECT}|\b(?:leia|ler|revisar)\s+{PT_OBJECT}", re.I)
+LOCAL_LINK = re.compile(r"\bhttps?://(?:[\w-]+\.)*(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?![\w.-])", re.I)
 
 OPTIONS_HEADING = re.compile(r"(?m)^\s*Options?\s*:\s*$")
 OPTION_LINE = re.compile(r"(?m)^\s*[-*+]\s*`?([a-z][\w-]*)`?\s*[\(:]")
@@ -329,6 +381,73 @@ def prose_compare_missing_arms(title: str, summary: str, detail: str) -> int:
     )
 
 
+def judged_list_without_page(entry: dict) -> int:
+    """1 when a question lists labelled items to judge and has no page that shows each one."""
+    if has_picture(entry, attached=False):
+        return 0
+    text = "\n".join(entry_text(entry, key) for key in ("summary", "digest", "detail"))
+    labels = {match["label"] for match in JUDGED_ITEM.finditer(text)}
+    return int(len(labels) >= JUDGED_LIST_MIN)
+
+
+def option_texts(entry: dict, *keys: str) -> list[str]:
+    control = entry.get("control")
+    options = control.get("options") if isinstance(control, dict) else None
+    return [
+        option[key] for option in options or [] if isinstance(option, dict)
+        for key in keys if isinstance(option.get(key), str)
+    ]
+
+
+def open_media(entry: dict) -> bool:
+    """Whether the open part places a clip, a sound or a picture: the html page, always above the answer, or its text.
+
+    A file only attached shows open too, but apart from the sentence about it, so it does not count."""
+    return has_picture(entry, attached=False) or any(
+        INLINE_MEDIA.search(entry_text(entry, key)) for key in ("summary", "digest")
+    )
+
+
+def sent_to_background(entry: dict) -> int:
+    return int(any(TO_BACKGROUND.search(entry_text(entry, key)) for key in ("summary", "digest")))
+
+
+def decision_in_fold(entry: dict) -> int:
+    folded = f"{entry_text(entry, 'context')}\n{entry_text(entry, 'detail')}"
+    if DECIDES.search(folded):
+        return 1
+    folded = " ".join(folded.casefold().split())
+    labels = [" ".join(label.casefold().split()) for label in option_texts(entry, "label")]
+    return int(any(words(label) >= OPTION_LABEL_MIN_WORDS and label in folded for label in labels))
+
+
+def material_not_visible(entry: dict) -> int:
+    if entry_text(entry, "digest").strip() or has_picture(entry, attached=False) or entry.get("change"):
+        return 0
+    return int(any(ACTS_ON.search(text) for text in option_texts(entry, "label", "description")))
+
+
+def moment_without_media(entry: dict) -> int:
+    text = "\n".join(entry_text(entry, key) for key in ("title", "summary", "digest", "detail"))
+    return int(bool(FILM.search(text) and MOMENT.search(text)) and not open_media(entry))
+
+
+def open_without_link(entry: dict) -> int:
+    if entry.get("links") or open_media(entry) or entry.get("change"):
+        return 0
+    # Not the digest: it holds the text he judges, which can say "open the inbox" about something else.
+    texts = [entry_text(entry, "summary"), *option_texts(entry, "label", "description")]
+    unread = not entry_text(entry, "digest").strip()
+    return int(any(ASKS_TO_OPEN.search(text) or (unread and ASKS_TO_READ.search(text)) for text in texts))
+
+
+def local_link(entry: dict) -> int:
+    links = entry.get("links")
+    urls = [str(link.get("url")) for link in links if isinstance(link, dict)] if isinstance(links, list) else []
+    texts = [entry_text(entry, key) for key in ("summary", "digest", "context", "detail")]
+    return int(any(LOCAL_LINK.search(text) for text in [*texts, *urls]))
+
+
 def entry_text(entry: dict, key: str) -> str:
     value = entry.get(key)
     return value if isinstance(value, str) else ""
@@ -355,7 +474,8 @@ def measure(
 ) -> dict:
     title = entry_text(entry, "title")
     summary = entry_text(entry, "summary")
-    detail = entry_text(entry, "detail")
+    # The digest is where a question's material goes; older entries kept it in `detail`.
+    detail = "\n".join(filter(None, (entry_text(entry, "digest"), entry_text(entry, "detail"))))
     control = entry.get("control")
     body = f"{summary}\n{detail}"
     visual_gap = 0
@@ -373,4 +493,13 @@ def measure(
         ),
         "file_pointer_only": 0 if text_attached else file_pointer_only(detail),
         "prose_compare_missing_arms": prose_compare_missing_arms(title, summary, detail),
+        "local_link": local_link(entry),
+        **({
+            "judged_list_without_page": judged_list_without_page(entry),
+            "sent_to_background": sent_to_background(entry),
+            "decision_in_fold": decision_in_fold(entry),
+            "material_not_visible": material_not_visible(entry),
+            "moment_without_media": moment_without_media(entry),
+            "open_without_link": open_without_link(entry),
+        } if question else {}),
     }

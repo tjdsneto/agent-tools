@@ -2,7 +2,7 @@
 //
 //   node entry-order.mjs <entry-url> [<width> ...]
 //
-// Prints one JSON line: { widths: { <width>: { vw, vh, firstOpt, send, bg, tabsShown, dismiss, menu } }, pressE }.
+// Prints one JSON line: { widths: { <width>: { vw, vh, firstOpt, send, fold, tabsShown, dismiss, menu } }, pressE }.
 // pressE is where the page went after pressing E at the last width and accepting the withdraw confirm.
 // With SHOTS set to a directory, also saves entry-<width>.png (and entry-menu-<width>.png with the "…" menu open).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -61,7 +61,7 @@ const MEASURE = `(() => {
 	};
 	// checkVisibility: a button in a closed <details> still has client rects in Chrome, but is not rendered.
 	const shown = (el) => !!el && el.checkVisibility({ contentVisibilityAuto: true });
-	const bg = document.querySelector("details.bg");
+	const folds = document.querySelectorAll("main details");
 	const dismiss = document.querySelector("[data-dismiss]");
 	const menu = document.querySelector(".bar .more-menu");
 	const opts = [...document.querySelectorAll("form .opt")];
@@ -71,14 +71,13 @@ const MEASURE = `(() => {
 		firstOpt: box(opts[0]),
 		firstOptText: opts[0] ? opts[0].textContent : null,
 		send: box(document.querySelector("form .send .btn.primary") || document.querySelector("form .btn.primary")),
-		bg: bg ? {
-			open: bg.open,
-			label: bg.querySelector("summary").textContent,
-			text: bg.textContent,
-			hasFrame: !!bg.querySelector(".frame iframe"),
-			top: bg.getBoundingClientRect().top,
+		folds: folds.length,
+		fold: folds[0] ? {
+			open: folds[0].open,
+			label: folds[0].querySelector("summary").textContent,
+			text: folds[0].textContent,
+			...box(folds[0]),
 		} : null,
-		frameHeight: document.querySelector(".frame iframe")?.getBoundingClientRect().height ?? null,
 		formTop: box(document.querySelector('form[action*="/answer"]'))?.top ?? null,
 		tabsShown: shown(document.querySelector(".bar .tabs")),
 		dismiss: dismiss ? { inMenu: !!dismiss.closest(".bar .more-menu"), shown: shown(dismiss) } : null,
@@ -112,12 +111,12 @@ for (const width of widths) {
 		return r ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height, shown: r.width > 0 } : null;
 	})()`);
 	await shoot(`entry-menu-${width}.png`);
-	if (m.bg && !m.bg.open) {
-		await evaluate(`(() => { document.querySelector(".bar .more-menu").open = false; document.querySelector("details.bg > summary").click(); })()`);
-		await sleep(1500);
-		m.openedFrameHeight = await evaluate(`document.querySelector("details.bg .frame iframe").getBoundingClientRect().height`);
-		await shoot(`entry-bg-open-full-${width}.png`, true);
-	}
+	m.openedDetail = await evaluate(`(() => {
+		document.querySelector(".bar .more-menu").open = false;
+		document.querySelector("main details > summary").click();
+		return document.querySelector("main details .md").checkVisibility();
+	})()`);
+	await shoot(`entry-fold-open-full-${width}.png`, true);
 	results[width] = m;
 }
 

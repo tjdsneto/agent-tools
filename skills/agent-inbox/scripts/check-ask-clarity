@@ -9,7 +9,19 @@ This is not a density contest. It flags habits that bury the introduction or pad
 the page with scratchpad: mechanism dumps, options restated under the radios, a
 summary that is already a wall of text, a missing or thin context layer, a visual
 or design-change topic with no picture, unexplained jargon, a file-pointer-only
-detail, and a prose A/B whose arms are missing from the page.
+detail, a prose A/B whose arms are missing from the page, and a list of three or more
+labelled items to judge (M01, M02, ...) with no html page that shows each one. An
+attachment does not clear that last flag: the clips would sit apart from the questions.
+
+The answer must be possible from the open part of the page, so it also flags:
+sent_to_background (text that sends him to Background, a part the page no longer
+has), decision_in_fold (a recommendation, an option's label or what an answer
+leads to inside `context` or `detail`), material_not_visible (an option such as "Publish
+the findings" with no `digest` or page that shows them), moment_without_media (a time in
+a film with no page and no clip or frame placed in the open part), open_without_link (he is asked to watch,
+open or vote something and there is no link) and local_link (a `localhost` address, which
+does not open on his phone). These read a short list of words in English and Portuguese.
+Another phrasing is yours to catch: close the folds and try to answer.
 
 The design-change and jargon flags catch explicit signals only: a proposal phrase
 (add, create, introduce, use a new, approve, move ... ownership, take over) next to
