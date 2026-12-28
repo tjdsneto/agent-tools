@@ -1,0 +1,39 @@
+{
+  "title": "Publish what the bang-motion test found, or vote on the films first?",
+  "summary": "Bang-motion is a set of motion recipes that our film engine uses by default. We made 20 pairs of films, with and without it, to learn what it does. The findings are ready. Nothing goes on the Experiments page or into the engine until you answer.",
+  "links": [
+    {
+      "label": "Vote the 20 pairs",
+      "url": "https://am-videos.home/?view=evals&tab=compare&set=bang-motion-on-off-r1",
+      "note": "only this test, blind, about 40 minutes"
+    },
+    {
+      "label": "Watch the 40 films",
+      "url": "https://am-videos.home/?view=experiments&e=bang-motion-on-off-r1",
+      "note": "side by side, labelled ON and OFF"
+    }
+  ],
+  "digest": "**The findings, as they would be published**\n\n- **It changes animated films, confident.** One world moves under a camera, a beat changes through something on screen, and backgrounds are layered.\n- **It changes nothing in live-action films.**\n- **Better or not is open.** Readers who knew which film was which preferred it 12 to 3. The blind judge has no preference. Nobody has voted yet.\n\nI would vote first: the only preference so far comes from readers who knew the answer.",
+  "context": "**The project.** am-videos is an internal engine that makes short marketing films from a written request (a *brief*) with no person in the loop. Its default way of making a film is the *single-shot craft-kit* motor: one Claude Opus session gets the brief, a set of written craft skills and tools, and makes the whole film itself.\n\n**What bang-motion is.** A third-party skill we vendored (copied in from outside). It is a bank of motion recipes (camera moves, transitions, moving backgrounds, animated type) plus a list of bans against films that look like slide decks (scenes that just fade in and out, flat backgrounds, three tiers of text).",
+  "control": {
+    "type": "choice",
+    "options": [
+      {
+        "id": "grade-first",
+        "label": "Vote first",
+        "recommended": true,
+        "description": "Your votes go into the findings, and I ask you again."
+      },
+      {
+        "id": "approve",
+        "label": "Publish now",
+        "description": "The page says that better or not is open, and the test closes."
+      },
+      {
+        "id": "revise",
+        "label": "Change the findings",
+        "description": "Say what in the comment. I rewrite them and ask you again."
+      }
+    ]
+  }
+}
