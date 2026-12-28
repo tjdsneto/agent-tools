@@ -65,6 +65,7 @@ def _seed_linked(conn, tmp_path, monkeypatch):
         "INSERT INTO reviews (entry_id, verdict, note, tags) VALUES (%s, 'worked', '', '[]'::jsonb)",
         ("ib-bbbb",),
     )
+    conn.execute("INSERT INTO summary_ratings (entry_id, rating, summary) VALUES (%s, 'up', 'S')", ("ib-bbbb",))
     conn.execute(
         "INSERT INTO ops (key, value) VALUES ('notified', %s)",
         (Jsonb({"ids": ["ib-bbbb"]}),),
@@ -99,6 +100,7 @@ def test_apply_rewrites_every_stored_reference(conn, tmp_path, monkeypatch):
     assert "ib-aaaa" not in json.dumps(conn.execute("SELECT body FROM events").fetchone()["body"])
     assert conn.execute("SELECT entry_id FROM artifacts").fetchone()["entry_id"] == "at-q2"
     assert conn.execute("SELECT entry_id FROM reviews").fetchone()["entry_id"] == "at-q2"
+    assert conn.execute("SELECT entry_id FROM summary_ratings").fetchone()["entry_id"] == "at-q2"
     notified = conn.execute("SELECT value FROM ops WHERE key = 'notified'").fetchone()["value"]
     assert notified["ids"] == ["at-q2"]
     card = conn.execute("SELECT telegram_card FROM entries WHERE id = 'at-q2'").fetchone()["telegram_card"]

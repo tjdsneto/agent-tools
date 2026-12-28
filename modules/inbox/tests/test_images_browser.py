@@ -43,11 +43,14 @@ def _serve(make):
 
 
 def _shots(conn, tmp_path):
-    for name, rgb in (("one.png", (37, 99, 235)), ("two.png", (22, 163, 74))):
+    """An html page that places two screenshots, and a third that nothing places."""
+    colors = {"one.png": (37, 99, 235), "two.png": (22, 163, 74), "loose.png": (217, 119, 6)}
+    for name, rgb in colors.items():
         (tmp_path / name).write_bytes(_png(1280, 800, rgb))
     return store.create_entry(
-        conn, "post", validate_request({"title": "Two screenshots"}, "post"), script="ana",
-        files=artifacts.to_items([str(tmp_path / "one.png"), str(tmp_path / "two.png")], None),
+        conn, "post",
+        validate_request({"title": "Two screenshots", "html": "{{artifact:one.png}}{{artifact:two.png}}"}, "post"),
+        script="ana", files=artifacts.to_items([str(tmp_path / name) for name in colors], None),
     )
 
 

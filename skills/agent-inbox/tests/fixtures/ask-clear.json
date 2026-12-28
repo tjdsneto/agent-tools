@@ -1,7 +1,8 @@
 {
   "title": "Approve the Now page banner pass (issue 0010)?",
   "summary": "Reviewer already passed issue 0010 (banner misses a failure outside the newest 100 runs). Ship still needs your approval date. This is the next glance-level fix after the baseline.",
-  "detail": "## Context\n\nThe Now page is the dashboard of unattended runs. Its banner is how people notice that a run failed. Issue 0010 fixed a banner that missed a failure older than the newest 100 runs. Every fix passes a review, then waits for your approval before the shipper merges it.\n\n## What each choice does\n\nReviewer recorded a pass; there is no approval yet, so shipper cannot take it. Approving sets today's date and you as approver. Sending it back clears the pass and re-queues review.\n\nRecommended: approve — the pass is already on record, and this banner is still how people notice unattended failures.",
+  "digest": "Reviewer recorded a pass; there is no approval yet, so shipper cannot take it. I would approve: the pass is already on record, and this banner is still how people notice unattended failures.",
+  "context": "The Now page is the dashboard of unattended runs. Its banner is how people notice that a run failed. Issue 0010 fixed a banner that missed a failure older than the newest 100 runs. Every fix passes a review, then waits for your approval before the shipper merges it.",
   "html": "<!doctype html><title>Now banner</title><p>Older failure visible in the banner.</p>",
   "control": {
     "type": "choice",
@@ -9,15 +10,18 @@
       {
         "id": "approve",
         "label": "Approve the recorded pass",
-        "recommended": true
+        "recommended": true,
+        "description": "Sets today's date and you as approver, and the shipper takes it."
       },
       {
         "id": "rereview",
-        "label": "Send 0010 through review again"
+        "label": "Send 0010 through review again",
+        "description": "Clears the pass and queues a new review."
       },
       {
         "id": "later",
-        "label": "Leave unapproved for now"
+        "label": "Leave unapproved for now",
+        "description": "Nothing ships, and the question stays on the item."
       }
     ]
   }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import os
 import subprocess
@@ -21,7 +22,8 @@ from agent_inbox.ids import code_for_project, format_id, new_id
 from agent_inbox.validate import normalize_source, validate_answer, validate_control, validate_update
 
 ID_ATTEMPTS = 10
-LIST_HIDDEN = ("html", "summary", "detail", "context", "improve")
+# links stay in lists: the Telegram card is built from a listed row and names them.
+LIST_HIDDEN = ("html", "summary", "detail", "context", "improve", "digest")
 NEEDS_BUCKET = (
     "CASE WHEN kind = 'ask' AND state = 'open' THEN 0 "
     "WHEN kind = 'post' AND state = 'unread' THEN 1 ELSE 2 END"
@@ -412,6 +414,9 @@ def _shape(row: dict, events: list[dict] | None = None, files: list[dict] | None
         "topic_path": row.get("topic_path"),
         "blocker": row.get("blocker"),
         "change": row.get("change"),
+        "links": row.get("links"),
+        "digest": row.get("digest"),
+        "picture": row.get("picture"),
     }
     if row["kind"] == "post":
         entry["class"] = row.get("post_class", "report")
@@ -501,6 +506,7 @@ def create_entry(
         "control": _jsonb(req.get("control")), "source": _jsonb(req.get("source")),
         "expires_at": req.get("expires_at"), "state": state, "topic_path": _jsonb(path),
         "blocker": req.get("blocker"), "change": _jsonb(req.get("change")),
+        "links": _jsonb(req.get("links")), "digest": req.get("digest"), "picture": req.get("picture"),
     }
     # Until the one-time renumber, keep old ids. After merge the CLI already loads this
     # code, while live rows are still `ib-…` and the old service is still running.
@@ -533,10 +539,11 @@ def _insert_entry(conn: psycopg.Connection, params: dict) -> dict | None:
         """
         INSERT INTO entries (id, kind, post_class, engine, model, session_id, cwd, project, script, priority, mode,
                              title, summary, context, detail, html, control, source, expires_at, state, topic_path,
-                             asker_identity, blocker, change)
+                             asker_identity, blocker, change, links, digest, picture)
         VALUES (%(id)s, %(kind)s, %(post_class)s, %(engine)s, %(model)s, %(session_id)s, %(cwd)s, %(project)s, %(script)s,
                 %(priority)s, %(mode)s, %(title)s, %(summary)s, %(context)s, %(detail)s, %(html)s, %(control)s,
-                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s, %(change)s)
+                %(source)s, %(expires_at)s, %(state)s, %(topic_path)s, %(asker_identity)s, %(blocker)s, %(change)s,
+                %(links)s, %(digest)s, %(picture)s)
         ON CONFLICT (id) DO NOTHING
         RETURNING id
         """,
@@ -555,6 +562,9 @@ def get_entry(conn: psycopg.Connection, entry_id: str) -> dict:
     events = conn.execute("SELECT * FROM events WHERE entry_id = %s ORDER BY seq", (entry_id,)).fetchall()
     entry = _shape(row, events, artifacts.listing(conn, entry_id))
     entry["review"] = _load_review(conn, entry_id)
+    rating = _summary_rating(conn, entry_id, row["summary"])
+    if rating:
+        entry["summary_rating"] = rating
     return entry
 
 
@@ -599,6 +609,44 @@ def save_review(
         )
     review = _load_review(conn, entry_id)
     return {"entry": entry_id, "event": "review", "review": review}
+
+
+def summary_mark(summary: str) -> str:
+    """Which text a rating is about. The page sends it back, so a rating never lands on a text he did not see."""
+    return hashlib.md5(summary.encode(), usedforsecurity=False).hexdigest()
+
+
+def _summary_rating(conn: psycopg.Connection, entry_id: str, summary: str | None) -> str | None:
+    row = conn.execute(
+        "SELECT rating FROM summary_ratings WHERE entry_id = %s AND md5(summary) = md5(%s)", (entry_id, summary or ""),
+    ).fetchone()
+    return row["rating"] if row else None
+
+
+def rate_summary(conn: psycopg.Connection, entry_id: str, rating: str, mark: str) -> str | None:
+    """Thumbs up or down on the summary as it reads now; an empty rating clears it. Returns the saved rating.
+
+    Like a review: no event, so the asker is not woken."""
+    if rating not in ("up", "down", ""):
+        raise ValidationError("rating must be up, down or empty")
+    with conn.transaction():
+        row = _row(conn, entry_id, lock=True)
+        entry_id, summary = row["id"], row["summary"]
+        if not summary:
+            raise ValidationError(f"{entry_id} has no summary to rate")
+        if mark != summary_mark(summary):
+            raise ConflictError("The summary changed. Reload the page to rate the new one.")
+        if not rating:
+            conn.execute("DELETE FROM summary_ratings WHERE entry_id = %s AND md5(summary) = md5(%s)", (entry_id, summary))
+            return None
+        conn.execute(
+            """
+            INSERT INTO summary_ratings (entry_id, rating, summary) VALUES (%s, %s, %s)
+            ON CONFLICT (entry_id, md5(summary)) DO UPDATE SET rating = EXCLUDED.rating, updated_at = now()
+            """,
+            (entry_id, rating, summary),
+        )
+    return rating
 
 
 def list_reviews(
@@ -1374,11 +1422,14 @@ def update_entry(conn: psycopg.Connection, entry_id: str, raw: Any, *, files: li
                 raise ConflictError(_closed_message(row))
         else:
             raise ValidationError(f"{entry_id} cannot be updated")
+        if fields.get("picture") and row["kind"] != "ask":
+            raise ValidationError('only a question takes "picture": a report shows its picture in place')
         if fields:
             assignments = ", ".join(f"{key} = %s" for key in fields)
+            values = [_jsonb(value) if key == "links" else value for key, value in fields.items()]
             conn.execute(
                 f"UPDATE entries SET {assignments}, updated_at = now() WHERE id = %s",
-                (*fields.values(), entry_id),
+                (*values, entry_id),
             )
         body: dict[str, Any] = {"fields": sorted(fields)}
         if fields:

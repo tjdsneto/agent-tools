@@ -70,7 +70,7 @@ so the answer goes back to the Improve round that requested it.
     agt inbox wait at-q42 --after N
 
 For an ana question opened with `--script autopilot --agent <name> --item <id>`,
-More info, Simplify, and Follow up save messages for the next run. Read the
+More info, Simplify, and Ask follow up save messages for the next run. Read the
 entry with `agt inbox get <id>`, process `thread` events of type `followup`
 with a `seq` greater than the last handled sequence, and record the latest
 handled sequence. Use `agt inbox update` for a clarification of the original
@@ -124,7 +124,7 @@ Screenshots, recordings and sound go with the entry, not inside `html`. `--attac
     printf '%s' '{"title":"Login fixed","html":"<p>Before and after:</p><img src=\"artifact:before.png\"> {{artifact:after.png}} {{artifact:walkthrough}}"}' \
       | agt inbox post --script ana --attach shots/before.png --attach after.png=/tmp/run/2.png --embed walkthrough=https://youtu.be/dQw4w9WgXcQ
 
-In the page, `src="artifact:NAME"` (also `href`, `poster`) becomes the stored file's address, and `{{artifact:NAME}}` becomes the right element: an image, a video or audio player with controls, a clickable text-viewer button, or the embed's player with a link to open it on the site (a sandboxed frame can stop some players playing inline). In `summary` and `detail` Markdown, `[label](artifact:NAME)` and `{{artifact:NAME}}` resolve to stored artifacts too; clicking an attached text file opens a bounded in-entry viewer on the same page without navigating away. Unmentioned text attachments appear under Attached files. An entry with non-text artifacts and no `html` shows them all in order. A name that is not attached shows as `[missing artifact: NAME]`. Attaching a name again replaces that file.
+In the page, `src="artifact:NAME"` (also `href`, `poster`) becomes the stored file's address, and `{{artifact:NAME}}` becomes the right element: an image, a video or audio player with controls, a clickable text-viewer button, or the embed's player with a link to open it on the site (a sandboxed frame can stop some players playing inline). In `summary` and `detail` Markdown, `[label](artifact:NAME)` and `{{artifact:NAME}}` resolve to stored artifacts too; clicking an attached text file opens a bounded in-entry viewer on the same page without navigating away. Each file shows once, where `![caption](artifact:NAME)` or the page's html puts it. A file nothing places (for a picture, clip or sound, a link does not count) shows open right above the answer with its name, and `ask`, `post` and `update` warn about each picture, clip or sound left that way (`media_not_placed`). A hosted player shows above the answer by itself; when the entry has a page, put it there with `{{artifact:NAME}}`, or it is only a link and the commands warn about it too. A name that is not attached shows as `[missing artifact: NAME]`. Attaching a name again replaces that file.
 
 Allowed: png, jpg, gif, webp, mp4, m4v, mov, webm, mp3, m4a, wav, ogg, oga, opus, plus UTF-8 text files (txt, md, markdown, json, jsonl, csv, tsv, log, diff, patch, yaml, yml, toml, ini, cfg, conf, py, js, mjs, ts, sh, sql, xml, css). Media files must match their header signature so a renamed text file is refused; text files must be valid UTF-8 with no NUL bytes. At most 50 MB a media file, 2 MB a text file (the in-entry viewer shows a bounded 256 KB preview), and 100 MB an entry; host anything bigger and embed it. A refused file is a usage error (exit 1) that names the file and the limit, and nothing is created. Only paths given to `--attach` are read: a path in the request JSON is ignored, and the server reads artifacts by entry and name only, never from disk. Artifacts are deleted with the `html`, 90 days after the entry closes.
 
@@ -143,7 +143,7 @@ Allowed: png, jpg, gif, webp, mp4, m4v, mov, webm, mp3, m4a, wav, ogg, oga, opus
 
 `agt inbox serve` also listens on `127.0.0.1:8797` (the feed) and `127.0.0.1:8798` (the HTML frame). On the tailnet those are `https://<machine>.ts.net:8444` and `:8445`. A page opened on `127.0.0.1` or `localhost` takes its frame from `127.0.0.1:8798` even when `INBOX_FRAME_ORIGIN` names the tailnet one. Port 443 is not used: it is the existing public Funnel. `8787` is the chrome bridge and `8788` is another local service.
 
-A browser on this machine can open the localhost URL directly. A request that carries `Tailscale-User-Login` must start with `tjdsneto@`, otherwise it is 403. The LaunchAgent does not set `INBOX_ALLOW_INSECURE`. The frame is a different origin, sandboxed to scripts and popups, and labelled reference only. Links in it open in a new tab. It cannot submit an answer: a POST must come from the feed's own origin (`Origin` / `Sec-Fetch-Site`), and the `Host` must be localhost or the tailnet name.
+A browser on this machine can open the localhost URL directly. A request that carries `Tailscale-User-Login` must start with `tjdsneto@`, otherwise it is 403. The LaunchAgent does not set `INBOX_ALLOW_INSECURE`. The frame is a different origin, sandboxed to scripts and popups. Links in it open in a new tab. It cannot submit an answer: a POST must come from the feed's own origin (`Origin` / `Sec-Fetch-Site`), and the `Host` must be localhost or the tailnet name.
 
 ## Delivery
 

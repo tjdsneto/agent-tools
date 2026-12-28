@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
 import psycopg
+from markdown_it import MarkdownIt
 from psycopg.types.json import Jsonb
 
 from agent_inbox.errors import ValidationError
@@ -382,11 +383,70 @@ _PLACEHOLDER = re.compile(r"\{\{\s*artifact:([^}\s]+)\s*\}\}")
 _ATTRIBUTE = re.compile(r"""(\b(?:src|href|poster)\s*=\s*)(["'])artifact:([^"']+)\2""", re.IGNORECASE)
 
 
+TEXT_FIELDS = ("summary", "digest", "context", "detail")
+_MENTION = re.compile(r"\bartifact:([A-Za-z0-9][A-Za-z0-9._-]{0,99})")
+_MD_PARSER = MarkdownIt("commonmark", {"html": False}).enable("table").enable("strikethrough")
+
+
+MEDIA = ("image", "video", "audio")
+
+
+def _in_markdown(text: str) -> tuple[set[str], set[str]]:
+    """The names a Markdown field draws with `![caption](artifact:NAME)`, and all it draws, links or names.
+
+    Parsed as the page renders it, so one inside a code span, or inside another link's text, does not count."""
+    drawn: set[str] = set()
+    named: set[str] = set()
+    if "artifact:" not in text:
+        return drawn, named
+    for token in _MD_PARSER.parse(text):
+        depth = 0
+        for child in token.children or []:
+            if child.type == "text" and not depth:
+                named.update(_MENTION.findall(child.content))
+                continue
+            depth += {"link_open": 1, "link_close": -1}.get(child.type, 0)
+            target = str(child.attrGet({"image": "src", "link_open": "href"}.get(child.type, "")) or "")
+            if target.startswith("artifact:"):
+                (drawn if child.type == "image" else named).add(target[len("artifact:"):])
+    return drawn, named | drawn
+
+
+def in_html(page: str) -> set[str]:
+    """The names render() resolves in an html page. One named only in a script is not among them."""
+    return {m.group(3) for m in _ATTRIBUTE.finditer(page)} | set(_PLACEHOLDER.findall(page))
+
+
+def unplaced(entry: dict, items: list[dict], page: str | None = None) -> list[dict]:
+    """The files that no text of the entry, no reply and no html page puts anywhere (0191 R-4).
+
+    A link shows nothing, so a picture, clip or sound is placed only where the text draws it or the html
+    page has it. A text file is a link wherever it is, so any mention places it. The text can only link a
+    hosted player: with no html page the frame shows every one, and with a page any mention places it. The
+    entry page shows the rest open above the answer, and the CLI warns the asker about them. page is the
+    entry's current html page."""
+    drawn = in_html(page or "")
+    named = set(drawn)
+    for field in TEXT_FIELDS:
+        shows, mentions = _in_markdown(entry.get(field) or "")
+        drawn |= shows
+        named |= mentions
+    for event in entry.get("thread") or []:
+        if event.get("type") == "reply":
+            named.update(_MENTION.findall(event.get("text") or ""))
+    placed = {kind: drawn for kind in MEDIA} | ({} if page else {"embed": set()})
+    return [item for item in items if item["name"] not in placed.get(item.get("kind"), named)]
+
+
+def players(entry_id: str, items: list[dict]) -> str:
+    """The frame's page for an entry with no html of its own: its hosted players. The entry page draws
+    every other kind of file itself."""
+    return "\n".join(_element(entry_id, item) for item in items if item["kind"] == "embed")
+
+
 def render(page: str, entry_id: str, items: list[dict]) -> str:
-    """The page with artifact references resolved. With no page, every artifact in order."""
+    """The page with artifact references resolved."""
     by_name = {item["name"]: item for item in items}
-    if not page.strip():
-        return "\n".join(_element(entry_id, item) for item in items)
 
     def placeholder(m: re.Match) -> str:
         item = by_name.get(m.group(1))

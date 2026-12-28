@@ -183,7 +183,12 @@ class FrameHandler(BaseHTTPRequestHandler):
         except NotFoundError:
             self._bytes(404, b"not found")
             return
-        page = artifacts.render(store.current_html(entry) or "", entry["id"], entry.get("artifacts") or [])
+        items = entry.get("artifacts") or []
+        html = store.current_html(entry)
+        page = (
+            artifacts.render(html, entry["id"], items) if html
+            else artifacts.players(entry["id"], artifacts.unplaced(entry, items))
+        )
         payload = _document(page, bridged(entry))
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

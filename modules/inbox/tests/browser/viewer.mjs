@@ -50,7 +50,7 @@ await loaded;
 await sleep(500);
 
 await evaluate(
-	"(() => { window.__samePage = true; const c = document.querySelector('input[name=comment]');"
+	"(() => { window.__samePage = true; const c = document.querySelector('[name=comment]');"
 	+ " if (c) { c.value = 'draft comment'; c.dispatchEvent(new Event('input', {bubbles: true})); } })()",
 );
 const hrefBefore = await evaluate("location.href");
@@ -86,7 +86,7 @@ await sleep(150);
 const closed = await evaluate(
 	"(() => {"
 	+ " const d = document.querySelector('dialog.viewer');"
-	+ " const c = document.querySelector('input[name=comment]');"
+	+ " const c = document.querySelector('[name=comment]');"
 	+ " return {"
 	+ "  open: Boolean(d && d.open),"
 	+ "  href: location.href, samePage: window.__samePage === true,"
@@ -104,8 +104,6 @@ if (hasFrame) {
 		"(() => { const d = document.querySelector('dialog.viewer');"
 		+ " if (d) { d.querySelector('.viewer-name').textContent = ''; d.querySelector('.viewer-text').textContent = ''; } })()",
 	);
-	// On a phone an open question's picture sits in a closed Background; open it as a person would.
-	await evaluate("(() => { const bg = document.querySelector('details.bg'); if (bg && !bg.open) bg.querySelector('summary').click(); })()");
 	let frameReady = false;
 	for (let i = 0; i < 50 && !frameReady; i++) {
 		frameReady = await evaluate(

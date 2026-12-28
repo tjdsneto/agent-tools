@@ -1,0 +1,27 @@
+{
+  "title": "Round pass (0635): accept 'direction' for note R1-15?",
+  "summary": "Issue 0635, the refine loop's round pass, passes every check but one and cannot ship until you decide it. The check expects one note from the first refine run to be called a brief gap; two replays call it a creative choice, because nothing the pass reads says what OptinMonster does. I recommend accepting that and filing a product-description library entry separately.",
+  "context": "**What the work is.** The *refine loop* re-makes a film over many rounds. In each round, AI graders (one per craft area: generated footage, motion, sound, creativity, brief conformance…) write notes on the current version. Each note has a *kind*:\n\n- **defect**: an execution error, sent back to the film to fix;\n- **direction**: a creative option, offered but never forced;\n- **brief**: the problem comes from what the brief or the brand library lacked or got wrong, so it goes back to the brief, not the film;\n- **process** and **none**: notes about the run itself, or no problem.\n\nIssue 0635 adds one text-only AI step per round, the *round pass*. It merges notes from several graders that describe one problem, flags brief gaps, and confirms each defect or relaxes it to direction. A new stop rule then keeps the film in the loop only while a major, visible defect stands. You designed this on Dec 22 and confirmed it on Dec 23.\n\n**The check that failed.** Check E-4 replays the pass on the first real refine run (Dec 19: an OptinMonster cinematic brand film, 15 versions). It expects round 1's note **R1-15** to come out as `brief`. R1-15, from the creativity grader: *\"The payoff leaves the lit-windows device behind for a generic reaction close-up and then a logo card. The 'visit into a hello' is never shown, and the windows don't come back.\"* When you graded that round on Dec 22, your mark on it made it a brief gap: *\"OptinMonster isn't so much about making the visitor stay.\"*\n\n**What the pass said.** Two separate replays (the worker's and the reviewer's) both answered `direction`, with this reason: *\"The plan returns to the first woman on purpose rather than to the windows, and showing the hello is a different idea the brief does not ask for.\"* It grouped R1-15 with R1-17, another note about the same unshown payoff. E-4 wants R1-17 to stay `direction`. The other 10 notes E-4 names all came out as expected.",
+  "detail": "**If you do nothing:** 0635 waits with you, the pass and the new stop rule do not ship, and issue 0595 (what a round sends back to the film), which builds on this pass, waits too.\n\n**What each answer leads to:**\n\n- Accepting `direction` means someone other than the worker revises E-4's expectation for R1-15 and freezes the check again. The item goes back to review and ships as built.\n- Keeping E-4 means 0635 waits for a library entry that describes the product (outside 0635's scope). Then the replay runs again, about $4.60 for 15 rounds, and the check is read again. The pass may still not flag R1-15, since the brief's own framing stays the same.\n\n**Technical:** every other check passed (stop-rule tests, runner tests, the replay changing nothing in the run record, the spec, typecheck, 3720 tests). Replay evidence is in the item's Work and Review sections.",
+  "control": {
+    "type": "choice",
+    "options": [
+      {
+        "id": "accept-and-file",
+        "label": "Accept 'direction'; file a product entry",
+        "description": "The miss is in the inputs, not the pass: 0635 ships as built, and a separate item adds a 'what OptinMonster does' library entry.",
+        "recommended": true
+      },
+      {
+        "id": "accept",
+        "label": "Accept 'direction'; no follow-up",
+        "description": "0635 ships as built, and the library stays as it is."
+      },
+      {
+        "id": "keep-check",
+        "label": "Keep E-4; 0635 waits for the entry",
+        "description": "A library entry is added first, then the replay runs again and E-4 is read again."
+      }
+    ]
+  }
+}

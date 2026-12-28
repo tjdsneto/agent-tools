@@ -1,0 +1,10 @@
+{
+  "title": "Which of these 4 grader findings are real defects?",
+  "summary": "The keep-or-drop decision on two new video graders waits on your read. Below are four problems the graders reported in films we already know. Answer with the ids you judge real.",
+  "context": "The video engine grades its own films with graders: AI sessions that watch a film and list timed problems, called findings. Two new graders were tested against the ones in use. A new grader is kept only if it catches more known defects and raises no more false alarms. These findings match no known defect, so only you can say which are real; the rest count as false alarms.",
+  "detail": "Each finding has a still and a short clip attached above, named by its id.\n\n**M01** · concept-hook ad · 10.3–10.4 s  \nThe success window jumps in one frame from wide to small.\n\n**M02** · plant-shop film · 2.0–5.0 s  \nThe plant illustration is clipped by its own box: the top leaves are cut flat.\n\n**M15** · bakery film · 26.8–27.6 s  \nA shop-door bell rings over a close-up of the baker: no door or bell on screen.\n\n**M19** · mascot skit · 21.4–21.9 s  \nA chomp plays while the mascot only stands there.",
+  "control": {
+    "type": "text",
+    "size": "long"
+  }
+}
