@@ -49,7 +49,7 @@ import sys
 from pathlib import Path
 
 # The installed skill's scripts directory is symlinked to the repository.
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "modules" / "inbox" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "modules" / "inbox" / "src"))
 from agent_inbox.clarity import LIMITS, measure
 
 

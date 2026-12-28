@@ -1183,6 +1183,41 @@ def test_prefixed_replacement_guards_a_legacy_removal(w):
     assert (legacy / "beta").is_symlink(), out
 
 
+def test_grouped_agent_tools_skills_install_adopt_and_retarget(w):
+    import shutil
+
+    shutil.rmtree(w["root"] / "skills/alpha")
+    (w["root"] / "skills/meta/alpha").mkdir(parents=True)
+    (w["root"] / "skills/meta/alpha/SKILL.md").write_text("---\nname: alpha\n---\nalpha\n")
+    (w["root"] / "skills/inbox/inbox").mkdir(parents=True)
+    (w["root"] / "skills/inbox/inbox/SKILL.md").write_text("---\nname: inbox\n---\ninbox\n")
+    (w["root"] / "manifest.toml").write_text(
+        '[skills]\nprefix = "agt"\n'
+        '[harness.claude]\nskill_root = "~/.claude/skills"\nskill_name = "folder"\n'
+        '[harness.codex]\nskill_root = "~/.codex/skills"\n'
+        '[skill.alpha]\nfamily = "meta"\nengines = ["claude", "codex"]\n'
+        '[skill.inbox]\nfamily = "inbox"\nengines = ["claude"]\n'
+    )
+    write_config(w, 'harnesses = ["claude", "codex"]\n')
+
+    # Old unledgered links (flat skills/inbox before grouping, plus grouped skills/meta/alpha).
+    claude = w["home"] / ".claude/skills"
+    claude.mkdir(parents=True)
+    os.symlink(w["root"] / "skills/inbox", claude / "agt:inbox")
+    os.symlink(w["root"] / "skills/meta/alpha", claude / "agt:alpha")
+
+    code, out, err = run(w)
+    assert code == 0, err
+    assert os.readlink(claude / "agt:inbox") == str(w["root"] / "skills/inbox/inbox")
+    assert os.readlink(claude / "agt:alpha") == str(w["root"] / "skills/meta/alpha")
+    assert (w["home"] / ".codex/skills/agt:alpha/SKILL.md").is_file()
+    assert not os.path.lexists(w["home"] / ".claude/skills/alpha")
+
+    # Second run is noop for all three links.
+    code, out, err = run(w)
+    assert code == 0 and kinds(out) == ["noop"] * 3, out
+
+
 if __name__ == "__main__":
     failed = 0
     for name, test in list(globals().items()):

@@ -6,7 +6,7 @@ Agents and skills call `bin/agent-say`, block until the user responds (or a wait
 
 **Design spec:** [`docs/superpowers/specs/2026-09-25-agent-say-design.md`](docs/superpowers/specs/2026-09-25-agent-say-design.md)
 
-**Skill:** [`skills/agent-say`](~/projects/agent-tools/skills/agent-say/SKILL.md) in this repo — when to call, payload shape, how to branch on the result.
+**Skill:** [`skills/agent/agent-say`](~/projects/agent-tools/skills/agent/agent-say/SKILL.md) in this repo — when to call, payload shape, how to branch on the result.
 
 ## Install
 

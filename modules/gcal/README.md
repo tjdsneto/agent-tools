@@ -2,7 +2,7 @@
 
 Gives an agent, and anything outside an agent session (cron, headless briefings), visibility into several Google calendars at once: a personal account and a work account, say, merged into one agenda. Calendar connectors built into chat apps usually reach one account, and only inside a session.
 
-**Skill:** [`skills/gcal`](../../skills/gcal/SKILL.md) — how an agent should use it.
+**Skill:** [`skills/google/gcal`](../../skills/google/gcal/SKILL.md) — how an agent should use it.
 
 `gcal`, `agt gcal` and `modules/gcal/bin/gcal` are the same command. It needs Python 3.11 or later (for `tomllib`; the pins were resolved on 3.14) and the Google client libraries in `requirements.txt`, installed into `modules/gcal/.venv`. `install.sh` builds that venv; `bin/gcal` also rebuilds it whenever the Google libraries stop importing, because a Homebrew Python upgrade leaves a venv's `python` symlink dangling and cron would otherwise fail cryptically.
 

@@ -25,6 +25,6 @@ def test_core_text_is_none_for_invalid_utf8(tmp_path, monkeypatch):
 def test_default_path_is_the_skill_core(monkeypatch):
     monkeypatch.delenv("AGENT_REGISTRY_CONVERSATION_CORE", raising=False)
     path = conversation.default_path()
-    assert path.parts[-3:] == ("skills", "conversation", "CORE.md")
+    assert path.parts[-4:] == ("skills", "talk", "conversation", "CORE.md")
     assert path.exists()
     assert conversation.core_text() == path.read_text(encoding="utf-8").strip()

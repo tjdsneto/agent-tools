@@ -291,12 +291,27 @@ def group_by_name(occurrences: list[dict]) -> list[dict]:
     return skills
 
 
+def _find_source_dir(name: str, skills_dir: Path) -> Path | None:
+    """Return the source skill folder under skills_dir (flat or <family>/<name>), or None."""
+    if (skills_dir / name / "SKILL.md").is_file():
+        return skills_dir / name
+    if not skills_dir.is_dir():
+        return None
+    for entry in sorted(skills_dir.iterdir()):
+        if entry.name.startswith(".") or not entry.is_dir() or (entry / "SKILL.md").is_file():
+            continue
+        candidate = entry / name
+        if (candidate / "SKILL.md").is_file():
+            return candidate
+    return None
+
+
 def source_name(name: str, skills_dir: Path) -> str:
     """name, or name without a leading <prefix>: or <prefix>- when only that is a source skill."""
-    if (skills_dir / name / "SKILL.md").is_file():
+    if _find_source_dir(name, skills_dir) is not None:
         return name
     for i, ch in enumerate(name):
-        if ch in ":-" and i and (skills_dir / name[i + 1 :] / "SKILL.md").is_file():
+        if ch in ":-" and i and _find_source_dir(name[i + 1 :], skills_dir) is not None:
             return name[i + 1 :]
         if ch == ":":
             break
@@ -337,7 +352,7 @@ def enrich_provenance(
     skills_dir = (tools_root / "skills") if tools_root else AGENT_TOOLS_SKILLS
     for s in skills:
         name = source_name(s["name"], skills_dir)
-        proposed_dir = skills_dir / name
+        proposed_dir = _find_source_dir(name, skills_dir) or (skills_dir / name)
         proposed = None
         proposed_fp = None
         if (proposed_dir / "SKILL.md").is_file():

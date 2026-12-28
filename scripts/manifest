@@ -223,12 +223,43 @@ def cmd_check(m):
             elif not harnesses[harness].get("skill_root"):
                 errors.append(f"[skill.{s}]: harness {harness} has no skill_root")
 
-    on_disk = {d for d in os.listdir(os.path.join(ROOT, "skills"))
-               if os.path.isfile(os.path.join(ROOT, "skills", d, "SKILL.md"))}
-    for s in sorted(on_disk - skills):
-        errors.append(f"skills/{s} is not in manifest.toml")
-    for s in sorted(skills - on_disk):
-        errors.append(f"[skill.{s}] has no skills/{s}/SKILL.md")
+    skills_root = os.path.join(ROOT, "skills")
+    on_disk: dict[str, str] = {}
+    for entry in sorted(os.listdir(skills_root)):
+        if entry.startswith("."):
+            continue
+        entry_path = os.path.join(skills_root, entry)
+        if not os.path.isdir(entry_path):
+            continue
+        if os.path.isfile(os.path.join(entry_path, "SKILL.md")):
+            errors.append(f"skills/{entry} must live under a family folder (skills/<family>/{entry})")
+            continue
+        for sub in sorted(os.listdir(entry_path)):
+            if sub.startswith("."):
+                continue
+            sub_path = os.path.join(entry_path, sub)
+            if os.path.isfile(os.path.join(sub_path, "SKILL.md")):
+                if sub in on_disk:
+                    errors.append(
+                        f"skill {sub} appears in multiple family folders: {on_disk[sub]} and {entry}"
+                    )
+                else:
+                    on_disk[sub] = entry
+
+    for s in sorted(set(on_disk) - skills):
+        errors.append(f"skills/{on_disk[s]}/{s} is not in manifest.toml")
+    for s in sorted(skills - set(on_disk)):
+        fam = m["skill"][s].get("family")
+        expected = f"skills/{fam}/{s}/SKILL.md" if fam else f"skills/<family>/{s}/SKILL.md"
+        errors.append(f"[skill.{s}] has no {expected}")
+    for s in sorted(skills & set(on_disk)):
+        fam = m["skill"][s].get("family")
+        if not isinstance(fam, str) or not fam:
+            errors.append(f"[skill.{s}]: missing family (on disk at skills/{on_disk[s]}/{s})")
+        elif fam != on_disk[s]:
+            errors.append(
+                f"[skill.{s}]: family is {fam!r} in manifest.toml, but on disk at skills/{on_disk[s]}/{s}"
+            )
 
     with open(os.path.join(ROOT, "agt", "agt")) as f:
         agt = f.read()

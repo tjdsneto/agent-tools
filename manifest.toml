@@ -532,133 +532,176 @@ summary = "Audits one skill for drift (contradictions, duplicated rules, step-nu
 skills = ["audit-skill"]
 works_in = "C Cu Cx Ag Dsh"
 
-# --- Skills: which engines' skill dirs install.sh links each into.
+# --- Skills: which family folder holds each skill, and which engines' skill dirs install.sh links it into.
 
 [skill.session-awareness]
+family = "session"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.claude-session-mngr]
+family = "session"
 engines = ["claude"]
 
 [skill.session-locate]
+family = "session"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.session-search]
+family = "session"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.conversation]
+family = "talk"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.probe]
+family = "talk"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.agent-inbox]
+family = "agent"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.inbox-craft]
+family = "inbox"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.inbox-reviews]
+family = "inbox"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.inbox]
+family = "inbox"
 engines = ["hermes"]
 
 [skill.agent-say]
+family = "agent"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.agent-read]
+family = "agent"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.recover-pasted-files]
+family = "act"
 engines = ["claude"]
 
 [skill.chrome-as-me]
+family = "browser"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.bookmarks]
+family = "browser"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.chrome-bridge]
+family = "browser"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.whatsapp]
+family = "media"
 engines = ["claude", "cursor", "codex", "hermes", "agy", "dsh"]
 
 [skill.gmail]
+family = "google"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.gcal]
+family = "google"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.drive]
+family = "google"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.opc]
+family = "act"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.session-waker]
+family = "session"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.check-usage]
+family = "meta"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.fresh-continuation]
+family = "session"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.chatgpt-handoff]
+family = "chatgpt"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.chatgpt-pickup]
+family = "chatgpt"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]   # ChatGPT on the Mac runs it through Codex
 
 [skill.closing-session-sweep]
+family = "session"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.end-session]
+family = "session"
 engines = ["claude", "cursor"]
 
 [skill.glue-miner]
+family = "meta"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.session-review]
+family = "session"
 engines = ["claude", "cursor"]
 
 [skill.tool-registry]
+family = "meta"
 engines = ["claude", "cursor", "agy", "dsh"]
 
 [skill.skill-manager]
+family = "meta"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.add-harness]
+family = "meta"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.parked-ideas]
+family = "act"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.download-video]
+family = "media"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.transcribe-video]
+family = "media"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.browser-use]
+family = "browser"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.sentry]
+family = "act"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.vendor-inspector]
+family = "act"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.grilling]
+family = "talk"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.grill-me]
+family = "talk"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.audit-skill]
+family = "meta"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]
 
 [skill.polish-prompt]
+family = "talk"
 engines = ["claude", "cursor", "codex", "agy", "dsh"]

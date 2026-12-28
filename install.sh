@@ -168,9 +168,9 @@ for pair in conduct:maestro-conduct patient-waiting:maestro-patient-waiting; do
 done
 # conversation overrides conduct's human-facing parts; warn (never fail) when upstream changed them.
 maestro_rc=0
-"$ROOT/skills/conversation/scripts/check-maestro" >/dev/null 2>&1 || maestro_rc=$?
+"$ROOT/skills/talk/conversation/scripts/check-maestro" >/dev/null 2>&1 || maestro_rc=$?
 case $maestro_rc in
-  1) echo "warning: maestro's conduct changed the parts conversation overrides; run skills/conversation/scripts/check-maestro" ;;
+  1) echo "warning: maestro's conduct changed the parts conversation overrides; run skills/talk/conversation/scripts/check-maestro" ;;
   2) echo "warning: maestro's conduct not found; conversation's override has nothing to check" ;;
 esac
 

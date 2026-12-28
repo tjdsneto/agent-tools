@@ -2,7 +2,7 @@
 
 Runs the 1Password CLI through one long-lived tmux shell, so an agent's short-lived shells can read a secret after one approval per 1Password cache window instead of stalling on a biometric prompt they cannot answer. An opt-in `op` shim routes plain `op` reads through it, for callers that were never taught about `opc`.
 
-**Skill:** [`skills/opc`](../../skills/opc/SKILL.md) — the why, the shim's rules, the loop brakes, the security notes and the gotchas.
+**Skill:** [`skills/act/opc`](../../skills/act/opc/SKILL.md) — the why, the shim's rules, the loop brakes, the security notes and the gotchas.
 
 ## Files
 

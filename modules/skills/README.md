@@ -1,6 +1,6 @@
 # agt skills
 
-Links skills into every harness this machine enabled: agent-tools' own `skills/` first, then each folder the user declares. Each link is one directory symlink, `<skill_root>/<name> -> <source>/<name>`, so a skill's `references/`, `scripts/` and other files come along with it. Edits in a source are live.
+Links skills into every harness this machine enabled: agent-tools' own `skills/` (grouped under `skills/<family>/<name>/`) first, then each folder the user declares. Each link is one directory symlink, `<skill_root>/<name> -> <source>/<name>`, so a skill's `references/`, `scripts/` and other files come along with it. Edits in a source are live.
 
 ```
 agt skills install [--dry-run]   # link, retarget and clean up; --dry-run prints the plan and changes nothing

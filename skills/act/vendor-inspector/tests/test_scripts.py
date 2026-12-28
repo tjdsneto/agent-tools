@@ -1,4 +1,4 @@
-"""Tests for vendor-inspector's scripts. Run: python3 skills/vendor-inspector/tests/test_scripts.py -v"""
+"""Tests for vendor-inspector's scripts. Run: python3 skills/act/vendor-inspector/tests/test_scripts.py -v"""
 import subprocess
 import tempfile
 import unittest

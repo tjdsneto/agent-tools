@@ -10,7 +10,7 @@ import pytest
 from agent_inbox.clarity import measure
 
 
-CHECKER = Path(__file__).resolve().parents[3] / "skills/agent-inbox/scripts/check-ask-clarity"
+CHECKER = Path(__file__).resolve().parents[3] / "skills/agent/agent-inbox/scripts/check-ask-clarity"
 CONTEXT = (
     "The team is deciding how to finish the work. The current version is ready to try, and "
     "the decision affects whether the team can proceed this week or needs another round."

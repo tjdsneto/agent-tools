@@ -2,7 +2,7 @@
 
 Inventories Google Drive accounts mounted on the Mac by Google Drive for Desktop, under a strict propose → decide → execute model. **v1 is read-only inventory**: it never writes to the mount.
 
-**Skill:** [`skills/drive`](../../skills/drive/SKILL.md) — how an agent should use it.
+**Skill:** [`skills/google/drive`](../../skills/google/drive/SKILL.md) — how an agent should use it.
 
 `drive`, `agt drive` and `modules/drive/bin/drive` are the same command. Standard library only: it runs on system `python3` (3.11 or later, for `tomllib`); only `drive test` needs `pytest`.
 

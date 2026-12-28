@@ -164,7 +164,7 @@ def recover_context(entry: dict) -> dict[str, Any]:
     return ctx
 
 
-_CRAFT_SKILL = Path(__file__).resolve().parents[4] / "skills" / "inbox-craft" / "SKILL.md"
+_CRAFT_SKILL = Path(__file__).resolve().parents[4] / "skills" / "inbox" / "inbox-craft" / "SKILL.md"
 
 
 def _improve_guidance() -> str:

@@ -22,7 +22,7 @@ Real changes go through `actions.py` with an explicit `--apply` and a named targ
 | `skill_fs.py` | Path-safe skill dir tree + file read for the detail page |
 | `refresh.sh` | Debounced regenerate (button / WatchPaths / interval) |
 | `web/` | React SPA: Review, detalhe de skill, inventário por harness e placeholders Learning/Evals |
-| `../../skills/skill-manager/` | Agent skill — apply inventory/group/uninstall changes (UI is draft only) |
+| `../../skills/meta/skill-manager/` | Agent skill — apply inventory/group/uninstall changes (UI is draft only) |
 | `regenerate.sh` | inventory → classify → build |
 | `launchd/com.tjdsneto.skill-manager-refresh.plist` | WatchPaths on skill roots + 30m `StartInterval` |
 | `out/` | Generated artifacts (gitignored) |

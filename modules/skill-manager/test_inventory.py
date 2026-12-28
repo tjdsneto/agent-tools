@@ -127,6 +127,14 @@ class PrefixedSkills(unittest.TestCase):
         prov = self.provenance("kept", self.walk())
         self.assertEqual([d["vs_canonical"] for d in prov["destinations"]], ["current"])
 
+    def test_grouped_family_source_proposes_canonical(self):
+        grouped = self.tools / "skills" / "meta" / "grouped"
+        grouped.mkdir(parents=True)
+        (grouped / "SKILL.md").write_text("---\nname: grouped\ndescription: d\n---\nbody\n")
+        found = self.provenance("agt:grouped")["proposed_canonical"]
+        self.assertIsNotNone(found)
+        self.assertEqual(found["path"], str(grouped.resolve()))
+
 
 if __name__ == "__main__":
     unittest.main()

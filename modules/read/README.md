@@ -8,7 +8,7 @@ This is **not** an interrupt/ask modal — that remains `agent-ping`. agent-read
 
 **Design spec:** [`docs/superpowers/specs/2026-09-24-agent-read-design.md`](docs/superpowers/specs/2026-09-24-agent-read-design.md)
 
-**Skill:** [`skills/agent-read`](~/projects/agent-tools/skills/agent-read/SKILL.md) in this repo — when to call, how to pass text/file, how to branch on the result.
+**Skill:** [`skills/agent/agent-read`](~/projects/agent-tools/skills/agent/agent-read/SKILL.md) in this repo — when to call, how to pass text/file, how to branch on the result.
 
 ## Prerequisites
 
