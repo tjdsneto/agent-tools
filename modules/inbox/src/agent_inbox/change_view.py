@@ -56,9 +56,11 @@ def stats(summary: changes.Summary) -> str:
     )
 
 
-def change_url(entry_id: str, commit: str | None = None) -> str:
+def change_url(entry_id: str, commit: str | None = None, keep: dict | None = None) -> str:
+    """The Changes tab, or one commit on it. keep is the list's view (web._view), so the pane and Next stay in it."""
+    query = {**(keep or {}), **({"commit": commit} if commit else {})}
     base = f"/e/{quote(entry_id)}/change"
-    return f"{base}?{urlencode({'commit': commit})}" if commit else base
+    return f"{base}?{urlencode(query)}" if query else base
 
 
 def header(entry_id: str, change: dict, summary: changes.Summary, *, view_link: bool = True) -> str:
@@ -249,15 +251,17 @@ def file_html(index: int, f: changes.FileDiff, *, commenting: bool, open_: bool 
     return f'<details class="df" id="f-{index}"{attrs}{opened}>{head}{body}</details>'
 
 
-def _commits(entry_id: str, summary: changes.Summary, commit: str | None, ago: Callable[[object], str]) -> str:
+def _commits(
+    entry_id: str, summary: changes.Summary, commit: str | None, ago: Callable[[object], str], keep: dict | None = None,
+) -> str:
     items = [
-        f'<li class="{"on" if not commit else ""}"><a href="{esc(change_url(entry_id))}">All changes</a>'
+        f'<li class="{"on" if not commit else ""}"><a href="{esc(change_url(entry_id, keep=keep))}">All changes</a>'
         f'<span class="chg-ago">{_many(len(summary.files), "file")}</span></li>'
     ]
     for c in summary.commits:
         on = ' class="on"' if c.sha == commit else ""
         items.append(
-            f'<li{on}><a href="{esc(change_url(entry_id, c.sha))}"><code>{esc(c.short)}</code> {esc(c.subject)}</a>'
+            f'<li{on}><a href="{esc(change_url(entry_id, c.sha, keep))}"><code>{esc(c.short)}</code> {esc(c.subject)}</a>'
             f'<span class="chg-ago">{esc(ago(c.when))}</span></li>'
         )
     return f'<h2 class="chg-h">Commits</h2><ol class="chg-commits">{"".join(items)}</ol>'
@@ -335,24 +339,39 @@ def file_tree(diff: changes.Diff) -> str:
     )
 
 
+def tabs(entry_id: str, current: str, summary: changes.Summary, keep: dict | None = None) -> str:
+    """The entry's two tabs, Entry and Changes, like a pull request's Conversation and Files changed.
+    Changes carries the changed-file count while the change can still be read. Both keep the list's view."""
+    count = ""
+    if not (summary.missing or summary.base_missing):
+        count = f' <span class="etab-n">{len(summary.files)}</span>'
+    on = ' aria-current="page"'
+    entry_href = f"/e/{quote(entry_id)}" + (f"?{urlencode(keep)}" if keep else "")
+    return (
+        f'<nav class="etabs" aria-label="Entry views">'
+        f'<a href="{esc(entry_href)}"{on if current == "entry" else ""}>Entry</a>'
+        f'<a href="{esc(change_url(entry_id, keep=keep))}"{on if current == "changes" else ""}>Changes{count}</a></nav>'
+    )
+
+
 VIEWS = (("unified", "Unified"), ("split", "Split"))
 
 
-def view_url(entry_id: str, commit: str | None, **params: str) -> str:
-    query = {"commit": commit} if commit else {}
+def view_url(entry_id: str, commit: str | None, keep: dict | None = None, **params: str) -> str:
+    query = {**(keep or {}), **({"commit": commit} if commit else {})}
     query.update(params)
     return f"/e/{quote(entry_id)}/change?{urlencode(query)}"
 
 
-def tools(entry_id: str, commit: str | None, view: str, files_open: bool) -> str:
+def tools(entry_id: str, commit: str | None, view: str, files_open: bool, keep: dict | None = None) -> str:
     """The Unified / Split switch and, on a wide screen, the button that shows or hides the file tree."""
     on = ' aria-current="true"'
     links = "".join(
-        f'<a href="{esc(view_url(entry_id, commit, view=value))}"{on if value == view else ""}>{label}</a>'
+        f'<a href="{esc(view_url(entry_id, commit, keep, view=value))}"{on if value == view else ""}>{label}</a>'
         for value, label in VIEWS
     )
     toggle = (
-        f'<a class="ft-toggle" href="{esc(view_url(entry_id, commit, files="closed" if files_open else "open"))}" '
+        f'<a class="ft-toggle" href="{esc(view_url(entry_id, commit, keep, files="closed" if files_open else "open"))}" '
         f'role="button" aria-controls="ftree" aria-expanded="{"true" if files_open else "false"}">{FILES_ICON}Files</a>'
     )
     return f'<div class="chg-tools">{toggle}<nav class="dview" aria-label="Diff layout">{links}</nav></div>'
@@ -384,20 +403,17 @@ def comment_list(entry_id: str, comments: list[dict]) -> str:
 def body(
     entry: dict, summary: changes.Summary, diff: changes.Diff | None, *, commit: str | None,
     comments: list[dict], commenting: bool, ago: Callable[[object], str], answer_form: str,
-    view: str = "unified", files_open: bool = True,
+    view: str = "unified", files_open: bool = True, keep: dict | None = None,
 ) -> str:
-    """The diff page: the header, the commits, the files and their diffs, then the answer."""
+    """The entry's Changes tab, under its title and tabs: the commits, the files and their diffs, then
+    the answer. A change whose commits are gone shows the header with its notice instead.
+    keep is the list's view, which every link here keeps."""
     change, entry_id = entry["change"], entry["id"]
-    parts = [
-        f'<h1 class="title">{esc(entry["title"])}</h1>',
-        header(entry_id, change, summary, view_link=False),
-    ]
     if summary.missing or summary.base_missing or diff is None:
-        return "".join(parts) + answer_form
+        return header(entry_id, change, summary, view_link=False) + answer_form
     if not summary.commits:
-        parts.append('<p class="notice">No changes on this branch.</p>')
-        return "".join(parts) + answer_form
-    parts.append(_commits(entry_id, summary, commit, ago))
+        return '<p class="notice">No changes on this branch.</p>' + answer_form
+    parts = [_commits(entry_id, summary, commit, ago, keep)]
     if commit:
         picked = next((c for c in summary.commits if c.sha == commit), None)
         subject = f" · {esc(picked.subject)}" if picked else ""
@@ -406,7 +422,7 @@ def body(
         heading = (
             f'<h2 class="chg-h chg-view">All changes on <code>{esc(change["branch"])}</code> since <code>{esc(change["base"])}</code></h2>'
         )
-    parts.append(f'<div class="chg-viewbar">{heading}{tools(entry_id, commit, view, files_open)}</div>')
+    parts.append(f'<div class="chg-viewbar">{heading}{tools(entry_id, commit, view, files_open, keep)}</div>')
     big = diff.changed_lines > changes.BIG_DIFF_LINES
     split = view == "split"
     diffs = [f'<div class="chg-flist">{_files(diff)}</div>']

@@ -134,6 +134,22 @@ await width(1280);
 await reload();
 const closedAfterReload = await evaluate("document.querySelector('.chg-body').classList.contains('ft-off')");
 
+// 0194: the Changes tab starts with the feed list hidden; List opens it, for this tab only.
+const PANE = "({collapsed: document.body.classList.contains('pane-collapsed'), pane: !!document.getElementById('inbox-pane').getClientRects().length,"
+	+ " tab: document.querySelector('.etabs [aria-current]').textContent.trim().split(/\\s/)[0],"
+	+ " changesKey: localStorage.getItem('inbox-pane-changes'), entryKey: localStorage.getItem('inbox-pane')})";
+const paneAtOpen = await evaluate(PANE);
+await evaluate("document.querySelector('.pane-toggle').click()");
+await sleep(100);
+const paneOpened = await evaluate(PANE);
+await reload();
+const paneAfterReload = await evaluate(PANE);
+// A store change offers the reload instead of reloading the diff under its reader.
+await evaluate("window.__kept = 1; if (!open) es.dispatchEvent(new MessageEvent('message')); es.dispatchEvent(new MessageEvent('message'))");
+await sleep(500);
+const storeChange = await evaluate("({kept: window.__kept === 1, offered: !document.getElementById('stale').hidden})");
+await evaluate("document.querySelector('.pane-toggle').click()");
+
 await open(url + "?view=unified");
 const unified = await cards();
 const unifiedTables = await evaluate("document.querySelectorAll('table.dt.sbs').length");
@@ -146,7 +162,8 @@ const phoneFit = await fit();
 
 console.log(JSON.stringify({
 	opened, shown, old5, new30, saved, split, splitIds, withCards, reloaded, treeTop, treeAtB,
-	closed, closedAfterReload, unified, unifiedTables, phone, phoneIds, phoneFit,
+	closed, closedAfterReload, paneAtOpen, paneOpened, paneAfterReload, storeChange,
+	unified, unifiedTables, phone, phoneIds, phoneFit,
 }));
 cleanup();
 process.exit(0);

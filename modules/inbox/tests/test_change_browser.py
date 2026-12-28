@@ -125,6 +125,11 @@ def test_comments_on_both_sides_of_the_split_view_show_in_both_views(conn, monke
     assert data["treeTop"] == ["f-1", "location"] and data["treeAtB"] == ["f-2", "location"]
     assert data["closed"] == {"off": True, "tree": False, "expanded": "false", "list": True}
     assert data["closedAfterReload"] is True
+    # 0194: the Changes tab gives the diff the width until List opens the feed list, and remembers that apart.
+    assert data["paneAtOpen"] == {"collapsed": True, "pane": False, "tab": "Changes", "changesKey": None, "entryKey": None}
+    assert data["paneOpened"] == {"collapsed": False, "pane": True, "tab": "Changes", "changesKey": "open", "entryKey": None}
+    assert data["paneAfterReload"] == data["paneOpened"]
+    assert data["storeChange"] == {"kept": True, "offered": True}
     assert data["unifiedTables"] == 0
     assert data["unified"] == [["uni", "across", "old side"], ["uni", "across", "new side"]]
     # At phone width the split choice still shows the unified table, and the links land there.
