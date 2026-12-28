@@ -69,6 +69,11 @@ def commits_url(entry_id: str, keep: dict | None = None) -> str:
     return f"{base}?{urlencode(keep)}" if keep else base
 
 
+def target_name(change: dict, summary: changes.Summary) -> str:
+    """The branch the change is read against: the default branch once its own target is deleted."""
+    return summary.target or change["base"]
+
+
 def header(entry_id: str, change: dict, summary: changes.Summary, *, view_link: bool = True) -> str:
     """The item, the branch and its target, the worktree with its Open button, and the size."""
     parts = []
@@ -80,7 +85,7 @@ def header(entry_id: str, change: dict, summary: changes.Summary, *, view_link: 
         filed = f' <span class="chg-filed">· filed {esc(item["filed"])}</span>' if item.get("filed") else ""
         parts.append(f'<p class="chg-item">{label}{filed}</p>')
     parts.append(
-        f'<p class="chg-branch"><code>{esc(change["branch"])}</code> → <code>{esc(change["base"])}</code></p>'
+        f'<p class="chg-branch"><code>{esc(change["branch"])}</code> → <code>{esc(target_name(change, summary))}</code></p>'
     )
     tree = change.get("worktree")
     if tree:
@@ -287,7 +292,7 @@ def commits_body(
     )
     return (
         f'<h2 class="chg-h">{_many(len(summary.commits), "commit")} on <code>{esc(change["branch"])}</code>'
-        f' since <code>{esc(change["base"])}</code></h2><ol class="chg-commits crows">{items}</ol>'
+        f' since <code>{esc(target_name(change, summary))}</code></h2><ol class="chg-commits crows">{items}</ol>'
     )
 
 
@@ -479,7 +484,8 @@ def body(
         heading = f'<h2 class="chg-h chg-view">Commit <code>{esc(commit[:7])}</code>{subject}</h2>'
     else:
         heading = (
-            f'<h2 class="chg-h chg-view">All changes on <code>{esc(change["branch"])}</code> since <code>{esc(change["base"])}</code></h2>'
+            f'<h2 class="chg-h chg-view">All changes on <code>{esc(change["branch"])}</code>'
+            f' since <code>{esc(target_name(change, summary))}</code></h2>'
         )
     parts.append(f'<div class="chg-viewbar">{heading}{tools(entry_id, commit, view, files_open, keep)}</div>')
     big = diff.changed_lines > changes.BIG_DIFF_LINES

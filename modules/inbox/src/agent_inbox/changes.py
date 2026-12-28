@@ -154,19 +154,36 @@ def _fork(repo: str, base: str, head: str) -> str | None:
     return sha if re.fullmatch(r"[0-9a-f]{40,64}", sha) else None
 
 
+def _default_branch(repo: str) -> str | None:
+    """The branch origin names as its default, else main or master, when it is in the repository."""
+    named = (_git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "").strip()
+    for name in (named.partition("/")[2], "main", "master"):
+        if name and _REF.fullmatch(name) and resolve(repo, name):
+            return name
+    return None
+
+
+def _target(repo: str, change: dict) -> str:
+    """The branch the change is read against: its base, or the default branch once base is gone. A
+    base that was another item's branch is deleted when that item ships, and the default branch
+    then holds what it held. The base's own name when there is no default branch either."""
+    base = change["base"]
+    return base if resolve(repo, base) else _default_branch(repo) or base
+
+
 def _start(repo: str, change: dict, head: str) -> str | None:
-    """The commit the change's commits and diff count from, or None when base is gone too. The
-    stored fork when it is still there. Else, for a change stored before forks were kept, base as
-    it is now, or where it stood before the merge when head is already in it."""
+    """The commit the change's commits and diff count from, or None when its target is gone too. The
+    stored fork when it is still there. Else, for a change stored before forks were kept, the target
+    as it is now, or where it stood before the merge when head is already in it."""
     fork = change.get("fork")
     if fork:
         sha = resolve(repo, fork)
         if sha:
             return sha
-    base = resolve(repo, change["base"])
-    if not base:
+    target = resolve(repo, _target(repo, change))
+    if not target:
         return None
-    return _merged_from(repo, base, head) or base
+    return _merged_from(repo, target, head) or target
 
 
 def validate_change(raw: Any) -> dict:
@@ -226,8 +243,10 @@ class FileStat:
 
 @dataclass
 class Summary:
-    """What the header shows. missing: head is no longer in the repository."""
+    """What the header shows. missing: head is no longer in the repository. target: the branch it is
+    read against, which is not the change's base once that branch is deleted."""
     repo: str
+    target: str = ""
     missing: bool = False
     base_missing: bool = False
     commits: list[Commit] = field(default_factory=list)
@@ -282,7 +301,8 @@ def commit_sizes(change: dict) -> dict[str, CommitSize]:
     repo = _usable(change)
     if repo is None:
         return {}
-    head, base = resolve(repo, change["head"]), resolve(repo, change["base"])
+    head = resolve(repo, change["head"])
+    base = _start(repo, change, head) if head else None
     if not head or not base:
         return {}
     out = _git(
@@ -337,7 +357,10 @@ def summary(change: dict) -> Summary:
     base = _start(repo, change, head)
     if not base:
         return Summary(repo, base_missing=True)
-    return Summary(repo, commits=commits(repo, base, head), files=_numstat(repo, f"{base}...{head}"))
+    return Summary(
+        repo, target=_target(repo, change),
+        commits=commits(repo, base, head), files=_numstat(repo, f"{base}...{head}"),
+    )
 
 
 def paths(change: dict, commit: str | None = None) -> set[str]:
