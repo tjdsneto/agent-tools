@@ -187,11 +187,11 @@ FILM = re.compile(
     re.I,
 )
 SECONDS = r"\d+(?:[.,]\d+)?"
-# A place in a film, not a length: "7.4–7.8 s", "at 21 s", "from 2 to 5 s", "0:21"; not "20–30 s".
+# A place in a film, not a length: "7.4–7.8 s", "at 21 s", "from 2 to 5 s", "0:21"; not "20–30 s" or a 9:16 frame.
 MOMENT = re.compile(
     rf"\b\d+[.,]\d+\s*(?:s\s*)?(?:[–—-]|to|and|a|e)\s*{SECONDS}\s*s\b"
     rf"|(?:\b(?:at|from|aos?|em)|@)\s+{SECONDS}\s*(?:(?:[–—-]|to|a)\s*{SECONDS}\s*)?s\b"
-    r"|(?<![\d:])\d:[0-5]\d(?![\d:])",
+    r"|(?<![\d:])(?!9:16\b)\d:[0-5]\d(?![\d:])",
     re.I,
 )
 INLINE_MEDIA = re.compile(r"!\[[^\]]*\]\(artifact:[^)]+\)")

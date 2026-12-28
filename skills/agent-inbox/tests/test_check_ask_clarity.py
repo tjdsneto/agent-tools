@@ -445,11 +445,13 @@ def test_sending_him_to_background_is_flagged():
     assert not over(run(data))
 
 
-def test_a_length_is_not_a_moment():
+def test_a_length_or_a_frame_shape_is_not_a_moment():
     data = json.loads(fixture("ask-clear.json"))
-    data["digest"] = "The film runs 20–30 s and renders 20 s and 41 s cuts."
-    assert "moment_without_media" not in over(run(data))
-    del data["html"], data["picture"]
+    del data["html"], data["picture"]  # a page above the answer would show the moment
+    data["digest"] = "The film runs 20–30 s in 9:16 and renders 20 s and 41 s cuts."
+    assert "moment_without_media" not in over(run(data, "--attached"))
+    data["digest"] = "In the film, the logo jumps at 0:21."
+    assert "moment_without_media" in over(run(data, "--attached"))
     data["digest"] = "In the film, the logo jumps at 21.5 s."
     assert "moment_without_media" in over(run(data, "--attached"))
 
