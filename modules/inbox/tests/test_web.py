@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, reach, serve, store, topics
+from agent_inbox import artifacts, db, reach, serve, store, topics
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
 
@@ -2411,3 +2411,22 @@ def test_an_entry_without_an_html_page_has_no_gallery(conn, http, tmp_path):
     _, page = _get(http, f"/e/{e['id']}")
     assert '<div class="frame">' in page
     assert '<section class="gallery"' not in page
+
+
+def test_a_change_right_after_the_first_live_message_reaches_the_page(http, conn, monkeypatch):
+    """The page asks for updates from its first message on, so the stream is listening before it sends that one."""
+    connect = db.connect
+
+    def slow_connect():  # a loaded machine: the gap where a change used to be lost
+        time.sleep(0.5)
+        return connect()
+
+    monkeypatch.setattr("agent_inbox.db.connect", slow_connect)
+    client = HTTPConnection(http[0], http[1], timeout=5)
+    client.request("GET", "/events")
+    stream = client.getresponse()
+    assert stream.readline() == b"data: refresh\n"
+    assert stream.readline() == b"\n"
+    store.create_entry(conn, "post", validate_request({"title": "Done", "summary": "It ran."}, "post"), script="t")
+    assert stream.readline() == b"data: refresh\n"  # a socket timeout here is the lost change
+    client.close()
