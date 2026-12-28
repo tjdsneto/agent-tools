@@ -370,6 +370,18 @@ def test_send_names_each_file_nothing_places(verb, inbox_db, tmp_path, monkeypat
     assert WARNED not in capsys.readouterr().err
 
 
+def test_send_asks_for_a_place_for_a_player_only_when_there_is_a_page(inbox_db, monkeypatch, capsys):
+    """With no page the player shows above the answer by itself, and a drawing in the text is only a link to it."""
+    request = {"title": "Which row is clearer?", "control": CHOICE}
+    embed = ["--embed", "demo=https://youtu.be/dQw4w9WgXcQ"]
+    for html, warned in ((None, False), ("<p>Rows</p>", True), ("<p>Rows</p>{{artifact:demo}}", False)):
+        stdin(monkeypatch, request | ({"html": html} if html else {}))
+        assert main(["ask", *ASKER, *embed]) == EXIT_OK
+        lines = [line for line in capsys.readouterr().err.splitlines() if line.startswith(WARNED)]
+        assert len(lines) == warned
+        assert not warned or "{{artifact:demo}}" in lines[0] and "![" not in lines[0]
+
+
 def test_update_names_the_files_still_unplaced(inbox_db, tmp_path, monkeypatch, capsys):
     shot = tmp_path / "row.png"
     shot.write_bytes(BLOBS[".png"])

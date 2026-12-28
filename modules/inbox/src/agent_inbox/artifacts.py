@@ -421,7 +421,8 @@ def unplaced(entry: dict, items: list[dict], page: str | None = None) -> list[di
     """The files that no text of the entry, no reply and no html page puts anywhere (0191 R-4).
 
     A link shows nothing, so a picture, clip or sound is placed only where the text draws it or the html
-    page has it. A text file or a hosted player is a link wherever it is, so any mention places it. The
+    page has it. A text file is a link wherever it is, so any mention places it. The text can only link a
+    hosted player: with no html page the frame shows every one, and with a page any mention places it. The
     entry page shows the rest open above the answer, and the CLI warns the asker about them. page is the
     entry's current html page."""
     drawn = in_html(page or "")
@@ -433,7 +434,8 @@ def unplaced(entry: dict, items: list[dict], page: str | None = None) -> list[di
     for event in entry.get("thread") or []:
         if event.get("type") == "reply":
             named.update(_MENTION.findall(event.get("text") or ""))
-    return [item for item in items if item["name"] not in (drawn if item.get("kind") in MEDIA else named)]
+    placed = {kind: drawn for kind in MEDIA} | ({} if page else {"embed": set()})
+    return [item for item in items if item["name"] not in placed.get(item.get("kind"), named)]
 
 
 def players(entry_id: str, items: list[dict]) -> str:

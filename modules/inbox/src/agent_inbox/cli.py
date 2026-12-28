@@ -292,14 +292,21 @@ def _warn_clarity(request: dict, files: list[dict], *, question: bool) -> None:
 
 
 def _warn_unplaced(entry: dict, items: list[dict], page: str | None) -> None:
-    """Name the pictures, clips and sounds nothing places: the page shows them, but apart from what they are about."""
-    loose = [item["name"] for item in artifacts.unplaced(entry, items, page) if item["kind"] != "text"]
-    if loose:
-        print(
-            f"warning: inbox clarity: media_not_placed: {', '.join(loose)} (shown on its own above the answer; "
-            f"put it where the text asks about it: ![caption](artifact:{loose[0]}))",
-            file=sys.stderr,
-        )
+    """Name the pictures, clips and sounds nothing places: the page shows them, but apart from what they are about.
+
+    With no html page, a hosted player shows above the answer by itself, and the text cannot draw one."""
+    loose = artifacts.unplaced(entry, items, page)
+    media = [item["name"] for item in loose if item["kind"] in artifacts.MEDIA]
+    players = [item["name"] for item in loose if item["kind"] == "embed" and page]
+    if media:
+        _warn(media, f"shown on its own above the answer; put it where the text asks about it: "
+            f"![caption](artifact:{media[0]})")
+    if players:
+        _warn(players, f"only a link above the answer; put it in the html page: {{{{artifact:{players[0]}}}}}")
+
+
+def _warn(names: list[str], how: str) -> None:
+    print(f"warning: inbox clarity: media_not_placed: {', '.join(names)} ({how})", file=sys.stderr)
 
 
 def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:

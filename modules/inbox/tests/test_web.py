@@ -2483,6 +2483,11 @@ def test_a_hosted_player_nothing_places_shows_open(conn, http):
     alone = store.create_entry(conn, "post", validate_request({"title": "Demo"}, "post"), script="ana", files=players)
     _, page = _get(http, f"/e/{alone['id']}")
     assert '<div class="frame">' in page and 'class="unplaced"' not in page
+    # The text can only link it, so naming it there does not take the player away.
+    named = validate_request({"title": "Demo", "detail": "![The demo](artifact:demo)"}, "post")
+    linked = store.create_entry(conn, "post", named, script="ana", files=players)
+    page = _get(http, f"/e/{linked['id']}")[1]
+    assert '<div class="frame">' in page and 'class="unplaced"' not in page
     # Beside an html page, which owns the frame, it is a button to the site.
     paged = store.create_entry(
         conn, "post", validate_request({"title": "Demo", "html": "<p>x</p>"}, "post"), script="ana", files=players)

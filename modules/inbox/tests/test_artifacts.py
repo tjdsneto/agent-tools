@@ -67,7 +67,7 @@ def test_image_video_and_audio_show_on_the_page(conn, tmp_path):
     assert "artifact:" not in page.replace("[missing artifact:", "")
 
 
-def test_with_no_html_page_the_frame_shows_only_the_players_nothing_places(conn, tmp_path):
+def test_with_no_html_page_the_frame_shows_every_player(conn, tmp_path):
     shot = [str(media(tmp_path, "shot.png", PNG))]
     embeds = ["demo=https://youtu.be/dQw4w9WgXcQ", "named=https://vimeo.com/76979871"]
     e = store.create_entry(
@@ -76,9 +76,9 @@ def test_with_no_html_page_the_frame_shows_only_the_players_nothing_places(conn,
     )
     assert store.current_html(store.get_entry(conn, e["id"])) is None
     page = fetch(f"/h/{e['id']}")[2].decode()
-    # The entry page draws the picture, and the summary links the named one.
-    assert "youtube-nocookie.com/embed/dQw4w9WgXcQ" in page
-    assert "/a/shot.png" not in page and "player.vimeo.com" not in page
+    # The entry page draws the picture. The text can only link a player, so naming one does not hide it.
+    assert "youtube-nocookie.com/embed/dQw4w9WgXcQ" in page and "player.vimeo.com/video/76979871" in page
+    assert "/a/shot.png" not in page
 
 
 def test_unplaced_reads_the_text_as_the_page_renders_it():
@@ -107,6 +107,14 @@ def test_a_link_to_a_picture_clip_or_sound_does_not_place_it(kind):
     }
     names = [item["name"] for item in artifacts.unplaced(entry, items, "{{artifact:in-html}}")]
     assert names == ["linked", "holder", "named", "reply"]
+
+
+def test_only_a_page_places_a_hosted_player():
+    items = [{"name": n, "kind": "embed"} for n in ("drawn", "linked", "in-html", "loose")]
+    entry = {"digest": "![D](artifact:drawn) [L](artifact:linked)"}
+    assert artifacts.unplaced(entry, items) == items
+    # With a page, the frame is the page: a player it leaves out is a link, in the text or on its own.
+    assert [item["name"] for item in artifacts.unplaced(entry, items, "{{artifact:in-html}}")] == ["loose"]
 
 
 def test_file_is_served_after_the_source_is_gone(conn, tmp_path):
