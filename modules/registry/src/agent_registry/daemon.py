@@ -1227,10 +1227,18 @@ def stop_background() -> None:
         raise RuntimeError("registry background still running: " + ", ".join(alive))
 
 
+class QueuedServer(ThreadingHTTPServer):
+    """Several boards and panels poll at once. Python's default listen backlog of 5 drops part of a
+    larger burst, which the poller sees as a reset connection. The kernel caps this at
+    kern.ipc.somaxconn (128 on macOS)."""
+
+    request_queue_size = 128
+
+
 def make_daemon(host: str, port: int) -> ThreadingHTTPServer:
     if host not in _LOOPBACK_HOSTS:
         raise OSError(f"daemon refuses non-loopback host {host}")
-    return ThreadingHTTPServer((host, port), DaemonHandler)
+    return QueuedServer((host, port), DaemonHandler)
 
 
 def serve_in_thread(host: str, port: int) -> ThreadingHTTPServer:
