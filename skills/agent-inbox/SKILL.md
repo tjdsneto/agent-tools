@@ -246,7 +246,7 @@ He may read this page later, away from the computer. A visual is how the entry b
 
 How to attach it:
 
-- `--attach` — image, video, or audio stored with the entry. Place it where it is asked about: `![caption](artifact:NAME)` in `digest`, or `src="artifact:NAME"` in the page. It shows once, there. A file that nothing places shows on its own right above the answer, with its file name and no sentence about it, and `agt inbox ask`, `post` and `update` print `media_not_placed` naming it: put it where the text asks about it.
+- `--attach` — image, video, or audio stored with the entry. Place it where it is asked about: `![caption](artifact:NAME)` in `digest`, or `src="artifact:NAME"` in the page. It shows once, there. A link (`[text](artifact:NAME)` or `{{artifact:NAME}}` in a text field) does not show it. A picture, clip or sound that nothing shows appears on its own right above the answer, with its file name and no sentence about it, and `agt inbox ask`, `post` and `update` print `media_not_placed` naming it: put it where the text asks about it.
 - `--embed NAME=URL` — a YouTube or Vimeo player. With no page of yours to place it, it shows above the answer.
 - `--html-file` / `html` — the page built for the question, a mock, or an animation, in the sandboxed frame. Scripts run. The page cannot reach the inbox or send the answer.
 

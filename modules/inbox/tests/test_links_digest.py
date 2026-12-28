@@ -226,13 +226,14 @@ def _stub_crafter(monkeypatch, rewrite):
     monkeypatch.setattr(improve, "_read_result", lambda inflight: {"update": rewrite})
 
 
-def test_improve_brief_shows_links_digest_and_picture(conn, monkeypatch):
+def test_improve_brief_shows_links_and_digest_and_says_where_things_show(conn, monkeypatch):
     entry = _ask(conn, links=LINKS, digest=DIGEST, picture="asked")
     brief = improve.build_brief(store.get_entry(conn, entry["id"]), 1, None, {})
     assert "### Current links" in brief and "https://videos.home/films/0465" in brief
     assert "### Current digest" in brief and "The bang motion wins 14 of 20 pairs." in brief
-    assert 'Current picture placement: "asked"' in brief
-    assert "Only title, summary, digest, links, picture, context, detail, and html are accepted." in brief
+    assert "Only title, summary, digest, links, context, detail, and html are accepted." in brief
+    # The page places the picture by itself (0191), so the brief says what is open and what folds, and asks for no key.
+    assert "The page shows `summary`, `digest` and `html` open, above the answer." in brief and '"picture"' not in brief.split("### Current", 1)[1]
 
 
 def test_improve_refuses_a_rewrite_that_drops_a_link_unless_the_feedback_asks(conn, monkeypatch):

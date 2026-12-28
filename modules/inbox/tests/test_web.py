@@ -2470,12 +2470,12 @@ def test_an_entry_with_files_and_no_html_page_draws_them_itself(conn, http, tmp_
     assert '<div class="frame">' not in page
 
 
-def test_a_reply_that_names_a_file_places_it(conn, http, tmp_path):
+def test_a_reply_that_names_a_text_file_places_it_and_a_picture_still_shows(conn, http, tmp_path):
     e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
-    files = _files(tmp_path, "one.png", "two.png")
-    store.add_reply(conn, e["id"], "The new one is artifact:one.png", files=files)
+    files = _files(tmp_path, "one.png", "one.md", "two.md")
+    store.add_reply(conn, e["id"], "The new one is artifact:one.png, its notes artifact:one.md", files=files)
     loose = _unplaced(_get(http, f"/e/{e['id']}")[1])
-    assert "two.png" in loose and "one.png" not in loose
+    assert "<figcaption>one.png</figcaption>" in loose and "two.md" in loose and "one.md" not in loose
 
 
 def test_a_hosted_player_nothing_places_shows_open(conn, http):

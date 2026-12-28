@@ -82,17 +82,31 @@ def test_with_no_html_page_the_frame_shows_only_the_players_nothing_places(conn,
 
 
 def test_unplaced_reads_the_text_as_the_page_renders_it():
-    items = [{"name": n} for n in ("a.png", "b_c-1.mp4", "c.md", "code.png", "in-link.png", "table.png", "reply.png", "html.png",
-                                   "holder.png", "script.png", "none.png")]
+    items = [{"name": n, "kind": "text" if n.endswith(".md") else "image"} for n in (
+        "a.png", "b_c-1.md", "c.md", "code.md", "code.png", "in-link.md", "table.md", "table.png", "reply.md", "html.png",
+        "holder.png", "script.png", "none.md")]
     entry = {
-        "summary": "![A](artifact:a.png) and *artifact:b_c-1.mp4*", "digest": "| Shot |\n|---|\n| {{ artifact:table.png }} |",
-        "context": "`artifact:code.png`\n\n    artifact:code.png", "detail": "[C](artifact:c.md), [artifact:in-link.png](https://x.test/)",
-        "thread": [{"type": "reply", "text": "see artifact:reply.png"}, {"type": "followup", "text": "and artifact:none.png?"}],
+        "summary": "![A](artifact:a.png) and *artifact:b_c-1.md*",
+        "digest": "| Shot |\n|---|\n| {{ artifact:table.md }} ![T](artifact:table.png) |",
+        "context": "`artifact:code.md`\n\n    ![](artifact:code.png)", "detail": "[C](artifact:c.md), [artifact:in-link.md](https://x.test/)",
+        "thread": [{"type": "reply", "text": "see artifact:reply.md"}, {"type": "followup", "text": "and artifact:none.md?"}],
     }
     page = '<img data-src=\'artifact:html.png\'>{{artifact:holder.png}}<script>play("artifact:script.png")</script>'
     names = [item["name"] for item in artifacts.unplaced(entry, items, page)]
-    assert names == ["code.png", "in-link.png", "script.png", "none.png"]
+    assert names == ["code.md", "code.png", "in-link.md", "script.png", "none.md"]
     assert artifacts.unplaced({}, items) == items
+
+
+@pytest.mark.parametrize("kind", ["image", "video", "audio"])
+def test_a_link_to_a_picture_clip_or_sound_does_not_place_it(kind):
+    # The report av-i1724 named its two screenshots as {{artifact:now}} in its detail: a link, and nothing showed them.
+    items = [{"name": n, "kind": kind} for n in ("drawn", "linked", "holder", "named", "reply", "in-html")]
+    entry = {
+        "digest": "![D](artifact:drawn) [L](artifact:linked)", "detail": "**Now**\n\n{{artifact:holder}}\n\nartifact:named",
+        "thread": [{"type": "reply", "text": "see artifact:reply"}],
+    }
+    names = [item["name"] for item in artifacts.unplaced(entry, items, "{{artifact:in-html}}")]
+    assert names == ["linked", "holder", "named", "reply"]
 
 
 def test_file_is_served_after_the_source_is_gone(conn, tmp_path):
