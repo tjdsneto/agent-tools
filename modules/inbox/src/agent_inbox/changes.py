@@ -125,6 +125,50 @@ def _item(raw: Any) -> dict | None:
     return item
 
 
+def _merged_from(repo: str, base: str, head: str) -> str | None:
+    """When head is already in base: the first parent of the merge on base's first-parent line that
+    brought it in, which is where base stood before the branch came in. None when head is not in
+    base, or came in with no merge commit (a fast-forward)."""
+    if _git(repo, "merge-base", "--is-ancestor", head, base) is None:
+        return None
+    out = _git(repo, "rev-list", "--first-parent", "--ancestry-path", "--merges", "--end-of-options", f"{head}..{base}", "--")
+    merges = (out or "").split()
+    if not merges:
+        return None
+    # rev-list lists newest first: the last one is the first commit on base's line that holds head.
+    parent = resolve(repo, f"{merges[-1]}^1")
+    if not parent or _git(repo, "merge-base", "--is-ancestor", head, parent) is not None:
+        return None
+    return parent
+
+
+def _fork(repo: str, base: str, head: str) -> str | None:
+    """The commit the branch left base from, kept with the change so its commits and diff stay
+    the same after the branch is merged into base."""
+    base_sha = resolve(repo, base)
+    if not base_sha:
+        return None
+    before = _merged_from(repo, base_sha, head)
+    out = _git(repo, "merge-base", before or base_sha, head)
+    sha = (out or "").strip()
+    return sha if re.fullmatch(r"[0-9a-f]{40,64}", sha) else None
+
+
+def _start(repo: str, change: dict, head: str) -> str | None:
+    """The commit the change's commits and diff count from, or None when base is gone too. The
+    stored fork when it is still there. Else, for a change stored before forks were kept, base as
+    it is now, or where it stood before the merge when head is already in it."""
+    fork = change.get("fork")
+    if fork:
+        sha = resolve(repo, fork)
+        if sha:
+            return sha
+    base = resolve(repo, change["base"])
+    if not base:
+        return None
+    return _merged_from(repo, base, head) or base
+
+
 def validate_change(raw: Any) -> dict:
     """The change as stored, or ValidationError naming the field. `head` is stored resolved, so the
     diff stays the tested commit's; `base` keeps the name it was given, so a branch name moves
@@ -149,6 +193,9 @@ def validate_change(raw: Any) -> dict:
     if not head_sha:
         raise ValidationError(f"change.head is not a commit in {repo}: {head}")
     out: dict[str, Any] = {"repo": repo, "branch": branch, "base": base, "head": head_sha}
+    fork = _fork(repo, base, head_sha)
+    if fork:
+        out["fork"] = fork
     if worktree:
         out["worktree"] = worktree
     if item:
@@ -251,7 +298,7 @@ def summary(change: dict) -> Summary:
     head = resolve(repo, change["head"])
     if not head:
         return Summary(repo, missing=True)
-    base = resolve(repo, change["base"])
+    base = _start(repo, change, head)
     if not base:
         return Summary(repo, base_missing=True)
     return Summary(repo, commits=commits(repo, base, head), files=_numstat(repo, f"{base}...{head}"))
@@ -262,7 +309,8 @@ def paths(change: dict, commit: str | None = None) -> set[str]:
     repo = _usable(change)
     if repo is None:
         return set()
-    head, base = resolve(repo, change["head"]), resolve(repo, change["base"])
+    head = resolve(repo, change["head"])
+    base = _start(repo, change, head) if head else None
     if not head or not base:
         return set()
     stats = _numstat(repo, f"{commit}^", commit) if commit else _numstat(repo, f"{base}...{head}")
@@ -274,7 +322,8 @@ def in_range(change: dict, commit: str) -> str | None:
     repo = _usable(change)
     if repo is None or not re.fullmatch(r"[0-9a-f]{4,64}", commit or ""):
         return None
-    head, base = resolve(repo, change["head"]), resolve(repo, change["base"])
+    head = resolve(repo, change["head"])
+    base = _start(repo, change, head) if head else None
     if not head or not base:
         return None
     sha = resolve(repo, commit)
@@ -514,7 +563,8 @@ def diff(change: dict, commit: str | None = None) -> Diff | None:
     repo = _usable(change)
     if repo is None:
         return None
-    head, base = resolve(repo, change["head"]), resolve(repo, change["base"])
+    head = resolve(repo, change["head"])
+    base = _start(repo, change, head) if head else None
     if not head or not base:
         return None
     revs = (f"{commit}^", commit) if commit else (f"{base}...{head}",)
