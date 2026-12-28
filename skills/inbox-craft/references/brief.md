@@ -50,7 +50,7 @@ Craft HTML must work at phone width (~360–430px) and at the full desktop conte
 # Deliverable (craft → primary)
 
 ```yaml
-entry_file: ...             # title, summary, digest, links, picture, context, detail, priority, control?
+entry_file: ...             # title, summary, digest, links, context, detail, priority, control?
 html_file: ... | null
 attach: []
 warnings: []
