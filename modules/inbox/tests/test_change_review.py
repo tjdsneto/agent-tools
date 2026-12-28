@@ -722,6 +722,7 @@ def test_a_merged_branch_keeps_its_commits_and_diff(conn, http, fx):
         assert status_c == 200
         commits = re.search(r'<ol class="chg-commits crows">.*?</ol>', commits_page, re.S).group(0)
         assert fx.c1[:7] in commits and fx.c2[:7] in commits
+        assert commits.count('class="add-n"') == 2
         assert merge[:7] not in commits and fx.m2[:7] not in commits
         files = re.search(r'<ul class="chg-files">.*?</ul>', body, re.S).group(0)
         assert "a.py" in files and "b.md" in files and "c.txt" not in files and "d.txt" not in files
@@ -781,6 +782,7 @@ def _reads_against_main(http, entry: dict, shas: list[str]) -> None:
     assert "2 commits on <code>tn/next</code> since <code>main</code>" in log
     rows = re.search(r'<ol class="chg-commits crows">.*?</ol>', log, re.S).group(0)
     assert re.findall(r'<a class="crow"[^>]*><code>([0-9a-f]+)</code>', rows) == [s[:7] for s in shas[::-1]]
+    assert rows.count('class="add-n"') == len(shas)  # each commit still shows its own size
     body = pages["/change"]
     assert "All changes on <code>tn/next</code> since <code>main</code>" in body
     assert re.findall(r'data-new-path="([^"]*)"', body) == ["e.txt", "f.txt"]

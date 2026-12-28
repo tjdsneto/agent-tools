@@ -301,7 +301,8 @@ def commit_sizes(change: dict) -> dict[str, CommitSize]:
     repo = _usable(change)
     if repo is None:
         return {}
-    head, base = resolve(repo, change["head"]), resolve(repo, change["base"])
+    head = resolve(repo, change["head"])
+    base = _start(repo, change, head) if head else None
     if not head or not base:
         return {}
     out = _git(
