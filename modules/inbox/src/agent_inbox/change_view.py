@@ -224,6 +224,7 @@ def body(
 ) -> str:
     """The diff page: the header, the commits, the files and their diffs, then the answer."""
     change, entry_id = entry["change"], entry["id"]
+    change = {**change, "base": summary.target or change["base"]}
     parts = [
         f'<h1 class="title">{esc(entry["title"])}</h1>',
         header(entry_id, change, summary, view_link=False),
@@ -240,7 +241,7 @@ def body(
         parts.append(f'<h2 class="chg-h chg-view">Commit <code>{esc(commit[:7])}</code>{subject}</h2>')
     else:
         parts.append(
-            f'<h2 class="chg-h chg-view">All changes on <code>{esc(change["branch"])}</code> since <code>{esc(summary.target or change["base"])}</code></h2>'
+            f'<h2 class="chg-h chg-view">All changes on <code>{esc(change["branch"])}</code> since <code>{esc(change["base"])}</code></h2>'
         )
     parts.append(_files(diff))
     big = diff.changed_lines > changes.BIG_DIFF_LINES
