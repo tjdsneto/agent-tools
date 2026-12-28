@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, reach, serve, store, topics
+from agent_inbox import artifacts, db, reach, serve, store, topics
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
 
@@ -2488,3 +2488,22 @@ def test_a_hosted_player_nothing_places_shows_open(conn, http):
         conn, "post", validate_request({"title": "Demo", "html": "<p>x</p>"}, "post"), script="ana", files=players)
     loose = _unplaced(_get(http, f"/e/{paged['id']}")[1])
     assert 'href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"' in loose and "Open demo on YouTube" in loose
+
+
+def test_a_change_right_after_the_first_live_message_reaches_the_page(http, conn, monkeypatch):
+    """The page asks for updates from its first message on, so the stream is listening before it sends that one."""
+    connect = db.connect
+
+    def slow_connect():  # a loaded machine: the gap where a change used to be lost
+        time.sleep(0.5)
+        return connect()
+
+    monkeypatch.setattr("agent_inbox.db.connect", slow_connect)
+    client = HTTPConnection(http[0], http[1], timeout=5)
+    client.request("GET", "/events")
+    stream = client.getresponse()
+    assert stream.readline() == b"data: refresh\n"
+    assert stream.readline() == b"\n"
+    store.create_entry(conn, "post", validate_request({"title": "Done", "summary": "It ran."}, "post"), script="t")
+    assert stream.readline() == b"data: refresh\n"  # a socket timeout here is the lost change
+    client.close()
