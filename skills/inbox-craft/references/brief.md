@@ -20,16 +20,21 @@ judgments:                  # required for an ask: every thing he decides, one e
     question: ...           # what he decides about it, in plain words
     look_at: ...            # what he must see, hear or read, and where: file, seconds, part of the screen
     answers: [..., ...]     # the possible answers, in the words of what he would see
-    changes: ...            # what his answer changes, or "nothing"
+    changes: ...            # what each answer leads to, or "nothing": then it stays off the page
+    lean: ...               # your own reading, why, and how sure you are
+links:                      # every page he must open to answer; leave out when there is none
+  - label: ...              # what he does there: "Vote the 20 pairs"
+    url: ...                # lands on the thing itself and opens on his phone, never localhost
 media: [...]                # full paths of the films, frames, sounds and screens, so the crafter can cut and zoom
-presentation: string        # the form you think makes the best answer easiest, and why; the crafter decides
-judged:                     # texts that must appear on the page word for word
+presentation: string        # how you would make the best answer easy: what he sees first, and why; the crafter decides
+judged:                     # texts he judges: they appear open on the page, word for word
   - id: A
     label: ...
     text: ...
 options:                    # ask only
   - id: ...
     label: ...
+    leads_to: ...           # what happens when he picks it
     recommended: true
 notes: string               # accordion hints, tablet, etc.
 channel: attended-later | unattended
@@ -45,7 +50,7 @@ Craft HTML must work at phone width (~360–430px) and at the full desktop conte
 # Deliverable (craft → primary)
 
 ```yaml
-entry_file: ...             # title, summary, context, detail, priority, control?
+entry_file: ...             # title, summary, digest, links, picture, context, detail, priority, control?
 html_file: ... | null
 attach: []
 warnings: []
@@ -55,9 +60,9 @@ clarity: pass | fail
 Primary checklist before send:
 
 1. Every fact in the draft is in the brief (or a safe rephrase).
-2. Every `missing context: …` warning is filled, or you send knowing it.
+2. Every `missing context: …` warning is filled, or you send knowing it. Each `left out: …` judgment is dropped, or asked apart.
 3. The cold-read checklist in `agent-inbox` passes on the draft.
 4. Title matches intent.
-5. Every judgment in the brief is on the page, next to the thing it is about.
-6. Options match the brief; no extras.
+5. With the folds closed, you can answer: every judgment that decides is there, next to the thing it is about, with what each answer leads to.
+6. Options match the brief and answer the title; no extras.
 7. Visual does not replace judged text.
