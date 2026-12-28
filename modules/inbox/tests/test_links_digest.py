@@ -181,7 +181,7 @@ def test_report_and_answered_question_show_links_under_the_title_and_digest_afte
         assert not _folded(body, links) and not _folded(body, digest), entry["kind"]
         # The links row comes right after the title, and the digest right after the summary.
         assert re.search(r'</h1><nav class="links"', body), entry["kind"]
-        assert re.search(r'class="md sum">[\s\S]*?</div><div class="md digest">', body), entry["kind"]
+        assert re.search(r'class="md sum">[\s\S]*?</div></div><p class="rate-fail"[^>]*></p><div class="md digest">', body), entry["kind"]
 
 
 # E-4 (R-5)

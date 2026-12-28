@@ -389,8 +389,19 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .more-menu .menu .btn {{ width: 100%; justify-content: flex-start; min-height: 44px; padding: 0 12px; border: 0; background: transparent;
   color: var(--ink); font-size: 15px; }}
 .more-menu .menu .btn:hover {{ background: var(--surf); }}
-.sum {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
-.sum > :first-child {{ margin-top: 0; }} .sum > :last-child {{ margin-bottom: 0; }}
+.sum {{ position: relative; margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
+.sum > :first-child {{ margin-top: 0; }} .sum > :nth-last-child(2) {{ margin-bottom: 0; }}
+/* The thumbs sit at the end of the summary's last line, which leaves room for them; under it when it is not a paragraph. */
+.sum > p:nth-last-child(2)::after {{ content: ""; display: inline-block; width: 80px; }}
+.sum > :not(p):nth-last-child(2) {{ margin-bottom: 32px; }}
+.rate {{ position: absolute; right: 3px; bottom: 4px; display: flex; }}
+.rate button {{ display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px;
+  background: transparent; color: var(--mute); cursor: pointer; }}
+.rate button:hover {{ color: var(--ink); }}
+.rate button[aria-pressed="true"] {{ color: var(--accent); }}
+.rate button[aria-pressed="true"] svg {{ fill: currentColor; }}
+.rate svg {{ width: 19px; height: 19px; }}
+.rate-fail {{ margin: -12px 0 20px; color: var(--red-i); font-size: 14px; }}
 .md :is(img, video, table, pre) {{ max-width: 100%; }}
 .md :is(h1, h2, h3, h4) {{ margin: 20px 0 6px; font-size: 17px; line-height: 1.35; font-weight: 650; }}
 .md code {{ font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: var(--surf); }}
@@ -828,6 +839,32 @@ if (impToggle && impMenu) {
   dialog.querySelector("[data-close-" + key + "]").addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
 });
+// Thumbs on the summary save on the press, without leaving the page. Pressing the saved one again clears it.
+// Presses are saved in order; one that fails puts back what is saved and says why.
+const rate = document.querySelector(".rate");
+if (rate) {
+  const buttons = [...rate.querySelectorAll("button")], fail = document.querySelector(".rate-fail");
+  const pressed = () => (buttons.find((b) => b.getAttribute("aria-pressed") === "true") || { value: "" }).value;
+  const show = (value) => buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.value === value)));
+  let saved = pressed(), queue = Promise.resolve();
+  buttons.forEach((btn) => btn.addEventListener("click", () => {
+    const want = pressed() === btn.value ? "" : btn.value;
+    show(want);
+    fail.hidden = true;
+    queue = queue.then(async () => {
+      try {
+        const res = await fetch(rate.dataset.action, { method: "POST", body: new URLSearchParams({ rating: want, mark: rate.dataset.mark }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        saved = data.summary_rating || "";
+      } catch (err) {
+        show(saved);
+        fail.textContent = "Your rating was not saved. " + (err instanceof TypeError || err instanceof SyntaxError ? "Try again." : err.message);
+        fail.hidden = false;
+      }
+    });
+  }));
+}
 // Where the browser cannot size a textarea to its text, the comment grows here.
 if (!CSS.supports("field-sizing", "content")) document.querySelectorAll("textarea.comment").forEach((el) => {
   const edge = el.offsetHeight - el.clientHeight;
@@ -2708,6 +2745,30 @@ def _links(entry: dict) -> str:
     return line + row
 
 
+_THUMB = (
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" '
+    'stroke-linejoin="round" aria-hidden="true"{turn}><path d="M6.2 8.6v8H3.4v-8zM6.2 8.6l3.3-5.8c1.2 0 2 .9 2 2.1v2.9h4a1.5 1.5 0 '
+    '0 1 1.5 1.8l-1.1 5.7a1.6 1.6 0 0 1-1.6 1.3H6.2"/></svg>'
+)
+
+
+def _summary(entry: dict, rendered: str) -> str:
+    """The summary, with the thumbs that rate it (0191 R-10). The mark says which text the page shows."""
+    if not rendered:
+        return ""
+    now = entry.get("summary_rating")
+    buttons = "".join(
+        f'<button type="button" value="{value}" aria-pressed="{"true" if value == now else "false"}" '
+        f'aria-label="{label}" title="{label}">{_THUMB.format(turn=turn)}</button>'
+        for value, label, turn in (("up", "Good summary", ""), ("down", "Bad summary", ' style="transform: rotate(180deg)"'))
+    )
+    return (
+        f'<div class="md sum">{rendered}<div class="rate" role="group" aria-label="Rate this summary" '
+        f'data-action="/e/{_esc(quote(entry["id"]))}/rating" data-mark="{store.summary_mark(entry["summary"])}">{buttons}</div></div>'
+        '<p class="rate-fail" role="alert" hidden></p>'
+    )
+
+
 def _fold(*layers: str) -> str:
     """The page's only fold: the background (context, then detail), closed, above the answer (0191 R-1, R-2).
     What the answer depends on is never in it, so it can stay closed at every width."""
@@ -3128,8 +3189,7 @@ def _entry_page(
     def text(field: str) -> str:
         return _md_with_artifacts(entry[field], entry["id"], by_name, origin) if entry.get(field) else ""
 
-    if entry.get("summary"):
-        parts.append(f'<div class="md sum">{text("summary")}</div>')
+    parts.append(_summary(entry, text("summary")))
     # The material the answer acts on, right under the summary on every page and never folded (0181).
     if entry.get("digest"):
         parts.append(f'<div class="md digest">{text("digest")}</div>')
@@ -3573,6 +3633,10 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "POST" and match:
             self._comment(unquote(match.group(1)))
             return
+        match = re.fullmatch(r"/e/([^/]+)/rating", path)
+        if method == "POST" and match:
+            self._rating(unquote(match.group(1)))
+            return
         match = re.fullmatch(r"/e/([^/]+)/(answer|followup|dismiss|review|improve)", path)
         if method == "POST" and match:
             self._post_entry(match.group(1), match.group(2), _query_value(qs, "next"), qs)
@@ -3709,6 +3773,24 @@ class InboxHandler(BaseHTTPRequestHandler):
                     )}
                 else:
                     raise ValidationError("action must be save or delete")
+        except ValidationError as exc:
+            status, payload = 400, {"error": str(exc)}
+        except ConflictError as exc:
+            status, payload = 409, {"error": str(exc)}
+        except NotFoundError as exc:
+            status, payload = 404, {"error": str(exc)}
+        self._bytes(status, json.dumps(payload).encode(), "application/json")
+
+    def _rating(self, entry_id: str) -> None:
+        """Save or clear the thumbs on an entry's summary."""
+        form = self._form()
+        status, payload = 200, {}
+        try:
+            with db.connect() as conn:
+                saved = store.rate_summary(
+                    conn, store.canonical_id(conn, entry_id), (form.get("rating") or [""])[0], (form.get("mark") or [""])[0],
+                )
+                payload = {"summary_rating": saved}
         except ValidationError as exc:
             status, payload = 400, {"error": str(exc)}
         except ConflictError as exc:

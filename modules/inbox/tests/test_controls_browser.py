@@ -1,5 +1,5 @@
 """The entry page's controls in a real headless Chrome at 390 px and 1280 px: Leave feedback, Ask follow up and the
-comment field (agent-tools 0191 E-5, E-6, E-9).
+comment field, and the thumbs on the summary (agent-tools 0191 E-5, E-6, E-9, E-10).
 
 page_probe.py serves and loads the pages. Skipped when Chrome or Node is missing."""
 import json
@@ -133,3 +133,59 @@ def test_a_comment_of_several_lines_is_the_answer(conn, pages):
         assert m["tag"] == "TEXTAREA" and m["height"] > m["before"] and not m["scrolls"], (width, m)
         answer = store.get_entry(conn, entry["id"])["answer"]
         assert answer["value"] == "other" and answer["comment"] == "Not yet.\nThe row wraps on the tablet.\nFix that first.", answer
+
+
+RATE = """(async () => {
+  const button = (name) => document.querySelector(`.rate button[aria-label="${name}"]`);
+  const states = () => [...document.querySelectorAll(".rate button")].map((b) => b.getAttribute("aria-pressed"));
+  const text = [...document.querySelectorAll(".sum > p")].pop(), range = document.createRange();
+  range.selectNodeContents(text);
+  const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const boxes = [...document.querySelectorAll(".rate button")].map((b) => b.getBoundingClientRect());
+  const icons = [...document.querySelectorAll(".rate svg")].map((b) => b.getBoundingClientRect());
+  const panel = document.querySelector(".sum").getBoundingClientRect();
+  const out = {
+    before: states(), sizes: boxes.map((b) => [b.width, b.height]),
+    inside: boxes.every((b) => b.right <= panel.right && b.bottom <= panel.bottom),
+    covers: [...range.getClientRects()].filter((line) => line.width > 1 && icons.some((i) => over(line, i))).length,
+    sent: 0,
+  };
+  const press = %s, real = window.fetch;
+  window.fetch = async (...args) => { out.sent++; const res = await real(...args); if (%s) return new Response("<html>", { status: 502 }); return res; };
+  if (press) {
+    button(press).click();
+    out.at_once = states();
+    for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 25));
+  }
+  out.after = states();
+  const fail = document.querySelector(".rate-fail");
+  out.fail = fail.hidden ? null : fail.textContent;
+  setTimeout(() => location.reload(), 0);
+  return out;
+})()"""
+
+
+@pytest.mark.parametrize("summary", ["The review passed.", "The review passed, and the only thing left is your word on how the row looks on a phone, as it wraps there. " * 2])
+def test_the_thumbs_save_on_the_press_and_show_after_a_reload(conn, pages, summary):
+    """E-10. `agt inbox get` prints store.get_entry, so summary_rating is read from it."""
+    up, down, none = ["true", "false"], ["false", "true"], ["false", "false"]
+    states = '[...document.querySelectorAll(".rate button")].map((b) => b.getAttribute("aria-pressed"))'
+    for width, height in WIDTHS:
+        entry = ask(conn, {"title": "Ship the new filters?", "summary": summary.strip(), "control": CHOICE})
+        delivery = store.get_entry(conn, entry["id"])["delivery"]
+        for press, before, after, stored in (
+            ("Bad summary", none, down, "down"), ("Good summary", down, up, "up"), ("Good summary", up, none, None),
+        ):
+            m, reloaded = probe(f"{pages}/e/{entry['id']}", RATE % (json.dumps(press), "false"), "e10", width, height, then=states)
+            assert m["before"] == before and m["at_once"] == m["after"] == reloaded == after and m["sent"] == 1, (width, press, m, reloaded)
+            assert all(w >= 44 and h >= 44 for w, h in m["sizes"]) and m["inside"] and m["covers"] == 0 and m["fail"] is None, (width, m)
+            assert store.get_entry(conn, entry["id"]).get("summary_rating") == stored
+        saved = store.get_entry(conn, entry["id"])
+        assert saved["state"] == "open" and saved["thread"] == [] and saved["delivery"] == delivery
+
+
+def test_a_thumb_that_does_not_save_goes_back_and_says_so(conn, pages):
+    entry = ask(conn, {"title": "Ship the new filters?", "summary": "The review passed.", "control": CHOICE})
+    m, _ = probe(f"{pages}/e/{entry['id']}", RATE % ('"Bad summary"', "true"), "e10-fail", 390, 844, then="1")
+    assert m["at_once"] == ["false", "true"] and m["after"] == ["false", "false"], m
+    assert m["fail"] == "Your rating was not saved. Try again.", m
