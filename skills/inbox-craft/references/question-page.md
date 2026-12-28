@@ -53,11 +53,11 @@ The guided page writes `id: value | comment` lines, so you can read them back wi
 
 ## 5. Where the page appears
 
-Send the page with `"picture": "asked"`. It then shows open, right above the answer box, under the title, the summary and the digest. Without that key it goes under the answer box, in a section that starts closed on a phone, and he sees a question with nothing to judge.
+The page shows open, right above the answer box, after the title, the summary, the digest and the closed fold with the background. It needs no key: `--html-file` is enough.
 
 The summary says how much there is: "14 short clips, about 5 minutes". It gives no directions to the page, because the page is the next thing he sees. Do not repeat on the page what the summary and the digest say, or in `detail` what the page shows.
 
-An entry with a page also lists every attached picture, clip and sound again below it. For moments of one film, attach the film once and use `from` and `to`, instead of one file per step.
+Each attached file shows once, where the page or the text places it. A picture, clip or sound that nothing places shows on its own between the page and the answer box, and the inbox warns you about it (`media_not_placed`), so attach only what you use. For moments of one film, attach the film once and use `from` and `to`, instead of one file per step.
 
 ## 6. Limits
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import os
 import subprocess
@@ -561,6 +562,9 @@ def get_entry(conn: psycopg.Connection, entry_id: str) -> dict:
     events = conn.execute("SELECT * FROM events WHERE entry_id = %s ORDER BY seq", (entry_id,)).fetchall()
     entry = _shape(row, events, artifacts.listing(conn, entry_id))
     entry["review"] = _load_review(conn, entry_id)
+    rating = _summary_rating(conn, entry_id, row["summary"])
+    if rating:
+        entry["summary_rating"] = rating
     return entry
 
 
@@ -605,6 +609,44 @@ def save_review(
         )
     review = _load_review(conn, entry_id)
     return {"entry": entry_id, "event": "review", "review": review}
+
+
+def summary_mark(summary: str) -> str:
+    """Which text a rating is about. The page sends it back, so a rating never lands on a text he did not see."""
+    return hashlib.md5(summary.encode(), usedforsecurity=False).hexdigest()
+
+
+def _summary_rating(conn: psycopg.Connection, entry_id: str, summary: str | None) -> str | None:
+    row = conn.execute(
+        "SELECT rating FROM summary_ratings WHERE entry_id = %s AND md5(summary) = md5(%s)", (entry_id, summary or ""),
+    ).fetchone()
+    return row["rating"] if row else None
+
+
+def rate_summary(conn: psycopg.Connection, entry_id: str, rating: str, mark: str) -> str | None:
+    """Thumbs up or down on the summary as it reads now; an empty rating clears it. Returns the saved rating.
+
+    Like a review: no event, so the asker is not woken."""
+    if rating not in ("up", "down", ""):
+        raise ValidationError("rating must be up, down or empty")
+    with conn.transaction():
+        row = _row(conn, entry_id, lock=True)
+        entry_id, summary = row["id"], row["summary"]
+        if not summary:
+            raise ValidationError(f"{entry_id} has no summary to rate")
+        if mark != summary_mark(summary):
+            raise ConflictError("The summary changed. Reload the page to rate the new one.")
+        if not rating:
+            conn.execute("DELETE FROM summary_ratings WHERE entry_id = %s AND md5(summary) = md5(%s)", (entry_id, summary))
+            return None
+        conn.execute(
+            """
+            INSERT INTO summary_ratings (entry_id, rating, summary) VALUES (%s, %s, %s)
+            ON CONFLICT (entry_id, md5(summary)) DO UPDATE SET rating = EXCLUDED.rating, updated_at = now()
+            """,
+            (entry_id, rating, summary),
+        )
+    return rating
 
 
 def list_reviews(

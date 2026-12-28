@@ -229,6 +229,9 @@ def apply(conn: psycopg.Connection, mapping: list[dict[str, Any]] | None = None)
             conn.execute("UPDATE events SET entry_id = m.new_id FROM id_map m WHERE events.entry_id = m.old_id")
             conn.execute("UPDATE reviews SET entry_id = m.new_id FROM id_map m WHERE reviews.entry_id = m.old_id")
             conn.execute(
+                "UPDATE summary_ratings SET entry_id = m.new_id FROM id_map m WHERE summary_ratings.entry_id = m.old_id"
+            )
+            conn.execute(
                 "UPDATE entries SET superseded_by = m.new_id FROM id_map m WHERE entries.superseded_by = m.old_id"
             )
             # Two-step rename so a new id cannot collide with a not-yet-renamed old id.
@@ -295,6 +298,7 @@ def apply(conn: psycopg.Connection, mapping: list[dict[str, Any]] | None = None)
               (SELECT count(*) FROM artifacts a WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = a.entry_id)) AS artifacts,
               (SELECT count(*) FROM events ev WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = ev.entry_id)) AS events,
               (SELECT count(*) FROM reviews r WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = r.entry_id)) AS reviews,
+              (SELECT count(*) FROM summary_ratings r WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = r.entry_id)) AS ratings,
               (SELECT count(*) FROM entries WHERE superseded_by IS NOT NULL
                  AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = entries.superseded_by)) AS superseded
             """

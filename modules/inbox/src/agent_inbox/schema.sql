@@ -111,3 +111,16 @@ CREATE TABLE IF NOT EXISTS change_comments (
 );
 
 CREATE INDEX IF NOT EXISTS change_comments_entry ON change_comments (entry_id, id);
+
+-- Thumbs up or down on an entry's summary, one per summary text, with that text. Not an event and with
+-- no notify trigger: it is for later skill work and never reaches the asker.
+CREATE TABLE IF NOT EXISTS summary_ratings (
+    id         bigserial PRIMARY KEY,
+    entry_id   text NOT NULL REFERENCES entries (id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    rating     text NOT NULL CHECK (rating IN ('up', 'down')),
+    summary    text NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS summary_ratings_text ON summary_ratings (entry_id, md5(summary));

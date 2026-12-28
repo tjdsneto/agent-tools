@@ -1,13 +1,13 @@
 ---
 name: inbox-reviews
-description: Read the feedback Tiago left with the Review button on inbox asks/reports, summarize the points, triage with him (or propose), and file ana issues for the work that should follow. Use when he asks to pull inbox reviews, turn that feedback into issues, or have an agent scan those reviews and open issues. Not ana's issue-review workflow.
+description: Read the feedback Tiago left with Leave feedback on inbox asks/reports, summarize the points, triage with him (or propose), and file ana issues for the work that should follow. Use when he asks to pull inbox reviews, turn that feedback into issues, or have an agent scan those reviews and open issues. Not ana's issue-review workflow.
 ---
 
 # inbox-reviews
 
 This is **feedback on inbox entries**, not ana issue review.
 
-When Tiago opens an ask or report and clicks **Review**, the page saves how that entry read (worked / mixed / failed, optional tags, a note). That row is for later skill and product work. It does **not** wake the agent that filed the entry.
+When Tiago opens an ask or report and picks **Leave feedback** (in the Improve menu, or in the "…" menu when the entry has no Improve), the page saves how that entry read (worked / mixed / failed, optional tags, a note). That row is for later skill and product work. It does **not** wake the agent that filed the entry.
 
 ## Where it lives
 

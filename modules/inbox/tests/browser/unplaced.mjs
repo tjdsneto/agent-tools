@@ -1,16 +1,17 @@
 // Drives one entry page with an html page and media attachments in throwaway headless Chrome,
-// for test_gallery_browser.py. The frame's own document is blocked, as a browser that refuses a
+// for test_unplaced_browser.py. The frame's own document is blocked, as a browser that refuses a
 // sandboxed frame does, while its files stay reachable.
 //
-//   node gallery.mjs <entry-url> <blocked-frame-url-pattern>
+//   node unplaced.mjs <entry-url> <blocked-frame-url-pattern>
 //
-// Prints one JSON line: the gallery's pictures and clips at 1280 and 390 px wide.
+// Prints one JSON line: the files the page itself draws (the ones nothing places) at 1280 and 390 px wide,
+// and what the page says about the frame that did not load.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
 const [url, blocked] = process.argv.slice(2);
-const { chrome, profile, cleanup } = spawnThrowawayChrome({ prefix: "gallery-", timeoutMs: 50000 });
+const { chrome, profile, cleanup } = spawnThrowawayChrome({ prefix: "unplaced-", timeoutMs: 50000 });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let port;
@@ -54,24 +55,27 @@ const evaluate = async (expression) =>
 	(await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.result.value;
 const viewport = (width) => send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
 
-// What the gallery shows, once every picture has loaded and every clip has a frame to draw (or 8 s passed).
+// The files nothing places, once every picture has loaded and every clip has a frame to draw (or 8 s passed).
 const look = () => evaluate(`(async () => {
-	const g = document.querySelector("section.gallery");
+	const g = document.querySelector("main .unplaced");
 	if (!g) return null;
+	const form = document.querySelector('form[action*="/answer"]');
 	const imgs = [...g.querySelectorAll("img")], vids = [...g.querySelectorAll("video")];
 	for (let i = 0; i < 80; i++) {
 		if (imgs.every((im) => im.complete && im.naturalWidth > 0) && vids.every((v) => v.readyState >= 2)) break;
 		await new Promise((r) => setTimeout(r, 100));
 	}
 	const box = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) }; };
-	const cards = [...g.querySelectorAll("figure.gal")];
+	const cards = [...g.querySelectorAll("figure")];
 	return {
-		names: cards.map((f) => f.querySelector("figcaption b").textContent),
+		names: cards.map((f) => f.querySelector("figcaption").textContent),
 		imgs: imgs.map((im) => ({ name: im.alt, natural: im.naturalWidth, shown: Math.round(im.getBoundingClientRect().width) })),
 		vids: vids.map((v) => ({ readyState: v.readyState, error: v.error && v.error.code, width: Math.round(v.getBoundingClientRect().width) })),
 		cards: cards.map(box),
 		tops: [...new Set(cards.map((f) => Math.round(f.getBoundingClientRect().top)))].length,
 		viewport: innerWidth,
+		folded: !!g.closest("details"),
+		aboveAnswer: !!(g.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING),
 	};
 })()`);
 
@@ -88,7 +92,17 @@ await sleep(300);
 const narrow = await look();
 const frameHeight = await evaluate("Math.round(document.querySelector('.frame iframe').getBoundingClientRect().height)");
 
-console.log(JSON.stringify({ wide, narrow, frameHeight, blocked: blockedSeen, pageErrors: errors }));
+// The frame stays silent for 5 s before the page says so.
+let fail = null;
+for (let i = 0; i < 80 && !fail; i++) {
+	fail = await evaluate(`(() => {
+		const p = document.querySelector(".frame-fail");
+		return p.hidden ? null : { text: p.textContent, links: [...p.querySelectorAll("a")].map((a) => a.textContent) };
+	})()`);
+	if (!fail) await sleep(100);
+}
+
+console.log(JSON.stringify({ wide, narrow, frameHeight, fail, blocked: blockedSeen, pageErrors: errors }));
 ws.close();
 chrome.kill("SIGTERM");
 await sleep(300);

@@ -7,6 +7,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
+from pathlib import Path
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -106,8 +107,9 @@ def test_entry_layers(conn, http):
     assert 'sandbox="allow-scripts allow-popups allow-same-origin"' in body
     assert "allow-forms" not in body and "allow-top-navigation" not in body
     assert f"http://127.0.0.1:8798/h/{e['id']}" in body
-    # An open question puts the answer first; the picture sits in Background under it.
-    assert "Reference only. Answer above." in body and '<details class="bg" open>' in body
+    # The picture is part of the question: open, above the answer (0191).
+    assert body.index('<div class="frame">') < body.index("<legend>Your answer</legend>")
+    assert "<p>Answer below.</p>" in body and "Reference only" not in body and "Background" not in body
 
 
 def test_a_foreign_tailscale_login_is_forbidden(conn, http, monkeypatch):
@@ -327,8 +329,9 @@ def test_ana_question_followups_stay_in_the_thread_for_the_agent(conn, http, mon
     status, page = _get(http, url)
     assert status == 200
     assert ">More info</button>" in page and ">Simplify</button>" in page
-    assert '<form class="follow"' in page
-    assert "worker answers on its next run." in page
+    assert "data-open-follow>Ask follow up</button>" in page
+    dialog = page[page.index('<dialog class="review follow-dialog">'):]
+    assert "worker answers on its next run. The question stays open." in dialog[:dialog.index("</dialog>")]
 
     for form in ("clarify=more", "clarify=simpler", "text=Could+you+show+an+example?"):
         assert _post(http, f"{url}/followup", form)[:2] == (303, url)
@@ -350,9 +353,9 @@ def test_ana_question_followups_stay_in_the_thread_for_the_agent(conn, http, mon
 def test_script_question_needs_both_ana_identity_fields_for_followup_controls(conn, http, identity):
     req = validate_request({"title": "Which split?", "control": CHOICE}, "ask")
     entry = store.create_entry(conn, "ask", {**req, "topic": "tp-fixture"}, script="autopilot", asker_identity=identity)
-    _, page = _get(http, f"/e/{entry['id']}")
+    page = _main(_get(http, f"/e/{entry['id']}")[1])
     assert ">More info</button>" not in page and ">Simplify</button>" not in page
-    assert '<form class="follow"' not in page
+    assert "Ask follow up" not in page and "data-open-follow>" not in page
     assert "answers on its next run" not in page
 
 
@@ -1396,14 +1399,16 @@ def test_a_reply_page_alone_shows_the_frame(conn, http):
     assert "<iframe" not in _get(http, f"/e/{e['id']}")[1]
     store.add_reply(conn, e["id"], "a picture", html="<p>pic</p>")
     body = _get(http, f"/e/{e['id']}")[1]
-    assert "<iframe" in body and "data-choices" not in body and "Reference only" in body
+    assert "<iframe" in body and "data-choices" not in body and "Answer below." in body
 
 
 def test_review_stays_on_the_entry_and_does_not_wake_the_agent(conn, http):
     e = store.create_entry(conn, "ask", validate_request({"title": "Nightly", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     page = _get(http, f"/e/{e['id']}")[1]
-    assert "Review" in page and 'data-open-review' in page and "<dialog" in page
-    assert page.index("<h1") < page.index("More info") < page.index("data-open-review")
+    # Leave feedback is in the Improve menu, not a button of its own beside the answer (0191 R-6).
+    menu = page[page.index('<div class="improve-menu"'):]
+    assert "data-open-review>Leave feedback</button>" in menu[:menu.index("</div>")]
+    assert page.count("data-open-review>") == 1 and ">Review</button>" not in page
     status, location, _ = _post(http, f"/e/{e['id']}/review", "verdict=failed")
     assert status == 400
     status, location, _ = _post(
@@ -1421,6 +1426,53 @@ def test_review_stays_on_the_entry_and_does_not_wake_the_agent(conn, http):
     body = _get(http, f"/e/{e['id']}")[1]
     assert "Última revisão: Mais ou menos" in body
     assert "faltou o texto na pagina" in body
+
+
+@pytest.mark.parametrize(("case", "dismiss"), [("answered", True), ("dismissed", False), ("archived", False)])
+def test_leave_feedback_is_in_the_more_menu_when_there_is_no_improve(conn, http, case, dismiss):
+    kind = "post" if case == "archived" else "ask"
+    request = {"title": "Q"} | ({"control": CHOICE} if kind == "ask" else {})
+    e = store.create_entry(conn, kind, validate_request(request, kind), engine="claude", session_id="s-1")
+    if case == "archived":
+        store.archive(conn, e["id"])
+    else:
+        _post(http, f"/e/{e['id']}/answer", "value=a")
+    if case == "dismissed":
+        _post(http, f"/e/{e['id']}/dismiss", "")
+    page = _get(http, f"/e/{e['id']}")[1]
+    assert 'class="improve-split"' not in page
+    menu = page[page.index('<details class="more-menu">'):]
+    menu = menu[:menu.index("</details>")]
+    assert "data-open-review>Leave feedback</button>" in menu and ("data-dismiss" in menu) is dismiss
+    assert page.count("data-open-review>") == 1 and '<dialog class="review review-dialog">' in page
+
+
+def test_ask_follow_up_replaces_the_form_at_the_bottom(conn, http):
+    """0191 R-7: one button where More info and Simplify are, or would be, and a dialog."""
+    ask = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    page = _main(_get(http, f"/e/{ask['id']}")[1])
+    row = page[page.index('<div class="pair clarify">'):]
+    row = row[:row.index("</div>")]
+    assert re.findall(r">([^<]+)</button>", row) == ["More info", "Simplify", "Ask follow up"]
+    _post(http, f"/e/{ask['id']}/answer", "value=a")
+    post = store.create_entry(conn, "post", validate_request({"title": "Report"}, "post"), engine="claude", session_id="s-1")
+    for e in (ask, post):
+        store.add_followup(conn, e["id"], "first line\nsecond line")
+        page = _main(_get(http, f"/e/{e['id']}")[1])
+        assert page.count("data-open-follow>Ask follow up</button>") == 1 and "More info" not in page
+        assert page.index("data-open-follow>") < page.index('<section class="thread"') < page.index('class="review follow-dialog"')
+        assert '<span class="said">first line\nsecond line</span>' in page
+        assert "The question stays open." not in page and 'class="follow"' not in page
+
+
+def test_the_comment_keeps_its_lines(conn, http):
+    """0191 R-9. A browser posts a textarea's line breaks as CRLF."""
+    e = _open_ask(conn)
+    page = _get(http, f"/e/{e['id']}")[1]
+    assert re.search(r'<textarea class="field comment" name="comment"[^>]* placeholder="Comment \(this alone is the reply\)"', page)
+    _post(http, f"/e/{e['id']}/answer", "value=other&comment=one%0D%0Atwo%0D%0Athree")
+    assert store.get_entry(conn, e["id"])["answer"]["comment"] == "one\ntwo\nthree"
+    assert '<p class="said">one\ntwo\nthree</p>' in _get(http, f"/e/{e['id']}")[1]
 
 
 def test_an_entry_opened_from_a_filtered_feed_keeps_the_filter(conn, http):
@@ -1540,22 +1592,44 @@ def _get_raw(http, path, headers=None):
     return resp.status, dict(resp.getheaders()), resp.read()
 
 
-@pytest.mark.parametrize(("kind", "detail", "folded"), [
-    ("ask", "é" * 600, False),
-    ("ask", "é" * 601, True),
-    ("post", "One short paragraph.", True),
+FOLD = '<details class="entry-fold"><summary>Remember the context</summary>'
+
+
+def _main(page: str) -> str:
+    return page[page.index("<main>"):page.index("</main>")]
+
+
+@pytest.mark.parametrize("kind", ["ask", "post", "answered"])
+@pytest.mark.parametrize(("context", "detail"), [
+    ("What came before.", "é" * 601), ("What came before.", None), (None, "One short paragraph."),
 ])
-def test_entry_detail_folding(conn, http, kind, detail, folded):
-    request = {"title": "Entry with detail", "detail": detail}
-    if kind == "ask":
-        request["control"] = CHOICE
-        request["source"] = {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"}
-    entry = store.create_entry(conn, kind, validate_request(request, kind), script="fixture")
+def test_one_fold_holds_the_context_then_the_detail(conn, http, kind, context, detail):
+    request = {"title": "Entry with background", "summary": "The short of it.", "digest": "The material."}
+    request |= {"context": context} if context else {}
+    request |= {"detail": detail} if detail else {}
+    if kind != "post":
+        request |= {"control": CHOICE, "source": {"kind": "ana-issue", "project": "agent-tools", "id": "0111", "title": "Fixture"}}
+    stored = "post" if kind == "post" else "ask"
+    entry = store.create_entry(conn, stored, validate_request(request, stored), script="fixture")
+    if kind == "answered":
+        store.answer(conn, entry["id"], "a", via="web")
     status, page = _get(http, f"/e/{entry['id']}")
     assert status == 200
-    assert detail in page
-    assert ('<details class="entry-fold"><summary>Details</summary>' in page) == folded
-    assert ('<div class="md detail">' in page) != folded
+    main = _main(page)
+    assert main.count("<details") == 1 and main.count(FOLD) == 1  # one fold, so none inside another
+    inside = main.split(FOLD, 1)[1].split("</details>", 1)[0]
+    assert inside == "".join(f'<div class="md"><p>{text}</p>\n</div>' for text in (context, detail) if text)
+    # After the summary and the digest, before the answer.
+    after = {"ask": "<legend>Your answer</legend>", "answered": '<section class="answered"'}.get(kind)
+    assert main.index("The short of it.") < main.index("The material.") < main.index(FOLD)
+    assert after is None or main.index(FOLD) < main.index(after)
+    assert "Background" not in main
+
+
+def test_an_entry_with_no_background_has_no_fold(conn, http):
+    entry = store.create_entry(conn, "ask", validate_request({"title": "Q", "summary": "S", "control": CHOICE}, "ask"),
+                               engine="claude", session_id="s-1")
+    assert "<details" not in _main(_get(http, f"/e/{entry['id']}")[1])
 
 
 def test_entry_context_folds_links_and_artifacts_below_summary(conn, http, tmp_path):
@@ -1578,6 +1652,15 @@ def test_entry_context_folds_links_and_artifacts_below_summary(conn, http, tmp_p
     assert f'href="{path}" data-artifact="background.md"' in folded_html
     assert 'href="https://example.com/guide"' in folded_html
     assert _get_raw(http, path)[-1] == b"# Previous result"
+
+
+def _unplaced(page: str) -> str:
+    """The files no text places, as the page draws them: open, before the answer or the end of the page."""
+    main = _main(page)
+    start = main.index('<div class="unplaced">')
+    assert main.count("<details", 0, start) == main.count("</details>", 0, start)
+    assert "<legend>Your answer</legend>" not in main or start < main.index("<legend>Your answer</legend>")
+    return main[start:main.index("</div>", start)]
 
 
 def test_text_artifact_mentions_open_in_entry_viewer_and_keep_access_checks(conn, http, tmp_path, monkeypatch):
@@ -1613,8 +1696,11 @@ def test_text_artifact_mentions_open_in_entry_viewer_and_keep_access_checks(conn
     assert "[missing artifact: nope.txt]" in page
     assert 'href="artifact:' not in page
     assert 'href="file:' not in page
-    assert '<section class="attachments"' in page
-    assert f'href="/e/{e["id"]}/a/extra.txt" data-artifact="extra.txt"' in page
+    # What the text does not name is open on the page: the picture drawn, the text file a button.
+    loose = _unplaced(page)
+    assert f'href="/e/{e["id"]}/a/extra.txt" data-artifact="extra.txt"' in loose
+    assert "<figcaption>shot.png</figcaption>" in loose
+    assert "notes.md" not in loose and "patch.diff" not in loose
     assert '<dialog class="viewer"' in page and "data-close-viewer" in page
 
     # Entry with only text artifacts renders no iframe.
@@ -1625,7 +1711,7 @@ def test_text_artifact_mentions_open_in_entry_viewer_and_keep_access_checks(conn
     )
     _, text_page = _get(http, f"/e/{text_only['id']}")
     assert "<iframe" not in text_page
-    assert '<section class="attachments"' not in text_page
+    assert 'class="unplaced"' not in text_page
 
     # Stored text is served as plain text with sandbox/nosniff headers, never from disk.
     notes.unlink()
@@ -2306,111 +2392,107 @@ def test_every_feed_row_and_entry_page_shows_copyable_id_outside_row_anchor(conn
     assert "navigator.clipboard" in entry_page
 
 
-def test_images_are_listed_and_a_silent_frame_says_so(conn, http, tmp_path, monkeypatch):
+def _files(tmp_path, *names):
+    blobs = {".png": b"\x89PNG\r\n\x1a\n" + b"\x00" * 32, ".mp4": b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 16,
+             ".mp3": b"ID3\x04\x00" + b"\x01" * 32, ".md": b"# notes\n"}
+    for name in names:
+        (tmp_path / name).write_bytes(blobs[Path(name).suffix])
+    return artifacts.to_items([str(tmp_path / name) for name in names], None)
+
+
+def _file_url(conn, entry_id, name):
+    sha = {a["name"]: a["sha256"][:12] for a in store.get_entry(conn, entry_id)["artifacts"]}
+    return html.escape(f"http://127.0.0.1:9/h/{entry_id}/a/{name}?h={sha[name]}")
+
+
+def test_a_silent_frame_says_so_and_links_its_own_files(conn, http, tmp_path, monkeypatch):
     monkeypatch.setenv("INBOX_FRAME_ORIGIN", "http://127.0.0.1:9")
-    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-    for name in ("a-shot.png", "b-shot.png"):
-        (tmp_path / name).write_bytes(png)
-    (tmp_path / "notes.md").write_text("# notes\n")
-    files = artifacts.to_items([str(tmp_path / n) for n in ("a-shot.png", "b-shot.png", "notes.md")], None)
     e = store.create_entry(
         conn, "post",
-        validate_request({"title": "Shots", "summary": "The first is [a-shot](artifact:a-shot.png)."}, "post"),
-        script="ana", files=files,
+        validate_request({
+            "title": "Shots", "summary": "The first is [a-shot](artifact:a-shot.png).",
+            "html": '<img src="artifact:b-shot.png">{{artifact:notes.md}}',
+        }, "post"),
+        script="ana", files=_files(tmp_path, "a-shot.png", "b-shot.png", "c-shot.png", "notes.md"),
     )
-    status, page = _get(http, f"/e/{e['id']}")
-    assert status == 200
-    sha = {a["name"]: a["sha256"][:12] for a in store.get_entry(conn, e["id"])["artifacts"]}
-    b_url = f"http://127.0.0.1:9/h/{e['id']}/a/b-shot.png?h={sha['b-shot.png']}"
-    # A picture the text does not mention is listed by name with the other files, and opens in the viewer.
-    attached = page[page.index('<section class="attachments"'):]
-    attached = attached[:attached.index("</section>")]
-    assert f'href="{html.escape(b_url)}" target="_blank" rel="noopener" data-image="b-shot.png"' in attached
-    assert "<small>Image · 40 bytes</small>" in attached
-    assert "a-shot.png" not in attached and "notes.md" in attached
-    # The mention in the summary opens the same viewer.
+    _, page = _get(http, f"/e/{e['id']}")
+    # The mention in the summary opens the viewer.
     assert 'data-image="a-shot.png" data-image-size="40">a-shot</a>' in page
     # The page, not the frame, knows each image's address.
-    m = re.search(r'data-images="([^"]+)"', page)
-    images = json.loads(html.unescape(m.group(1)))
-    assert images["b-shot.png"] == {"url": b_url, "size": 40} and set(images) == {"a-shot.png", "b-shot.png"}
-    # Hidden until the frame stays silent: one line, the picture's page and every file as a link.
+    images = json.loads(html.unescape(re.search(r'data-images="([^"]+)"', page).group(1)))
+    assert set(images) == {"a-shot.png", "b-shot.png", "c-shot.png"}
+    assert images["b-shot.png"] == {"url": html.unescape(_file_url(conn, e["id"], "b-shot.png")), "size": 40}
+    # Hidden until the frame stays silent: one line, the picture's page, and the files only it shows.
     fail = re.search(r'<p class="frame-fail" role="status" hidden>(.*?)</p>', page).group(1)
     assert fail.startswith("The picture did not load. ")
     assert f'href="http://127.0.0.1:9/h/{e["id"]}?v=0"' in fail
-    assert ">a-shot.png</a>" in fail and ">b-shot.png</a>" in fail and "notes.md" not in fail
+    assert re.findall(r">([^<]+)</a>", fail) == ["Open it in a new tab", "b-shot.png"]
     assert "watchFrame();" in page and 'inbox: "measure"' in page
     assert '<figure class="viewer-pic" hidden>' in page and 'class="viewer-open"' in page
 
 
-def test_a_text_file_the_frame_shows_is_not_listed_again(conn, http, tmp_path):
-    (tmp_path / "notes.md").write_text("# notes\n")
-    (tmp_path / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
-    e = store.create_entry(
-        conn, "post",
-        validate_request({"title": "Page", "html": "<p>{{artifact:notes.md}} {{artifact:shot.png}}</p>"}, "post"),
-        script="ana", files=artifacts.to_items([str(tmp_path / "notes.md"), str(tmp_path / "shot.png")], None),
-    )
-    _, page = _get(http, f"/e/{e['id']}")
-    # The picture is drawn in the gallery, so nothing is left to list: the frame shows notes.md as a button.
-    assert '<section class="attachments"' not in page
-    gallery = page[page.index('<section class="gallery"'):]
-    assert 'data-image="shot.png"' in gallery[:gallery.index("</section>")]
-
-
-def test_an_html_page_also_shows_every_picture_and_clip_on_the_entry_page(conn, http, tmp_path, monkeypatch):
+def test_a_file_the_html_page_places_shows_once_and_the_rest_open_on_the_page(conn, http, tmp_path, monkeypatch):
     monkeypatch.setenv("INBOX_FRAME_ORIGIN", "http://127.0.0.1:9")
-    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-    mp4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 16
-    (tmp_path / "a-shot.png").write_bytes(png)
-    (tmp_path / "b-clip.mp4").write_bytes(mp4)
-    (tmp_path / "c-shot.png").write_bytes(png)
-    (tmp_path / "notes.md").write_text("# notes\n")
-    names = ("a-shot.png", "b-clip.mp4", "c-shot.png", "notes.md")
     e = store.create_entry(
         conn, "ask",
         validate_request({
-            "title": "Which defects are real?", "control": CHOICE,
-            # The page shows one picture twice and leaves the other out: the gallery shows each once.
-            "html": '<img src="artifact:a-shot.png"><video src="artifact:b-clip.mp4"></video><img src="artifact:a-shot.png">',
+            "title": "Which defects are real?", "control": CHOICE, "context": "What came before.",
+            "html": '<img src="artifact:a-shot.png"><video src="artifact:b-clip.mp4"></video>{{artifact:notes.md}}'
+                    '<script>const later = ["artifact:d-shot.png"]</script>',
         }, "ask"),
-        engine="claude", session_id="s-gallery", files=artifacts.to_items([str(tmp_path / n) for n in names], None),
+        engine="claude", session_id="s-gallery",
+        files=_files(tmp_path, "a-shot.png", "b-clip.mp4", "c-shot.png", "d-shot.png", "e-voice.mp3", "list.md", "notes.md"),
     )
     _, page = _get(http, f"/e/{e['id']}")
-    sha = {a["name"]: a["sha256"][:12] for a in store.get_entry(conn, e["id"])["artifacts"]}
-    url = lambda n: html.escape(f"http://127.0.0.1:9/h/{e['id']}/a/{n}?h={sha[n]}")
-    # Right after the frame, outside it: the page's own <img> and <video>, not the frame's.
-    frame_end = page.index('<div class="frame">')
-    start = page.index('<section class="gallery"')
-    assert start > frame_end
-    gallery = page[start:page.index("</section>", start)]
-    assert "<h2>Pictures and clips</h2>" in gallery
-    assert re.findall(r"<b>([^<]+)</b>", gallery) == ["a-shot.png", "b-clip.mp4", "c-shot.png"]
-    assert gallery.count(f'<img src="{url("a-shot.png")}"') == 1
-    assert f'<img src="{url("c-shot.png")}"' in gallery
-    assert f'<video src="{url("b-clip.mp4")}" controls playsinline preload="metadata"' in gallery
-    # A tap on a picture opens the entry's viewer.
-    assert f'href="{url("a-shot.png")}" target="_blank" rel="noopener" data-image="a-shot.png" data-image-size="40"' in gallery
-    assert "Image · 40 bytes" in gallery and "Video · 28 bytes" in gallery
-    assert "notes.md" not in gallery
-    # Attached files keeps the text file and does not list the gallery's files again.
-    attached = page[page.index('<section class="attachments"'):]
-    attached = attached[:attached.index("</section>")]
-    assert "notes.md" in attached
-    assert not any(n in attached for n in ("a-shot.png", "b-clip.mp4", "c-shot.png"))
-    # Background's label counts what it holds.
-    assert "1 picture · 4 files" in page
+    loose = _unplaced(page)
+    # The page draws what nothing places, each with its name. A name only a script holds places nothing.
+    assert re.findall(r"<figcaption>([^<]+)</figcaption>", loose) == ["c-shot.png", "d-shot.png", "e-voice.mp3"]
+    url = _file_url(conn, e["id"], "c-shot.png")
+    assert loose.count(f'<img src="{url}"') == 1
+    assert f'href="{url}" target="_blank" rel="noopener" data-image="c-shot.png" data-image-size="40"' in loose
+    assert f'<audio src="{_file_url(conn, e["id"], "e-voice.mp3")}" controls' in loose
+    assert 'data-artifact="list.md"' in loose and "notes.md" not in loose
+    # What the html page places is drawn there only: no gallery and no list of files.
+    main = _main(page)
+    assert main.index('<div class="frame">') < main.index('<div class="unplaced">')
+    page_itself = main.split("<dialog", 1)[0].replace(loose, "")
+    assert "<img" not in page_itself and "<video" not in page_itself and "<audio" not in page_itself
+    assert 'class="gallery"' not in page and "Pictures and clips" not in page
+    assert 'class="attachments"' not in page and "Attached files" not in page
 
 
-def test_an_entry_without_an_html_page_has_no_gallery(conn, http, tmp_path):
-    (tmp_path / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
+def test_an_entry_with_files_and_no_html_page_draws_them_itself(conn, http, tmp_path):
     e = store.create_entry(
-        conn, "post", validate_request({"title": "Shots"}, "post"),
-        script="ana", files=artifacts.to_items([str(tmp_path / "shot.png")], None),
+        conn, "post", validate_request({"title": "Shots"}, "post"), script="ana", files=_files(tmp_path, "shot.png"),
     )
     _, page = _get(http, f"/e/{e['id']}")
-    assert '<div class="frame">' in page
-    assert '<section class="gallery"' not in page
+    assert "<figcaption>shot.png</figcaption>" in _unplaced(page)
+    assert '<div class="frame">' not in page
+
+
+def test_a_reply_that_names_a_text_file_places_it_and_a_picture_still_shows(conn, http, tmp_path):
+    e = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    files = _files(tmp_path, "one.png", "one.md", "two.md")
+    store.add_reply(conn, e["id"], "The new one is artifact:one.png, its notes artifact:one.md", files=files)
+    loose = _unplaced(_get(http, f"/e/{e['id']}")[1])
+    assert "<figcaption>one.png</figcaption>" in loose and "two.md" in loose and "one.md" not in loose
+
+
+def test_a_hosted_player_nothing_places_shows_open(conn, http):
+    players = artifacts.to_items(None, ["demo=https://youtu.be/dQw4w9WgXcQ"])
+    alone = store.create_entry(conn, "post", validate_request({"title": "Demo"}, "post"), script="ana", files=players)
+    _, page = _get(http, f"/e/{alone['id']}")
+    assert '<div class="frame">' in page and 'class="unplaced"' not in page
+    # The text can only link it, so naming it there does not take the player away.
+    named = validate_request({"title": "Demo", "detail": "![The demo](artifact:demo)"}, "post")
+    linked = store.create_entry(conn, "post", named, script="ana", files=players)
+    page = _get(http, f"/e/{linked['id']}")[1]
+    assert '<div class="frame">' in page and 'class="unplaced"' not in page
+    # Beside an html page, which owns the frame, it is a button to the site.
+    paged = store.create_entry(
+        conn, "post", validate_request({"title": "Demo", "html": "<p>x</p>"}, "post"), script="ana", files=players)
+    loose = _unplaced(_get(http, f"/e/{paged['id']}")[1])
+    assert 'href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"' in loose and "Open demo on YouTube" in loose
 
 
 def test_a_change_right_after_the_first_live_message_reaches_the_page(http, conn, monkeypatch):

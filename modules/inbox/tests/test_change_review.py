@@ -350,9 +350,9 @@ def test_picture_and_change_show_together(conn, http, fx, tmp_path):
         _, body = _get(http, f"/e/{entry['id']}")
         assert 'class="chg"' in body and "View changes" in body and '<div class="frame">' in body
     _, body = _get(http, f"/e/{ask['id']}")
-    # The picture is above the answer and not inside the Background fold.
+    # The picture is above the answer and not inside the fold.
     assert body.index('<div class="frame">') < body.index("<legend>Your answer</legend>")
-    fold = re.search(r'<details class="bg".*?</details>', body, re.S)
+    fold = re.search(r'<details class="entry-fold".*?</details>', body, re.S)
     assert fold is None or '<div class="frame">' not in fold.group(0)
 
 

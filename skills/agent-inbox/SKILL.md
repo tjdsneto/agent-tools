@@ -25,7 +25,7 @@ Tiago, 2026-12-24 (translated from Portuguese): "the agent has to think about th
 |---|---|
 | decides one thing from facts | plain fields: `summary`, `digest`, options |
 | decides one thing he has to see or hear | plain fields, with the clip, sound or picture inline in `digest`, right above the options |
-| judges several things; compares takes, looks or versions; needs a zoom, a slower speed or a switch; sets a level; puts a list in order | an HTML page (`--html-file`) with `"picture": "asked"`, which shows it right above the answer |
+| judges several things; compares takes, looks or versions; needs a zoom, a slower speed or a switch; sets a level; puts a list in order | an HTML page (`--html-file`), which shows right above the answer |
 
 **One decision, one control.** Find the judgment that decides, and make it the control. A yes or no is a `choice` he taps. Leave out every mark that decides nothing: it turns a tap into a text he has to write or paste. When a record needs those marks, they are a question of their own.
 
@@ -63,19 +63,21 @@ The page draws the fields in this order. Each fact has one place, the field whos
 | `links` | open, as buttons | each page he must open to answer |
 | `summary` | open | what was being done, what came up, and what waits until he answers |
 | `digest` | open | what decides: the thing he judges (its text, clip or picture), the facts that make one option better, and your own reading with how sure you are |
-| `context` | folded | the level above and before: the goal of the work, earlier steps and answers in plain words, the terms |
-| `html` with `"picture": "asked"` | open, right above the answer | the page he works through |
+| `context` | folded, under "Remember the context" | the level above and before: the goal of the work, earlier steps and answers in plain words, the terms |
+| `detail` | in the same fold, after `context` | one level deeper, for when he wants to check: method, evidence, paths, commands, rollback |
+| `html` | open, right above the answer | the page he works through |
 | `control` | the answer | the options, each with what it leads to in its `description` |
-| `detail` | under the answer | one level deeper, for when he wants to check: method, evidence, paths, commands, rollback |
+
+A page has one fold, and only `context` and `detail` go in it. Every picture, clip and sound is open, and shows once, where you place it (see "Pictures").
 
 - **The open part comes in two sizes.** Little: title, summary and options, when those hold everything. Or a lot, well digested: a `digest` he can scan, with the thing he judges first, then a small table or three to six bullets.
 - **The options answer the title.** "Keep the new check?" gets "Keep it" and "Leave it on trial", not "Caught" and "Not caught".
 - **The open part talks about the subject.** Its sentences are about the work and the choice. The page needs no directions, because what he needs is already in front of him.
 - **`context` is the reintroduction,** so a question always has one. **`detail` is optional:** leave it out when nothing deeper is left to say.
 
-**Then cover the folds and answer.** Read only the open part, top to bottom, as him. A fact you needed from `context` or `detail` moves up. A fact that is now in two places stays in the open one.
+**Then cover the fold and answer.** Read only the open part, top to bottom, as him. A fact you needed from `context` or `detail` moves up. A fact that is now in two places stays in the open one.
 
-The background goes in the `context` field. Do not open `detail` with a `## Context` heading. Older entries did that, and the clarity checker still accepts it, but the page folds only the `context` field.
+The background goes in the `context` field. Do not open `detail` with a `## Context` heading. Older entries did that, and the clarity checker still accepts it, but a `context` field comes first in the fold and `detail` after it, so he meets the background before the technical part.
 
 ### Links he acts on
 
@@ -107,7 +109,7 @@ Educational, like a short tutorial. Simple to digest.
 
 **The options are only in `control`.** The page already shows them as radios (or Telegram buttons), so a list such as `- approve (a): …` anywhere else is noise. A cost the label misses goes in that option's `description`.
 
-**A design change gets a diagram.** A question that approves a new table, schema, service or flow, or a change in who owns what, carries a before/after diagram (`--html-file` with `"picture": "asked"`, or `--attach` and inline in `digest`). It shows what exists today and what the change adds. In prose alone he is approving a description he cannot picture.
+**A design change gets a diagram.** A question that approves a new table, schema, service or flow, or a change in who owns what, carries a before/after diagram (`--html-file`, or `--attach` and inline in `digest`). It shows what exists today and what the change adds. In prose alone he is approving a description he cannot picture.
 
 A report uses the same fields. The open part says what happened and whether he must do anything. `context` says what the work was for. `detail` holds what ran, the failure output, and the blocked reason. He must understand the result without opening anything else.
 
@@ -120,7 +122,7 @@ The crafter runs it on your brief, and you run it on the draft before you send. 
 3. Does it say what went wrong, or what changed, that needs him now?
 4. Is every term he needs explained where it first appears? Internal names (agents, tables, roles, tools) count as terms.
 5. Is every earlier step or answer said again in plain words, never only referred to?
-6. With every fold closed, does he have all that the answer depends on: the thing he judges, the facts that make one option better, and what each answer leads to?
+6. With the fold closed, does he have all that the answer depends on: the thing he judges, the facts that make one option better, and what each answer leads to?
 7. Is each moment, frame, sound or screen he is asked about right next to the question about it?
 8. Can he open, on his phone and from the open part, every page an answer needs, and does each land on the thing?
 9. Do the options answer the title, and does everything he is asked change the decision?
@@ -129,7 +131,7 @@ The crafter runs it on your brief, and you run it on the draft before you send. 
 
 A "no" is a gap. Fill it before you send.
 
-**Specimen (bad → good, the answer in a fold).** av-q1741 asked whether a new voice checker had noticed that two spoken lines run together. Everything he saw was the title "Keep the new voice grader, on one deciding call?", a summary that ended "Open Background below", and an empty text box. The clip, the checker's words and the two answers sat in a page under the box, together with seven clips that decided nothing. Good: the summary says what is being decided. The digest has the clip, the checker's exact words and the two ways to read them. The control is a choice, and each option says what it leads to. Fixtures: `tests/fixtures/ask-answer-in-fold-bad.json` and `ask-answer-in-fold-good.json`. The same failure with other material: `ask-moments-*.json` (questions about moments in films, with the clips in tabs under the answer), `ask-links-digest-*.json` (a choice to publish findings he was not shown, and `localhost` links) and `ask-decision-in-fold-*.json` (what each answer leads to, in `detail`).
+**Specimen (bad → good, the answer in a fold).** av-q1741 asked whether a new voice checker had noticed that two spoken lines run together. Everything he saw was the title "Keep the new voice grader, on one deciding call?", a summary that sent him to a section further down, and an empty text box. The clip, the checker's words and the two answers sat in a page under the box (the inbox showed pages there until agent-tools 0191), together with seven clips that decided nothing. Good: the summary says what is being decided. The digest has the clip, the checker's exact words and the two ways to read them. The control is a choice, and each option says what it leads to. Fixtures: `tests/fixtures/ask-answer-in-fold-bad.json` and `ask-answer-in-fold-good.json`. The same failure with other material: `ask-moments-*.json` (questions about moments in films, with the clips in tabs away from the questions), `ask-links-digest-*.json` (a choice to publish findings he was not shown, and `localhost` links) and `ask-decision-in-fold-*.json` (what each answer leads to, in `detail`).
 
 **Specimen (bad → good, cold reader).** A real autopilot ask (am-videos, ib-ahep): title "Approve a separate lease for production picks?", summary "Workers need to retain a production pick between steps and recover it after a crash. I recommend an additive Postgres table for those picks." Its detail went on about leases, worker slots and "disposable Postgres", with no diagram. Tiago answered "I don't understand the question and proposal." The clear version says, open: what a production and a worker are, what goes wrong today when a worker crashes between two steps, that it asks for one new table and changes nothing else, what the table records, and a before/after diagram. In `context`: what a lease is today and why it is not enough. In `detail`: the throwaway test database, the migration and the deploy order. Fixtures: `tests/fixtures/ask-cold-reader-bad.json` and `ask-cold-reader-good.json`.
 
@@ -143,7 +145,7 @@ Channel picks *whether* to use the inbox; craft is *how the page is written* onc
 2. **Easy to digest.** A question gets the page it needs (see "Build the page for the question"). A report uses the resource that helps him take it in on a tablet: a screenshot or clip (`--attach`), a YouTube or Vimeo embed (`--embed`), or an animated or interactive page (`--html-file`, scripts run inside the sandbox). The visual serves the reading. It does not replace the text he must judge. Comparing prose or reply styles: put the full text of each reply in `digest` under its own heading. A figure beside those arms is right when it organizes the choice; a diagram in their place is not. Comparing a layout, icons, or a UI: the picture is required (see Pictures).
 3. **Ask only when readable.** Do not expect a radio answer until the compared material is on the entry (include it in the first ask, or `update` / `reply` before treating it as answerable).
 4. **Organization over chrome.** Structure so he can scan and pick. Mid-flight HTML swaps without a stable “here is what you are judging” block make it worse.
-5. **Draft every question through `inbox-craft`.** Attended or unattended, short or long: hand a brief to the `inbox-craft` skill (a subagent). The brief carries the context it cannot know (see the skill's `references/brief.md`): the project, the goal, the problem, what happened before, the terms. The crafter reads it cold, asks you for what a reader with no context would miss, and returns a draft of every field. **You** check the facts, run the cold-read checklist and send. It authors any custom HTML; you own the send. An engine with no subagents writes the draft itself and runs the cold-read checklist on it. A report goes through the crafter too when it is long or visual. Do not invent a second theme inside the frame — sit on the inbox ground unless the color or layout is what he is judging. The UI is mobile-friendly and the content column can use the full width beside a collapsible list — craft must design for phone width and for that wide column, and must not push Send/Review below a wall of duplicated text.
+5. **Draft every question through `inbox-craft`.** Attended or unattended, short or long: hand a brief to the `inbox-craft` skill (a subagent). The brief carries the context it cannot know (see the skill's `references/brief.md`): the project, the goal, the problem, what happened before, the terms. The crafter reads it cold, asks you for what a reader with no context would miss, and returns a draft of every field. **You** check the facts, run the cold-read checklist and send. It authors any custom HTML; you own the send. An engine with no subagents writes the draft itself and runs the cold-read checklist on it. A report goes through the crafter too when it is long or visual. Do not invent a second theme inside the frame — sit on the inbox ground unless the color or layout is what he is judging. The UI is mobile-friendly and the content column can use the full width beside a collapsible list — craft must design for phone width and for that wide column, and must not push Send below a wall of duplicated text.
 
 **Specimen (bad → good, prose compare).** Bad: title asks which reply style to keep; `detail` points at `tmp/0062-style-ab-test.md` and a diagram stands in for the four wordings; radios fire before the arms are on the page. Good: `digest` has four short headed arms (A–D) with the full wording to judge, recommendation in one sentence, options only in `control`. A figure may sit beside the arms when it organizes them. Fixtures: `tests/fixtures/ask-prose-compare-bad.json` and `ask-prose-compare-good.json`.
 
@@ -219,10 +221,10 @@ Controls:
 Optional fields:
 
 - `summary`, `context` and `detail` render as Markdown. Raw HTML in them is shown as text.
-- `context` shows folded under "Remember the context", below the summary and the digest. The Telegram card does not quote it; it links to the page. On a post, `detail` starts folded under "Details". On a question, `detail` stays open up to 600 characters and folds when longer. `update` accepts `context` too.
+- `context` shows folded under "Remember the context", below the summary and the digest. The Telegram card does not quote it; it links to the page. `detail` follows it in the same fold, on a question and on a post, however short it is. `update` accepts `context` too.
 - `links`: the pages he must open to answer (a voting page, the films, the item), at most 6, each `{"label": "Vote the 20 pairs", "url": "https://…", "note": "the 20 pairs of this test, blind"}`. `label` is one line of up to 60 characters, `url` is HTTP(S), and the optional `note` is one line of up to 120. The page draws them as large buttons right under the title, after a button for the `source` item (so do not repeat that item's link here), above the answer and never folded, and an urgent question's Telegram card lists each label and URL. Anything else is refused, naming the field. `update` and Improve accept `links`; an empty list removes them.
-- `digest`: Markdown, rendered like `detail`, holding the material the options act on in digested form: the findings he would publish, the change he would approve, a small table of the evidence. The page shows it open under the summary and above the answer, never folded, so an option such as "Publish the findings as drafted" never acts on text he has not been shown. `detail` stays the deeper reference, under the answer. `update` and Improve accept `digest`; an empty one removes it.
-- `html` is a page or picture shown in a sandboxed frame (see "Pictures"). Pass a file with `--html-file`. On a question, send `"picture": "asked"` with it: the frame then shows above the answer. Without that key it goes under the answer, inside a section he has to look for. `update` and Improve accept `picture` too.
+- `digest`: Markdown, rendered like `detail`, holding the material the options act on in digested form: the findings he would publish, the change he would approve, a small table of the evidence. The page shows it open under the summary and above the answer, never folded, so an option such as "Publish the findings as drafted" never acts on text he has not been shown. `detail` stays the deeper reference, in the fold. `update` and Improve accept `digest`; an empty one removes it.
+- `html` is a page or picture shown in a sandboxed frame (see "Pictures"). Pass a file with `--html-file`. It shows open, right above the answer. The older `"picture": "asked"` key is still accepted and no longer needed.
 - `![caption](artifact:NAME)` in `digest` (or `detail`) draws an attached image inline, and an attached video or sound as a player, with the caption under it, so each question can carry its clip or frame right under the sentence that asks about it. `[text](artifact:NAME)` stays a link.
 - `--attach [NAME=]PATH` (CLI flag, not JSON): store an image, video or audio with the entry; the page shows it. Prefer this for a real screenshot of a UI.
 - `priority`: `normal` (default) waits in the inbox with no push. `urgent` pushes a Telegram card at once, day or night: Telegram is for emergencies, so use it only when something is broken or blocked and cannot wait for him to look. `low` is for posts nobody needs to see soon.
@@ -232,7 +234,7 @@ Optional fields:
 
 Apply "Write for a reader who remembers nothing" and "Craft" above. The entry is the card's long form for a later read on a tablet: it brings him back into the topic and includes the material and the recommendation. The `conversation` skill owns the channel table and the short chat card; this skill owns the entry's clarity bar.
 
-Before you send, draft the JSON and run `scripts/check-ask-clarity`. Add `--attached` for a visual attachment or `--text-attached` for an attached text file. The checker flags common [title](#title) problems, thin context, long summaries, mechanism dumps, repeated options, missing pictures, local paths standing in for content, reply comparisons that send the reader elsewhere for the full replies, and an answer he cannot give from the open part: a page sent under the answer, a recommendation or a consequence inside a fold, an option that acts on material he was not shown, a moment with no clip next to it, and a missing or `localhost` link. `agt inbox ask` prints these warnings to stderr and still sends the entry. Reports use the body checks. Run the cold-read checklist even when the checker passes.
+Before you send, draft the JSON and run `scripts/check-ask-clarity`. Add `--attached` for a visual attachment or `--text-attached` for an attached text file. The checker flags common [title](#title) problems, thin context, long summaries, mechanism dumps, repeated options, missing pictures, local paths standing in for content, reply comparisons that send the reader elsewhere for the full replies, and an answer he cannot give from the open part: a text that sends him to a part the page no longer has, a recommendation or a consequence inside the fold, an option that acts on material he was not shown, a moment with no clip next to it, and a missing or `localhost` link. `agt inbox ask` prints these warnings to stderr and still sends the entry. Reports use the body checks. Run the cold-read checklist even when the checker passes.
 
 ## Pictures
 
@@ -244,11 +246,11 @@ He may read this page later, away from the computer. A visual is how the entry b
 
 How to attach it:
 
-- `--attach` — image, video, or audio stored with the entry. Place it where it is asked about: `![caption](artifact:NAME)` in `digest`, or `src="artifact:NAME"` in the page.
-- `--embed NAME=URL` — a YouTube or Vimeo player.
+- `--attach` — image, video, or audio stored with the entry. Place it where it is asked about: `![caption](artifact:NAME)` in `digest`, or `src="artifact:NAME"` in the page. It shows once, there. A link (`[text](artifact:NAME)` or `{{artifact:NAME}}` in a text field) does not show it. A picture, clip or sound that nothing shows appears on its own right above the answer, with its file name and no sentence about it, and `agt inbox ask`, `post` and `update` print `media_not_placed` naming it: put it where the text asks about it.
+- `--embed NAME=URL` — a YouTube or Vimeo player. With no page of yours to place it, it shows above the answer.
 - `--html-file` / `html` — the page built for the question, a mock, or an animation, in the sandboxed frame. Scripts run. The page cannot reach the inbox or send the answer.
 
-The control sends the answer: the page picks one of its options (see "Click bridge"), or writes the finished text for him to paste into a `text` control, which is right below the page when it is sent with `"picture": "asked"`. The retired `visual-ask` path is not used; inbox + `html` is the interactive surface.
+The control sends the answer: the page picks one of its options (see "Click bridge"), or writes the finished text for him to paste into a `text` control, which is right below the page. The retired `visual-ask` path is not used; inbox + `html` is the interactive surface.
 
 A new version is a reply that carries the page: `agt inbox reply ib-xxxx --text "Moved the legend to the left." --html-file v2.html`. The frame always shows the newest version. If he has started typing an answer, the open page swaps the picture and the conversation in place and keeps what he typed. `agt inbox update` with `html` replaces the page the same way, without a message in the thread.
 
@@ -315,7 +317,7 @@ A good question is the same either way: one decision per question (marks over th
 
 ## Update a question
 
-More info and Simplify on the question page send a follow-up and leave the question open. The page he is reading changes only when you update the entry. Send the new text as JSON on stdin. A field you omit stays as it is. Title, summary, and detail must be text; title is one line. `digest`, `links` and `picture` take the same shape as on the question, and an empty value removes them. Html is the picture, from the JSON or from `--html-file`.
+More info and Simplify on the question page send a follow-up and leave the question open. The page he is reading changes only when you update the entry. Send the new text as JSON on stdin. A field you omit stays as it is. Title, summary, and detail must be text; title is one line. `digest` and `links` take the same shape as on the question, and an empty value removes them. Html is the picture, from the JSON or from `--html-file`.
 
 ```bash
 cat <<'JSON' | agt inbox update ib-xxxx
@@ -336,7 +338,7 @@ agt inbox get ib-xxxx                       # current state and answer, as JSON
 
 ## Reviews
 
-The **Review** button on an entry saves how that ask/report read (Postgres `agent_inbox.reviews`: verdict, note, tags). It does not wake the asker. That feedback is internal craft signal — not ana’s issue-review flow. To pull those points and turn them into work, use the `inbox-reviews` skill (its `scripts/list-reviews`, not a public inbox CLI).
+**Leave feedback**, in an entry's Improve menu (or its "…" menu), saves how that ask/report read (Postgres `agent_inbox.reviews`: verdict, note, tags). The thumbs on the summary save whether that summary was good (`summary_rating`, `up` or `down`, in `agt inbox get`). Neither wakes the asker. That feedback is internal craft signal — not ana’s issue-review flow. To pull those points and turn them into work, use the `inbox-reviews` skill (its `scripts/list-reviews`, not a public inbox CLI).
 
 ## Post
 

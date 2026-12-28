@@ -98,7 +98,9 @@ def test_improve_split_button_and_dialog_on_phone_and_desktop(conn, monkeypatch,
 
         rp = data["runningPhone"]
         assert "Improving… (round 1)" in rp["statusText"]
-        assert rp["mainDisabled"] is True and rp["toggleDisabled"] is True
+        # A round runs: no second one starts, but the menu still opens for Leave feedback.
+        assert rp["mainDisabled"] is True and rp["againDisabled"] is True
+        assert rp["toggleDisabled"] is False and rp["feedbackDisabled"] is False
         assert rp["sw"] <= rp["w"]
     finally:
         for server in (ui, pic):
