@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
+import secrets
 
 import psycopg
+from psycopg import sql
 import pytest
 
 from agent_inbox import db, store as inbox_store, topics
@@ -60,22 +62,91 @@ def fake_registry(monkeypatch):
     yield fake
     topics.drain()  # before monkeypatch restores the real registry for a queued note
 
-TEST_DSN = os.environ.get("AGENT_INBOX_TEST_DSN", "host=localhost port=5433 dbname=agent_inbox_test")
+ADMIN_DSN = "host=localhost port=5433 dbname=postgres"
+RUN_DB_PREFIX = "agent_inbox_test_run_"
+SWEEP_LOCK = 7_204_812  # serializes stale-db sweep + create + keepalive connect across runs
+
+
+def _drop_stale_run_dbs(admin: psycopg.Connection) -> None:
+    stale = admin.execute(
+        """
+        SELECT d.datname
+        FROM pg_database d
+        WHERE starts_with(d.datname, %s)
+          AND NOT EXISTS (
+              SELECT 1 FROM pg_stat_activity a
+              WHERE a.datname = d.datname
+          )
+        """,
+        (RUN_DB_PREFIX,),
+    ).fetchall()
+    for (name,) in stale:
+        try:
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(name)))
+        except psycopg.errors.ObjectInUse:
+            pass
+
+
+def _create_run_db(db_name: str, run_dsn: str) -> psycopg.Connection:
+    try:
+        admin = psycopg.connect(ADMIN_DSN, autocommit=True)
+    except psycopg.OperationalError as e:
+        pytest.fail(f"test store unreachable ({ADMIN_DSN}): {e}.")
+    try:
+        admin.execute("SELECT pg_advisory_lock(%s)", (SWEEP_LOCK,))
+        try:
+            _drop_stale_run_dbs(admin)
+            admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(db_name)))
+            try:
+                # Held open for the session so concurrent runs see an active backend and skip it.
+                return psycopg.connect(run_dsn, autocommit=True)
+            except BaseException:
+                admin.execute(
+                    sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db_name))
+                )
+                raise
+        finally:
+            admin.execute("SELECT pg_advisory_unlock(%s)", (SWEEP_LOCK,))
+    finally:
+        admin.close()
+
+
+def _drop_run_db(db_name: str) -> None:
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+        admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(db_name)))
+
+
+@pytest.fixture(scope="session")
+def test_dsn():
+    """Return AGENT_INBOX_TEST_DSN when set, or a fresh per-run database dropped on teardown."""
+    fixed = os.environ.get("AGENT_INBOX_TEST_DSN")
+    if fixed:
+        yield fixed
+        return
+
+    db_name = f"{RUN_DB_PREFIX}{os.getpid()}_{secrets.token_hex(4)}"
+    run_dsn = f"host=localhost port=5433 dbname={db_name}"
+    keepalive = _create_run_db(db_name, run_dsn)
+    try:
+        yield run_dsn
+    finally:
+        keepalive.close()
+        _drop_run_db(db_name)
 
 
 @pytest.fixture
-def inbox_db(monkeypatch):
+def inbox_db(monkeypatch, test_dsn):
     """Point the module at the test database and start from an empty schema."""
-    monkeypatch.setenv("AGENT_INBOX_DSN", TEST_DSN)
+    monkeypatch.setenv("AGENT_INBOX_DSN", test_dsn)
     try:
-        conn = psycopg.connect(TEST_DSN, autocommit=True)
+        conn = psycopg.connect(test_dsn, autocommit=True)
     except psycopg.OperationalError as e:
-        pytest.fail(f"test store unreachable ({TEST_DSN}): {e}. Run Task 0 of the plan.")
+        pytest.fail(f"test store unreachable ({test_dsn}): {e}.")
     conn.execute(
         "DROP TABLE IF EXISTS change_comments, summary_ratings, reviews, artifacts, events, entry_aliases, id_counters, entries, ops CASCADE"
     )
     conn.close()
-    return TEST_DSN
+    return test_dsn
 
 
 @pytest.fixture

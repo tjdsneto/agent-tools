@@ -175,4 +175,4 @@ Topics is no longer a tab in the navigation bar; grouping entries by topic in th
 
     cd modules/inbox && .venv/bin/python -m pytest -q
 
-Tests need a `agent_inbox_test` database (`createdb -h localhost -p 5433 agent_inbox_test`) and drop its tables on every test. Override with `AGENT_INBOX_TEST_DSN`.
+Each run makes its own database on `localhost:5433` (`agent_inbox_test_run_<pid>_<random>`), drops its tables before every test, and drops the database at the end of the run (cleaning up any leftover `agent_inbox_test_run_*` databases from earlier killed runs that have no open connection). Set `AGENT_INBOX_TEST_DSN` only when pointing the suite at a fixed database, which the suite will not drop.
