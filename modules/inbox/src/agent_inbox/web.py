@@ -3921,11 +3921,12 @@ class InboxHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        self.wfile.write(b"data: refresh\n\n")
-        self.wfile.flush()
         conn = db.connect()
         try:
+            # Listen before the first message: a change between the two would never reach the page.
             conn.execute(f"LISTEN {NOTIFY_CHANNEL}")
+            self.wfile.write(b"data: refresh\n\n")
+            self.wfile.flush()
             while True:
                 for _note in conn.notifies(timeout=25, stop_after=1):
                     self.wfile.write(b"data: refresh\n\n")
