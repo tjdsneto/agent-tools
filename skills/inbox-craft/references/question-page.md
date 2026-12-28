@@ -1,14 +1,14 @@
 # A page built for one question
 
-A question page puts each thing Tiago judges next to the question about it, and does every other part of the work for him. `../assets/guided-page.html` is a tested page to start from: one judgment per screen, clips, sounds and pictures, switching between takes, comments, saved answers, and the finished answer to copy. Copy it, fill `PAGE` and `#park`, and change what this question needs. Write another page when the question has another shape (a slider, a list he orders, a before and after he steps through).
+Use a page when Tiago judges several things, compares versions, or needs a zoom, a slower speed, a switch or a slider. One thing to see or hear needs no page: it goes inline in `digest`, right above the options. A question page puts each thing he judges next to the question about it, and does every other part of the work for him. `../assets/guided-page.html` is a tested page to start from: one judgment per screen, clips, sounds and pictures, switching between takes, comments, saved answers, and the finished answer to copy. Copy it, fill `PAGE` and `#park`, and change what this question needs. Write another page when the question has another shape (a slider, a list he orders, a before and after he steps through).
 
 ## 1. Work out what he has to do
 
 1. List the judgments: each one thing to look at or hear, and one question about it.
-2. Find what each answer changes. The ones that decide something come first. The ones that decide nothing are optional, after a stop screen that says so, or they are left out.
+2. Find what each answer changes, and keep the ones that decide something. Leave out the ones that decide nothing. When only one is left, there is no page to build: it is a `choice`, with its clip in `digest`.
 3. Fill in what he already answered elsewhere, and ask him only to confirm it.
 4. Order the rest so that the same film, file or theme stays together.
-5. Stop as soon as the decision is settled, and say what his answers decide.
+5. Stop as soon as the decision is settled, and say what his answers decide. The steps after that point are the guided page's `optional` ones.
 6. When knowing which marks decide would sway him, do not tell him: ask them all in one run, grouped by film or theme, and say what they decided after he answers.
 
 "I can't tell" and a skipped step are not a "no". Read them as no mark, and say in the brief's `changes` what happens then.
@@ -53,7 +53,9 @@ The guided page writes `id: value | comment` lines, so you can read them back wi
 
 ## 5. Where the page appears
 
-On an open question the page is inside Background, under the answer. Background starts closed on a phone. So the summary says where to begin and how long it takes: "Open Background below: 14 short clips, about 5 minutes. The page writes the answer for you to paste here."
+Send the page with `"picture": "asked"`. It then shows open, right above the answer box, under the title, the summary and the digest. Without that key it goes under the answer box, in a section that starts closed on a phone, and he sees a question with nothing to judge.
+
+The summary says how much there is: "14 short clips, about 5 minutes". It gives no directions to the page, because the page is the next thing he sees. Do not repeat on the page what the summary and the digest say, or in `detail` what the page shows.
 
 An entry with a page also lists every attached picture, clip and sound again below it. For moments of one film, attach the film once and use `from` and `to`, instead of one file per step.
 

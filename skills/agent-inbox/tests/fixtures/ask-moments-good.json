@@ -1,0 +1,11 @@
+{
+  "title": "Quais destes dois momentos são defeitos de verdade?",
+  "summary": "A lista de defeitos conhecidos mede se os nossos avaliadores de filme prestam, e ela só guarda defeitos que você confirma. Dois da lista de hoje esperam o seu olho e o seu ouvido: são três trechos curtos, cerca de um minuto. A página escreve a resposta para você colar.",
+  "context": "O am-videos faz filmes curtos de marketing, e agentes avaliadores julgam cada filme pronto e apontam os defeitos que veem. Para saber se um avaliador presta, ele é medido contra o conjunto de defeitos conhecidos: uma lista de defeitos reais, cada um com o filme e o trecho em segundos. Hoje você apontou defeitos em três páginas de testes sem dizer o segundo de cada um.",
+  "html": "<section><h2>Qual destes sons é o \"crunch\" que você ouviu?</h2><p>Ouça com som. O som toca no meio de cada trecho.</p><video src=\"artifact:q1-entrada.mp4\" controls></video><video src=\"artifact:q1-envelope.mp4\" controls></video><button>O do salto do mascote</button><button>O do cartão entrando no envelope</button><button>Os dois</button><button>Não sei dizer</button></section><section><h2>A tela deste celular está do lado certo?</h2><video src=\"artifact:c1-phone.mp4\" controls></video><button>Está certa</button><button>Está virada para nós: é defeito</button><button>Não sei dizer</button></section><textarea readonly></textarea><button>Copiar a resposta</button>",
+  "picture": "asked",
+  "control": {
+    "type": "text",
+    "size": "long"
+  }
+}

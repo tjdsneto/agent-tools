@@ -1,0 +1,39 @@
+{
+  "title": "Ship the round pass (0635), though it reads note R1-15 as a creative choice?",
+  "summary": "The round pass (item 0635) passes every check but one, and it does not ship until you answer. That check wants note R1-15 read as a gap in the brief, as you marked it on Dec 22. Two replays read it as a creative choice instead, because nothing the pass reads says what OptinMonster does.",
+  "links": [
+    {
+      "label": "Watch version 1",
+      "url": "https://am-videos.home/?view=pipeline&p=nd_0ce61211c2fb476eb957894baa087e4c&version=1",
+      "note": "the film the note is about"
+    },
+    {
+      "label": "Read the product entry",
+      "url": "https://am-videos.home/?view=library",
+      "note": "@what-it-does, in the brand library"
+    }
+  ],
+  "digest": "**The note and your mark**\n\n**Note R1-15**, from the creativity grader:\n\n> \"The payoff leaves the lit-windows device behind for a generic reaction close-up (she reads a hidden screen, smiles, hand to chest) and then a logo card. The 'visit into a hello' is never shown, and the windows don't come back.\"\n\n**Your mark on it**, Dec 22:\n\n> \"OptinMonster isn't so much about making the visitor stay.\"\n\nThe note is about the ending's images. Your mark is about what the product is. Read on its own, the note is a creative choice, and that is what the pass answered: *\"The plan returns to the first woman on purpose rather than to the windows, and showing the hello is a different idea the brief does not ask for.\"*\n\n![Version 1 at 18 s, 30 s and 35.5 s: the lit windows, the close-up that replaces them, the logo card](artifact:v1-payoff-frames.png)\n\n![Version 1 from 16.5 s to the end (37 s): the windows, then the ending the note is about](artifact:v1-payoff-16.5-37s.mp4)\n\n**Why the pass cannot see the gap**\n\n- The brief frames the film for \"the people who build websites and hope a visitor stays\". That is the framing your mark faults.\n- The library entries this production loaded (logo, palette, typography, voice and tone, mascot) say nothing about what the product does.\n- The entry that does, `@what-it-does` (item 0629, live since Dec 23), loads only into a production whose brief cites it. No brief cites it yet.\n- The replay reads library entries by name only, not their text. So citing the entry would not show its words to the replayed pass; a live run would.",
+  "context": "**The refine loop.** It re-makes a film over many rounds. In each round, AI graders, one per craft area (footage, motion, sound, creativity, brief conformance…), write notes on the current version. Each note has a kind:\n\n- **defect**: an execution error, sent back to the film to fix;\n- **direction**: a creative option, offered but never forced;\n- **brief**: the problem comes from what the brief or the brand library lacked or got wrong, so it goes back to the brief, not the film;\n- **process** and **none**: notes about the run itself, or no problem.\n\n**What 0635 adds.** One text-only AI step per round, the *round pass*. It merges notes from several graders that describe one problem, flags brief gaps, and confirms each defect or relaxes it to direction. A new stop rule then keeps the film in the loop only while a major, visible defect stands. You designed this on Dec 22 and confirmed it on Dec 23.\n\n**The run the check replays.** The first real refine run, on Dec 19: an OptinMonster cinematic brand film, 15 versions. Your verdict on Dec 22: version 2 is the best, version 1 was already very good, and from version 3 on the versions are not usable.\n\n**The check, E-4.** It replays the pass on round 1 and names 11 notes with the kind each should get. 10 came out as expected. The pass grouped R1-15 with R1-17, another note on the same unshown \"hello\" (\"No visitor-to-hello moment is shown, such as a stranger arriving, a message or signup landing, or the owner seeing it\"), and E-4 wants R1-17 to stay `direction`.\n\n**Why not tune the pass.** A standing rule says loop changes are general principles, never one film's fix. A rule strong enough to flip R1-15 would probably flip R1-17 too, and E-4 would fail the other way. The worker and the reviewer both chose not to tune it.",
+  "control": {
+    "type": "choice",
+    "options": [
+      {
+        "id": "accept-and-file",
+        "label": "Accept; a brief cites the entry later",
+        "description": "0635 ships as built, and a separate item writes a cinematic brief that cites @what-it-does.",
+        "recommended": true
+      },
+      {
+        "id": "accept",
+        "label": "Accept; nothing else",
+        "description": "0635 ships as built, and the briefs stay as they are."
+      },
+      {
+        "id": "keep-check",
+        "label": "Keep the check",
+        "description": "0635 waits for a live run whose brief cites @what-it-does, then the check is read again."
+      }
+    ]
+  }
+}

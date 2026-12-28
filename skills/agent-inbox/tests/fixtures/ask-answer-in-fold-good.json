@@ -1,0 +1,27 @@
+{
+  "title": "Did the new voice check notice that these two lines run together?",
+  "summary": "We are testing a new AI check that listens to the voice in our finished films and reports what is wrong with it. It stays only if it catches more known problems than the check it would replace, and the count is one apart. This one note decides it. Until you answer, the new check stays on trial.",
+  "digest": "**The known problem:** the second line starts about half a second after the first one ends, with no room to breathe.\n\n![Listen from 3.9 s: \"…that someone finds it and stays.\" ends, and the next line starts at 4.4 s](artifact:Q1.mp4)\n\n**What the new check wrote about this moment:**\n\n> \"The line is far quieter and breathier than its neighbours, and the final word 'stays' is clipped. It is only about 0.26 s long and is followed at once by a much louder take.\"\n\n- **Read as yes:** \"followed at once\" says that no pause comes between the lines.\n- **Read as no:** the note is about a quiet line next to a loud one, and never says the pause is missing.\n\nI read it as a yes, with low certainty. A second reader, who had not seen my answer, read it as a no.",
+  "context": "**The work.** The video engine checks each finished film with AI graders, one per subject. You decided to replace the broad ones, which mix real defects with taste, with narrow ones that each look for one kind of defect.\n\n**Your rule for keeping one** (Dec 24): over two test runs, it catches more of the known defects than the grader it would replace, with no more false alarms. A tie drops it.\n\n**This round.** Three narrow graders were tested on eight films. The ones for motion and for text on screen tied, so they are dropped. The one for the voice caught 3 against 2 if this note counts, and 2 against 2 if it does not.",
+  "control": {
+    "type": "choice",
+    "options": [
+      {
+        "id": "caught",
+        "label": "Yes, it noticed",
+        "recommended": true,
+        "description": "3 catches against 2: the new voice check is kept and runs on every film with a voice."
+      },
+      {
+        "id": "not-caught",
+        "label": "No, it is about the volume",
+        "description": "A 2 to 2 tie: the new voice check is dropped from the default checks and stays on trial."
+      },
+      {
+        "id": "cant-tell",
+        "label": "I can't tell",
+        "description": "Counts as a no, because a tie does not keep a check."
+      }
+    ]
+  }
+}

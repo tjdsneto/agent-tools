@@ -1,0 +1,26 @@
+{
+  "title": "Bang-motion test: publish the findings, revise them, or vote first?",
+  "summary": "The bang-motion test (am-videos item 0465) is done: 40 films, about $344. Its findings wait for your answer before they go on the Experiments page, and nothing is ported into the engine's craft until you answer.",
+  "context": "am-videos makes short marketing films from a written request with no person in the loop. Bang-motion is a bank of motion recipes copied in from outside, on by default. The test made each of ten films twice with it and twice without it, to find out what it does to the films.",
+  "detail": "## The draft findings\n\nBang-motion visibly changes films that are built as animated compositions: the world moves under a camera, beats change through something on screen, and backgrounds are layered. Whether that makes the films better is not settled.\n\n## Why I recommend voting first\n\nThe readers' lean toward ON is real but unblinded, and the blind judge shows none.\n\n- Vote the pairs blind: [Evals → Compare tab](http://localhost:5199/?view=evals&tab=compare) (the 20 pairs of this test are on its list).\n- All 40 films side by side per brief: [Experiments page](http://localhost:5199/?view=experiments&e=bang-motion-on-off-r1).",
+  "control": {
+    "type": "choice",
+    "options": [
+      {
+        "id": "approve",
+        "label": "Publish the findings as drafted and close the test",
+        "description": "The page states that whether ON is better is not settled."
+      },
+      {
+        "id": "revise",
+        "label": "Revise the findings with my notes (write them in the comment)"
+      },
+      {
+        "id": "grade-first",
+        "label": "I'll vote the 20 pairs blind on the Compare tab first; finalize after",
+        "recommended": true,
+        "description": "Vote the 20 pairs before anything is ported."
+      }
+    ]
+  }
+}

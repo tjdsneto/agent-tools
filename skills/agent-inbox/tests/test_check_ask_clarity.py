@@ -80,7 +80,8 @@ def test_fact_choice_needs_no_picture():
     data = {
         "title": "Merge the registry refactor before the inbox restart?",
         "summary": "CI is green. Restarting first keeps the old board until the next deploy.",
-        "detail": "## Context\n\n" + CONTEXT + "\n\n## Why\n\nRecommended: merge — one restart picks up both.",
+        "digest": "Recommended: merge — one restart picks up both.",
+        "context": CONTEXT,
         "control": {
             "type": "choice",
             "options": [
@@ -123,7 +124,7 @@ def test_policy_ask_mentioning_visual_explainer_needs_no_picture():
         "title": "Widen ana 0023 for inbox craft, or file a sibling?",
         "summary": "Channel lives in 0023; craft is organization on the page. A live miss bolted on Visual Explainer for a prose compare.",
         "context": CONTEXT,
-        "detail": "Recommend sibling so craft gets its own done criteria.",
+        "digest": "Recommend sibling so craft gets its own done criteria.",
         "control": {
             "type": "choice",
             "options": [
@@ -383,7 +384,8 @@ def test_bold_context_heading_stops_at_peer_bold_heading():
 
 def test_list_to_judge_without_a_page_is_flagged():
     r = run(fixture("ask-judged-list-bad.json"), "--attached")
-    assert over(r) == {"judged_list_without_page"}, r.stdout
+    # The clips are attached, but nothing in the open part shows the moments the list names.
+    assert over(r) == {"judged_list_without_page", "moment_without_media"}, r.stdout
 
 
 def test_same_judgments_on_a_page_pass():
@@ -395,3 +397,104 @@ def test_naming_items_in_a_sentence_is_not_a_list():
     data = json.loads(fixture("ask-judged-list-bad.json"))
     data["detail"] = "The run confirmed M01, M02 and M15 on its own.\nM19 is the only one left, and it does not change the decision."
     assert "judged_list_without_page" not in over(run(data, "--attached"))
+
+
+# What the answer depends on is in the open part of the page (agent-tools 0182).
+
+OPEN_PART = {
+    "page_below_answer", "decision_in_fold", "material_not_visible",
+    "moment_without_media", "open_without_link", "local_link",
+}
+
+
+def test_questions_tiago_could_not_answer_from_the_page_are_flagged():
+    # Each is the question as an agent sent it, trimmed. The checker of the day passed all four.
+    for name, flags in (
+        ("ask-answer-in-fold-bad.json", {"page_below_answer", "decision_in_fold", "moment_without_media"}),
+        ("ask-moments-bad.json", {"page_below_answer", "decision_in_fold", "moment_without_media"}),
+        ("ask-links-digest-bad.json", {"local_link", "material_not_visible", "open_without_link", "decision_in_fold"}),
+        ("ask-decision-in-fold-bad.json", {"decision_in_fold"}),
+    ):
+        assert over(run(fixture(name), "--attached")) == flags, name
+
+
+def test_the_same_questions_rewritten_pass():
+    for name in ("answer-in-fold", "moments", "links-digest", "decision-in-fold"):
+        r = run(fixture(f"ask-{name}-good.json"))
+        assert r.returncode == 0, name + r.stdout
+
+
+def test_an_attachment_alone_does_not_show_the_moment():
+    data = json.loads(fixture("ask-answer-in-fold-good.json"))
+    data["digest"] = data["digest"].replace("![", "[")  # a link to the clip instead of its player
+    data["digest"] += "\n\nThe second line starts at 4.4 s."
+    assert over(run(data, "--attached")) == {"moment_without_media"}
+
+
+def test_a_page_marked_asked_shows_above_the_answer():
+    data = json.loads(fixture("ask-moments-good.json"))
+    del data["picture"]
+    assert "page_below_answer" in over(run(data))
+
+
+def test_sending_him_to_background_is_flagged():
+    data = json.loads(fixture("ask-moments-good.json"))
+    data["summary"] += " Open Background below."
+    assert over(run(data)) == {"page_below_answer"}
+    data["summary"] = data["summary"].replace(" Open Background below.", " The render runs in the background.")
+    assert not over(run(data))
+
+
+def test_a_length_or_a_frame_shape_is_not_a_moment():
+    data = json.loads(fixture("ask-clear.json"))
+    del data["html"], data["picture"]  # a page above the answer would show the moment
+    data["digest"] = "The film runs 20–30 s in 9:16 and renders 20 s and 41 s cuts."
+    assert "moment_without_media" not in over(run(data, "--attached"))
+    data["digest"] = "In the film, the logo jumps at 0:21."
+    assert "moment_without_media" in over(run(data, "--attached"))
+    data["digest"] = "In the film, the logo jumps at 21.5 s."
+    assert "moment_without_media" in over(run(data, "--attached"))
+
+
+def test_option_label_in_a_fold_is_flagged():
+    data = json.loads(fixture("ask-answer-in-fold-good.json"))
+    data["detail"] = "Picking “No, it is about the volume” leaves the item as it is."
+    assert over(run(data)) == {"decision_in_fold"}
+
+
+def test_local_link_hosts():
+    base = json.loads(fixture("ask-links-digest-good.json"))
+    for url in ("http://127.0.0.1:8797/e/x", "http://localhost:5199/?a=b", "https://ana.localhost/#/issues"):
+        assert over(run({**base, "links": [{"label": "Open it", "url": url}]})) == {"local_link"}, url
+        assert over(run({**base, "detail": f"Logs: {url}"})) == {"local_link"}, url
+    for url in ("https://am-videos.home/?view=evals", "https://localhost.example.org/a"):
+        assert "local_link" not in over(run({**base, "links": [{"label": "Open it", "url": url}]})), url
+
+
+def test_a_pure_yes_or_no_needs_no_link_and_no_digest():
+    data = {
+        "title": "Restart the inbox tonight?",
+        "summary": "The inbox shows an old list of sessions until it restarts. A restart takes ten seconds.",
+        "context": CONTEXT,
+        "control": {"type": "choice", "options": [
+            {"id": "restart", "label": "Restart it", "description": "The list is right again tonight."},
+            {"id": "wait", "label": "Wait", "description": "The next deploy restarts it anyway."},
+        ]},
+    }
+    assert run(data).returncode == 0
+
+
+def test_older_arms_in_detail_still_count_as_on_the_page():
+    data = json.loads(fixture("ask-prose-compare-good.json"))
+    data["detail"] = data.pop("digest")
+    assert "prose_compare_missing_arms" not in over(run(data))
+
+
+def test_reports_are_only_checked_for_local_links():
+    sys.path.insert(0, str(HERE.parents[2] / "modules" / "inbox" / "src"))
+    from agent_inbox.clarity import measure
+
+    report = {"title": "Run done", "detail": "Recommended: read http://localhost:8797/e/x", "html": "<p>x</p>"}
+    result = measure(report)
+    assert result["local_link"] == 1
+    assert not (OPEN_PART - {"local_link"}) & set(result)
