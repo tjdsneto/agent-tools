@@ -4,7 +4,6 @@
   "digest": "Reviewer recorded a pass; there is no approval yet, so shipper cannot take it. I would approve: the pass is already on record, and this banner is still how people notice unattended failures.",
   "context": "The Now page is the dashboard of unattended runs. Its banner is how people notice that a run failed. Issue 0010 fixed a banner that missed a failure older than the newest 100 runs. Every fix passes a review, then waits for your approval before the shipper merges it.",
   "html": "<!doctype html><title>Now banner</title><p>Older failure visible in the banner.</p>",
-  "picture": "asked",
   "control": {
     "type": "choice",
     "options": [

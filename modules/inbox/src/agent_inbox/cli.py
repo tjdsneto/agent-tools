@@ -291,6 +291,17 @@ def _warn_clarity(request: dict, files: list[dict], *, question: bool) -> None:
             print(f"warning: inbox clarity: {name}: {value} (limit {limit})", file=sys.stderr)
 
 
+def _warn_unplaced(entry: dict, items: list[dict], page: str | None) -> None:
+    """Name the pictures, clips and sounds nothing places: the page shows them, but apart from what they are about."""
+    loose = [item["name"] for item in artifacts.unplaced(entry, items, page) if item["kind"] != "text"]
+    if loose:
+        print(
+            f"warning: inbox clarity: media_not_placed: {', '.join(loose)} (shown on its own above the answer; "
+            f"put it where the text asks about it: ![caption](artifact:{loose[0]}))",
+            file=sys.stderr,
+        )
+
+
 def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
     cmd = args.cmd
     if cmd == "wait":
@@ -311,6 +322,7 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             files = _files(args)
             wait = cmd == "ask" and args.wait
             _warn_clarity({"project": Path(asker["cwd"]).name, **raw, **req}, files, question=cmd == "ask")
+            _warn_unplaced(req, files, req.get("html"))
             entry = store.create_entry(
                 conn, cmd, req, mode="wait" if wait else "resume", script=args.script,
                 files=files, **asker,
@@ -356,7 +368,10 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             files = _files(args)
             has_json = getattr(args, "json_body", None) is not None
             fields = validate_update(_read_request(args, stdin=not files and not has_json), allow_empty=bool(files))
-            return store.update_entry(conn, args.id, fields, files=files), EXIT_OK
+            done = store.update_entry(conn, args.id, fields, files=files)
+            entry = store.get_entry(conn, args.id)
+            _warn_unplaced(entry, entry.get("artifacts") or [], store.current_html(entry))
+            return done, EXIT_OK
         elif cmd == "revise":
             raw = args.control if args.control is not None else Path(args.control_file).read_text()
             return store.revise(conn, args.id, json.loads(raw)), EXIT_OK

@@ -5,7 +5,6 @@
   "context": "A production runs as a chain of steps. Each step has a lease: a short lock that says which worker is running that step. The lease is cleared when the step ends, so between two steps nothing says who owns the production, and a crash there loses track of it. Reusing the step lease for the whole production would tie the whole production to the life of one step.",
   "detail": "## How it ships\n\nThe worker builds the change and tests it on a throwaway test database, never the real one. You deploy it: wait until no production is running, apply the migration, then switch the worker and the API to the new version. To roll back, restore the old worker and API. The unused table can stay.",
   "html": "<style>.r{display:flex;gap:12px;flex-wrap:wrap}.c{flex:1;min-width:240px}</style><div class=r><div class=c><h4>Today</h4><p>step 1 [lease] → gap → step 2 [lease]</p><p>A crash in the gap: nobody owns the production.</p></div><div class=c><h4>With the table</h4><p>production → owner, taken at, expires at</p><p>step 1 [lease] → step 2 [lease], owner kept between them.</p></div></div>",
-  "picture": "asked",
   "control": {
     "type": "choice",
     "options": [

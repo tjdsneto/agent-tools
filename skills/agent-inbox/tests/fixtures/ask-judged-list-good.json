@@ -6,6 +6,5 @@
   "control": {
     "type": "text",
     "size": "long"
-  },
-  "picture": "asked"
+  }
 }

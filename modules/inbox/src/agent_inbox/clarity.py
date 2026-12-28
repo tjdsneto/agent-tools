@@ -19,10 +19,10 @@ LIMITS = {
     "prose_compare_missing_arms": 0,  # style/prose A/B without the arms on the page
     "judged_list_without_page": 0,  # a list of labelled items to judge, and no html page that shows each one
     # What the answer depends on is in the open part of the page (agent-tools 0182).
-    "page_below_answer": 0,  # an html page not marked "picture": "asked", or text that sends him to Background
+    "sent_to_background": 0,  # text that sends him to Background, a part the page no longer has (0191)
     "decision_in_fold": 0,  # context or detail holds a recommendation, or what an answer leads to
     "material_not_visible": 0,  # an option acts on material (findings, a draft) the open part does not show
-    "moment_without_media": 0,  # a moment in a film is named, and no clip or frame is in the open part
+    "moment_without_media": 0,  # a moment in a film is named, and no page and no clip or frame placed in the open part shows it
     "open_without_link": 0,  # he is asked to open, watch or vote something, and there is no link or media
     "local_link": 0,  # a link to this computer, which does not open on his phone
 }
@@ -166,7 +166,7 @@ JUDGED_ITEM = re.compile(r"(?m)^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)?(?:\*\*|`)?
 JUDGED_LIST_MIN = 3
 
 # What the answer depends on, kept in the open part (agent-tools 0182). Asks are in English or Portuguese.
-# "Background" with its capital is the page's section; "in the background" is ordinary English.
+# "Background" with its capital was a section of the page; "in the background" is ordinary English.
 TO_BACKGROUND = re.compile(r"\b(?i:open|see|in|under|abra|abrir|veja|no)\s+(?i:the\s+|o\s+)?[`\"“]?Background\b")
 DECIDES = re.compile(
     r"\b(?:recommend(?:ed|ation|ing)?|i\s+lean|if\s+you\s+do\s+nothing|(?:each|either)\s+(?:answer|option|choice)\b"
@@ -399,19 +399,17 @@ def option_texts(entry: dict, *keys: str) -> list[str]:
     ]
 
 
-def shows_page(entry: dict) -> bool:
-    """Whether a page or picture frame shows above the answer: marked asked, or a change question's."""
-    return has_picture(entry, attached=False) and (entry.get("picture") == "asked" or bool(entry.get("change")))
-
-
 def open_media(entry: dict) -> bool:
-    """Whether the open part shows a clip, a sound or a picture."""
-    return shows_page(entry) or any(INLINE_MEDIA.search(entry_text(entry, key)) for key in ("summary", "digest"))
+    """Whether the open part places a clip, a sound or a picture: the html page, always above the answer, or its text.
+
+    A file only attached shows open too, but apart from the sentence about it, so it does not count."""
+    return has_picture(entry, attached=False) or any(
+        INLINE_MEDIA.search(entry_text(entry, key)) for key in ("summary", "digest")
+    )
 
 
-def page_below_answer(entry: dict) -> int:
-    sent_below = has_picture(entry, attached=False) and not shows_page(entry)
-    return int(sent_below or any(TO_BACKGROUND.search(entry_text(entry, key)) for key in ("summary", "digest")))
+def sent_to_background(entry: dict) -> int:
+    return int(any(TO_BACKGROUND.search(entry_text(entry, key)) for key in ("summary", "digest")))
 
 
 def decision_in_fold(entry: dict) -> int:
@@ -424,7 +422,7 @@ def decision_in_fold(entry: dict) -> int:
 
 
 def material_not_visible(entry: dict) -> int:
-    if entry_text(entry, "digest").strip() or shows_page(entry) or entry.get("change"):
+    if entry_text(entry, "digest").strip() or has_picture(entry, attached=False) or entry.get("change"):
         return 0
     return int(any(ACTS_ON.search(text) for text in option_texts(entry, "label", "description")))
 
@@ -498,7 +496,7 @@ def measure(
         "local_link": local_link(entry),
         **({
             "judged_list_without_page": judged_list_without_page(entry),
-            "page_below_answer": page_below_answer(entry),
+            "sent_to_background": sent_to_background(entry),
             "decision_in_fold": decision_in_fold(entry),
             "material_not_visible": material_not_visible(entry),
             "moment_without_media": moment_without_media(entry),

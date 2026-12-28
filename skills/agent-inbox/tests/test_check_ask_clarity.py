@@ -402,7 +402,7 @@ def test_naming_items_in_a_sentence_is_not_a_list():
 # What the answer depends on is in the open part of the page (agent-tools 0182).
 
 OPEN_PART = {
-    "page_below_answer", "decision_in_fold", "material_not_visible",
+    "sent_to_background", "decision_in_fold", "material_not_visible",
     "moment_without_media", "open_without_link", "local_link",
 }
 
@@ -410,8 +410,8 @@ OPEN_PART = {
 def test_questions_tiago_could_not_answer_from_the_page_are_flagged():
     # Each is the question as an agent sent it, trimmed. The checker of the day passed all four.
     for name, flags in (
-        ("ask-answer-in-fold-bad.json", {"page_below_answer", "decision_in_fold", "moment_without_media"}),
-        ("ask-moments-bad.json", {"page_below_answer", "decision_in_fold", "moment_without_media"}),
+        ("ask-answer-in-fold-bad.json", {"sent_to_background", "decision_in_fold"}),
+        ("ask-moments-bad.json", {"decision_in_fold"}),
         ("ask-links-digest-bad.json", {"local_link", "material_not_visible", "open_without_link", "decision_in_fold"}),
         ("ask-decision-in-fold-bad.json", {"decision_in_fold"}),
     ):
@@ -431,23 +431,27 @@ def test_an_attachment_alone_does_not_show_the_moment():
     assert over(run(data, "--attached")) == {"moment_without_media"}
 
 
-def test_a_page_marked_asked_shows_above_the_answer():
+def test_an_html_page_shows_above_the_answer_with_no_setting():
+    """Every html page is open above the answer (agent-tools 0191), so it shows the moment and the material."""
     data = json.loads(fixture("ask-moments-good.json"))
-    del data["picture"]
-    assert "page_below_answer" in over(run(data))
+    data.pop("picture", None)
+    data["digest"] = "No filme, o salto do mascote acontece aos 7,4–7,8 s."
+    assert not over(run(data))
+    del data["html"]
+    assert "moment_without_media" in over(run(data))
 
 
 def test_sending_him_to_background_is_flagged():
     data = json.loads(fixture("ask-moments-good.json"))
     data["summary"] += " Open Background below."
-    assert over(run(data)) == {"page_below_answer"}
+    assert over(run(data)) == {"sent_to_background"}
     data["summary"] = data["summary"].replace(" Open Background below.", " The render runs in the background.")
     assert not over(run(data))
 
 
 def test_a_length_or_a_frame_shape_is_not_a_moment():
     data = json.loads(fixture("ask-clear.json"))
-    del data["html"], data["picture"]  # a page above the answer would show the moment
+    del data["html"]  # a page would show the moment
     data["digest"] = "The film runs 20–30 s in 9:16 and renders 20 s and 41 s cuts."
     assert "moment_without_media" not in over(run(data, "--attached"))
     data["digest"] = "In the film, the logo jumps at 0:21."

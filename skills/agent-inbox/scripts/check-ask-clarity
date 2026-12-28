@@ -14,11 +14,11 @@ labelled items to judge (M01, M02, ...) with no html page that shows each one. A
 attachment does not clear that last flag: the clips would sit apart from the questions.
 
 The answer must be possible from the open part of the page, so it also flags:
-page_below_answer (an html page without "picture": "asked", or text that sends him to
-Background), decision_in_fold (a recommendation, an option's label or what an answer
+sent_to_background (text that sends him to Background, a part the page no longer
+has), decision_in_fold (a recommendation, an option's label or what an answer
 leads to inside `context` or `detail`), material_not_visible (an option such as "Publish
 the findings" with no `digest` or page that shows them), moment_without_media (a time in
-a film with no clip or frame in the open part), open_without_link (he is asked to watch,
+a film with no page and no clip or frame placed in the open part), open_without_link (he is asked to watch,
 open or vote something and there is no link) and local_link (a `localhost` address, which
 does not open on his phone). These read a short list of words in English and Portuguese.
 Another phrasing is yours to catch: close the folds and try to answer.

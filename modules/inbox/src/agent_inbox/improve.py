@@ -215,8 +215,6 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
         "### Current detail",
         (entry.get("detail") or "(empty)")[:16_000],
     ])
-    if entry.get("picture"):
-        lines.extend(["", f'### Current picture placement: "{entry["picture"]}" (the picture shows above the answer)'])
     if entry.get("html"):
         html_text = entry["html"]
         if len(html_text) > 8_000:
@@ -276,12 +274,15 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
         "## Rules and allowed actions",
         '- Return one JSON object: {"update": {"title": "...", "summary": "...", "digest": "...", "links": [...], '
         '"context": "...", "detail": "...", "html": "..."}}.',
-        "- The inbox validates and applies the update to this entry. Only title, summary, digest, links, picture, "
+        "- The inbox validates and applies the update to this entry. Only title, summary, digest, links, "
         "context, detail, and html are accepted.",
         f'- `links` is at most {MAX_LINKS} {{"label", "url", "note"}} objects (label up to {LINK_LABEL_MAX} characters, '
         f'note up to {LINK_NOTE_MAX}, url HTTP(S)). Sending `links` replaces the list: keep every current link unless '
         "Tiago's feedback asks to drop it, or the rewrite is refused.",
-        '- `"picture": "asked"` shows the picture above the answer, for a question about what it shows.',
+        "- The page shows `summary`, `digest` and `html` open, above the answer. `context` and `detail` share one closed fold "
+        'above it, "Remember the context": what the answer depends on is never only there.',
+        "- A stored artifact shows where the text or the html puts it (`![caption](artifact:NAME)`, `src=\"artifact:NAME\"`). "
+        "Put each one next to what it is about, once.",
         "- Put the background a reader who remembers nothing needs in `context`. Do not open `detail` with a `## Context` heading.",
         # The crafter cannot run check-ask-clarity, so the brief carries the limits it measures.
         f"- Keep the title to {clarity.LIMITS['title_characters']} characters or fewer, one line ending in `?` for a question, "
