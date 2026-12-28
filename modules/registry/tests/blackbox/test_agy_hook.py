@@ -358,3 +358,86 @@ def test_agy_autopilot_and_interactive_evicted_when_process_exits(box):
             if p.poll() is None:
                 p.terminate()
                 p.wait(timeout=5)
+
+
+def test_agy_heartbeat_waiting_with_child_process_and_idle_without(box):
+    """E-2: fake agy parent sends --status waiting with a non-hook child, and --status idle with none."""
+    import json as _json
+    import shlex
+    import stat
+    import subprocess
+    import time
+    from pathlib import Path
+
+    hook = Path(__file__).resolve().parents[2] / "plugin" / "scripts" / "registry-hook"
+    real_bin = box.env["AGENT_REGISTRY_BIN"]
+    log_file = box.root / "calls.jsonl"
+    rec_bin = box.root / "rec-agent-registry"
+    rec_bin.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "with open(os.environ['REC_LOG'], 'a', encoding='utf-8') as fh:\n"
+        "    fh.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "os.execv(os.environ['REAL_BIN'], [os.environ['REAL_BIN'], *sys.argv[1:]])\n",
+        encoding="utf-8",
+    )
+    rec_bin.chmod(rec_bin.stat().st_mode | stat.S_IXUSR)
+
+    env = {
+        **box.env,
+        "AGENT_REGISTRY_BIN": str(rec_bin),
+        "REAL_BIN": real_bin,
+        "REC_LOG": str(log_file),
+    }
+    ws = box.root / "ws-bg"
+    ws.mkdir()
+    payload = _json.dumps({"conversationId": "agy-bg-conv", "workspacePaths": [str(ws)]})
+
+    # (a) Fake agy parent with a non-hook child process (sleep) -> heartbeat sends --status waiting.
+    # Then (b) terminate the child, ping -> working, heartbeat with no child -> --status idle.
+    step_a_done = box.root / "step_a.done"
+    step_b_done = box.root / "step_b.done"
+    script = (
+        f"printf %s {shlex.quote(payload)} | {shlex.quote(str(hook))} agy ensure; "
+        f"printf %s {shlex.quote(payload)} | {shlex.quote(str(hook))} agy ping; "
+        "sleep 30 & bg_pid=$!; "
+        f"printf %s {shlex.quote(payload)} | {shlex.quote(str(hook))} agy heartbeat; "
+        f"touch {shlex.quote(str(step_a_done))}; "
+        "kill $bg_pid 2>/dev/null || true; "
+        "wait $bg_pid 2>/dev/null || true; "
+        f"printf %s {shlex.quote(payload)} | {shlex.quote(str(hook))} agy ping; "
+        f"printf %s {shlex.quote(payload)} | {shlex.quote(str(hook))} agy heartbeat; "
+        f"touch {shlex.quote(str(step_b_done))}"
+    )
+    proc = subprocess.Popen(
+        ["/bin/bash", "-c", f"exec -a agy /bin/bash -c {shlex.quote(script)}"],
+        env=env,
+    )
+    try:
+        deadline = time.monotonic() + 15
+        while not step_a_done.exists():
+            assert proc.poll() is None or step_a_done.exists()
+            assert time.monotonic() < deadline, "timed out waiting for step (a)"
+            time.sleep(0.05)
+
+        poll_a = box.agt_json("registry", "poll", env=box.env)
+        row_a = next(s for s in poll_a["active"] if s["session_id"] == "agy-bg-conv")
+        assert row_a["status"] == "waiting"
+
+        proc.wait(timeout=15)
+        assert proc.returncode == 0
+        assert step_b_done.exists()
+
+        poll_b = box.agt_json("registry", "poll", env=box.env)
+        row_b = next(s for s in poll_b["active"] if s["session_id"] == "agy-bg-conv")
+        assert row_b["status"] == "idle"
+
+        calls = [_json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+        heartbeats = [c for c in calls if c and c[0] == "heartbeat"]
+        statuses = [c[c.index("--status") + 1] for c in heartbeats]
+        # ping -> working, (a) heartbeat -> waiting, ping -> working, (b) heartbeat -> idle
+        assert statuses == ["working", "waiting", "working", "idle"]
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=5)

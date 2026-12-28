@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from agent_registry import process_parent, usage
+from agent_registry import launch, process_parent, usage
 
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "killed", "stopped"})
 _TASK_ID_RE = re.compile(r"<task-id>([^<]+)</task-id>")
@@ -269,6 +269,8 @@ def open_tasks_in_transcript(
 
 def _is_ignored_helper(cmd: str) -> bool:
     low = cmd.lower()
+    if low.strip().startswith("<defunct>"):
+        return True
     if _HOOK_HELPER_RE.search(low):
         return True
     # Claude Code spawns an internal stdin-guarded git helper for status polling.
@@ -411,6 +413,45 @@ def has_background_tasks(
                     return {"waiting": False, "source": "transcript+process", "tasks": []}
             return {"waiting": True, "source": "transcript", "tasks": open_tasks}
 
+    if pid is not None:
+        children_alive = has_background_children(
+            pid, ps_lines=ps_lines, exclude_pids=exclusions
+        )
+        if children_alive is True:
+            return {"waiting": True, "source": "process", "tasks": []}
+        if children_alive is False:
+            return {"waiting": False, "source": "process", "tasks": []}
+
+    return {"waiting": False, "source": "none", "tasks": []}
+
+
+def has_agy_background_tasks(
+    session_id: str,
+    *,
+    pid: int | None = None,
+    fully_idle: bool | None = None,
+    ps_lines: list[str] | None = None,
+    exclude_pids: set[int] | None = None,
+) -> dict[str, Any]:
+    """Return ``{"waiting": bool, "source": str, "tasks": list[dict]}`` for an agy session.
+
+    When Antigravity's Stop payload carries ``fullyIdle``, it is authoritative:
+    ``False`` means background commands or tasks are still in flight (including
+    in-process tasks or shared-server commands with no direct OS child), and
+    ``True`` means all background work is done. When ``fullyIdle`` is absent,
+    fall back to non-helper child processes of the nearest ``agy`` ancestor pid.
+    """
+    if fully_idle is False:
+        return {"waiting": True, "source": "payload", "tasks": []}
+    if fully_idle is True:
+        return {"waiting": False, "source": "payload", "tasks": []}
+
+    if pid is None:
+        try:
+            pid = launch.find_agy_pid(os.getpid())
+        except Exception:
+            pid = None
+    exclusions = _default_exclude_pids() if exclude_pids is None else exclude_pids
     if pid is not None:
         children_alive = has_background_children(
             pid, ps_lines=ps_lines, exclude_pids=exclusions

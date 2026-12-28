@@ -132,7 +132,15 @@ def is_stale(session: Session, *, now: datetime | None = None) -> bool:
     ping = _parse_iso(session.last_ping)
     if ping.tzinfo is None:
         ping = ping.replace(tzinfo=timezone.utc)
-    return (now - ping).total_seconds() > STALE_SECONDS
+    if (now - ping).total_seconds() <= STALE_SECONDS:
+        return False
+    # A live process waiting on a long background task stays active past the 1h ping window.
+    if session.status == "waiting" and session.pid is not None:
+        from agent_registry.transport import pid_alive
+
+        if pid_alive(session.pid):
+            return False
+    return True
 
 
 def is_expired(session: Session, *, now: datetime | None = None) -> bool:

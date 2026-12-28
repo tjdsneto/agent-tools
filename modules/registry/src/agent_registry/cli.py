@@ -43,6 +43,17 @@ def _add_address_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--pid", type=int, default=None)
     p.add_argument("--peer-status", default=None)
 
+def _parse_optional_bool(value: str | None) -> bool | None:
+    if value is None:
+        return None
+    low = value.strip().lower()
+    if low == "true":
+        return True
+    if low == "false":
+        return False
+    return None
+
+
 def _parse_older_than(value: str) -> int:
     s = value.strip().lower()
     if s.endswith("d"):
@@ -217,11 +228,13 @@ def main(argv: list[str] | None = None) -> int:
     p_log.add_argument("--hook", default=None, help="host hook event name, e.g. SessionEnd")
     p_log.add_argument("--session-id", default=None)
 
-    p_bg = sub.add_parser("background-check", help="check whether a Claude session has background tasks")
+    p_bg = sub.add_parser("background-check", help="check whether a session has background tasks")
+    p_bg.add_argument("--type", dest="agent_type", default="claude")
     p_bg.add_argument("--session-id", required=True)
     p_bg.add_argument("--transcript", default=None)
     p_bg.add_argument("--pid", type=int, default=None)
     p_bg.add_argument("--started-at-ms", type=float, default=None)
+    p_bg.add_argument("--fully-idle", default=None)
     p_bg.add_argument("--format", choices=("json", "status"), default="json")
 
     topic_cli.add_parsers(sub)
@@ -264,12 +277,21 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_OK
 
         if args.cmd == "background-check":
-            res = claude_tasks.has_background_tasks(
-                args.session_id,
-                transcript_path=args.transcript,
-                pid=args.pid,
-                started_at_ms=args.started_at_ms,
-            )
+            if args.agent_type == "agy":
+                res = claude_tasks.has_agy_background_tasks(
+                    args.session_id,
+                    pid=args.pid,
+                    fully_idle=_parse_optional_bool(args.fully_idle),
+                )
+            elif args.agent_type == "claude":
+                res = claude_tasks.has_background_tasks(
+                    args.session_id,
+                    transcript_path=args.transcript,
+                    pid=args.pid,
+                    started_at_ms=args.started_at_ms,
+                )
+            else:
+                res = {"waiting": False, "source": "none", "tasks": []}
             if args.format == "status":
                 print("waiting" if res.get("waiting") else "idle")
             else:
