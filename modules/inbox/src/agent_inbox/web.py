@@ -3174,6 +3174,7 @@ def _entry_page(
         + f'<div class="meta sub">{chips}<span>{_esc(kind)} · {_copy_id(entry["id"])}</span>{actions_html}</div>'
     )
     review_saved, review_dialog = _review_box(entry, then)
+    improve_dialog += review_dialog  # both open from the header's menus, so they go wherever the header goes
     parts.append(review_saved)
     if error:
         parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
@@ -3260,7 +3261,6 @@ def _entry_page(
     parts.append(_thread(entry, origin, by_name))
     if can_follow_up:
         parts.append(_follow_dialog(entry, then, ana_agent))
-    parts.append(review_dialog)
     parts.append(improve_dialog)
     parts.append(_viewer_dialog())
     label = "On this topic"
