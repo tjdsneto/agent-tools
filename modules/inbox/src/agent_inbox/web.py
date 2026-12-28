@@ -370,10 +370,12 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .improve-choice {{ display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0;
   border-radius: 10px; background: transparent; color: var(--ink); font-size: 15px; font-weight: 550; text-align: left; cursor: pointer; }}
 .improve-choice:hover {{ background: var(--surf); }}
+.improve-choice:disabled {{ background: transparent; color: var(--mute); cursor: not-allowed; }}
 .improve-status {{ display: flex; align-items: center; gap: 10px; }}
 .improve-status .spin {{ width: 16px; height: 16px; flex: none; border: 2px solid currentColor; border-right-color: transparent;
   border-radius: 50%; animation: spin .7s linear infinite; }}
-/* The entry's "…" menu in the bar: a pill like Filters that opens a popover holding Dismiss. */
+/* The entry's "…" menu in the bar: a pill like Filters that opens a popover holding Dismiss, and Leave feedback
+   on a page with no Improve menu. */
 .more-menu {{ position: relative; flex: none; }}
 .more-menu summary {{ position: relative; display: grid; place-items: center; width: 44px; height: 36px; border-radius: 18px;
   background: var(--surf); list-style: none; cursor: pointer; }}
@@ -446,16 +448,24 @@ legend {{ padding: 0; margin: 0 0 4px; font-weight: 600; }}
 .field {{ display: block; width: 100%; min-height: 48px; margin: 8px 0 12px; padding: 12px 14px; border: 1px solid var(--field);
   border-radius: 10px; background: var(--bg); line-height: 1.4; }}
 textarea.field {{ min-height: 112px; resize: vertical; }}
+/* The answer's comment starts near one line's height and grows with its text (the script does it where the browser cannot). */
+textarea.comment {{ min-height: 72px; max-height: 60vh; field-sizing: content; }}
 .field::placeholder {{ color: var(--mute); opacity: 1; }}
 .field:focus {{ outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }}
 fieldset:disabled .field {{ background: var(--surf); color: var(--mute); cursor: not-allowed; }}
 fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: not-allowed; }}
 .pair {{ display: flex; gap: 8px; }} .pair .btn {{ flex: 1; min-height: 50px; }}
-.clarify {{ margin-top: 8px; }}
+.clarify {{ flex-wrap: wrap; margin-top: 8px; }}
+/* Sized by their words, so "Ask follow up" keeps to one line on a phone. */
+.clarify .btn {{ flex: 1 1 auto; padding: 0 10px; white-space: nowrap; }}
+/* With no answer form on the page, Ask follow up stands alone and needs no full row on a wide screen. */
+.clarify.alone {{ margin: 0 0 20px; }}
+@media (min-width: 600px) {{ .clarify.alone .btn {{ flex: none; min-width: 200px; }} }}
 .answered {{ margin: 0 0 20px; padding: 14px 16px; border-radius: 12px; background: var(--surf); }}
 .answered h2 {{ margin: 0 0 2px; color: var(--grey-i); font-size: 14px; font-weight: 600; }}
 .answered b {{ display: block; font-size: 17px; }}
 .answered p {{ margin: 6px 0 0; color: var(--grey-i); font-size: 15px; }}
+.answered .said, .msg .said {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
 .answered .status {{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; }}
 .answered .status .chip {{ white-space: normal; line-height: 1.3; padding-block: 4px; }}
 .sent {{ display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--grey-i); }}
@@ -467,7 +477,7 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
 @keyframes tick {{ from {{ stroke-dashoffset: 12; }} to {{ stroke-dashoffset: 0; }} }}
 @keyframes landed {{ from {{ background: var(--green-t); }} to {{ background: var(--surf); }} }}
 .thread {{ display: flex; flex-direction: column; gap: 8px; margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }}
-.thread h2, .follow h2 {{ margin: 0 0 4px; font-size: 16px; }}
+.thread h2 {{ margin: 0 0 4px; font-size: 16px; }}
 .msg {{ max-width: 85%; padding: 8px 12px; border-radius: 16px; background: var(--surf); }}
 .msg.me {{ align-self: flex-end; background: var(--me); border-bottom-right-radius: 4px; }}
 .msg.agent {{ align-self: flex-start; border-bottom-left-radius: 4px; }}
@@ -477,11 +487,7 @@ fieldset:disabled .opt, fieldset:disabled legend {{ color: var(--mute); cursor: 
 .msg .when {{ display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; }}
 .msg .when time {{ margin: 0; }}
 .msg.me .ticks {{ color: var(--blue-i); width: 15px; height: 14px; }}
-.follow {{ margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }}
-.follow .pair {{ align-items: flex-start; }}
-.follow .field {{ margin: 0; flex: 1; min-height: 48px; }}
-.follow .btn {{ flex: none; min-height: 48px; }}
-.review-saved {{ margin: 8px 0 0; color: var(--mute); font-size: 14px; }}
+.review-saved {{ margin: -8px 0 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); font-size: 14px; }}
 dialog.review {{ border: 0; border-radius: 16px; padding: 0; background: var(--bg); color: var(--ink);
   width: min(32rem, calc(100vw - 24px)); max-width: calc(100vw - 24px); margin: auto; }}
 dialog.review::backdrop {{ background: rgba(0, 0, 0, .45); }}
@@ -784,17 +790,9 @@ const more = document.querySelector(".bar .more-menu");
 addEventListener("beforeunload", () => { leaving = true; es.close(); });
 // Answer and follow-up posts navigate away. Show progress on the clicked button and ignore a second click.
 // Do not disable it: a disabled submitter drops its name and value from the post.
-const reviewDialog = document.querySelector("dialog.review:not(.improve-dialog)");
-const openReview = document.querySelector("[data-open-review]");
-if (reviewDialog && openReview) {
-  openReview.addEventListener("click", () => reviewDialog.showModal());
-  reviewDialog.querySelector("[data-close-review]").addEventListener("click", () => reviewDialog.close());
-}
 const impSplit = document.querySelector(".improve-split");
 const impToggle = impSplit && impSplit.querySelector("[data-improve-menu]");
 const impMenu = impSplit && impSplit.querySelector(".improve-menu");
-const impDialog = document.querySelector("dialog.improve-dialog");
-const openImp = document.querySelector("[data-open-improve]");
 const closeImpMenu = () => {
   if (!impMenu || !impToggle) return;
   impMenu.hidden = true;
@@ -814,16 +812,27 @@ if (impToggle && impMenu) {
     if (e.key === "Escape" && !impMenu.hidden) { closeImpMenu(); impToggle.focus(); }
   });
 }
-if (impDialog && openImp) {
-  openImp.addEventListener("click", () => {
+// The entry's dialogs. A button in a menu closes its menu first. Closing one keeps what was typed in it.
+["improve", "review", "follow"].forEach((key) => {
+  const dialog = document.querySelector("dialog." + key + "-dialog");
+  const opener = document.querySelector("[data-open-" + key + "]");
+  if (!dialog || !opener) return;
+  opener.addEventListener("click", () => {
     closeImpMenu();
-    impDialog.showModal();
-    const ta = impDialog.querySelector("textarea");
+    if (more) more.open = false;
+    dialog.showModal();
+    // The review's note is its last question, so that one starts at the top.
+    const ta = key !== "review" && dialog.querySelector("textarea");
     if (ta) ta.focus();
   });
-  impDialog.querySelector("[data-close-improve]").addEventListener("click", () => impDialog.close());
-  impDialog.addEventListener("click", (e) => { if (e.target === impDialog) impDialog.close(); });
-}
+  dialog.querySelector("[data-close-" + key + "]").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+});
+// Where the browser cannot size a textarea to its text, the comment grows here.
+if (!CSS.supports("field-sizing", "content")) document.querySelectorAll("textarea.comment").forEach((el) => {
+  const edge = el.offsetHeight - el.clientHeight;
+  el.addEventListener("input", () => { el.style.height = "auto"; el.style.height = el.scrollHeight + edge + "px"; });
+});
 const viewerDialog = document.querySelector("dialog.viewer");
 const viewerName = viewerDialog && viewerDialog.querySelector(".viewer-name");
 const viewerInfo = viewerDialog && viewerDialog.querySelector(".viewer-info");
@@ -2605,6 +2614,11 @@ def _control_buttons(control: dict, *, change: bool = False) -> str:
     return '<div class="send"><button class="btn primary" type="submit">Send answer</button></div>' if control.get("type") else ""
 
 
+def _comment_field(hint: str, label: str = "Comment") -> str:
+    """Several lines, growing with the text (0191 R-9)."""
+    return f'<textarea class="field comment" name="comment" rows="1" placeholder="{hint}" aria-label="{label}"></textarea>'
+
+
 def _closed_notice(delivery: dict) -> str:
     word = delivery.get("reachability")
     if word == "held":
@@ -2639,13 +2653,23 @@ _DOTS = (
 )
 
 
+def _more_menu(*items: str) -> str:
+    """The bar's "…" menu, on a page that has something to put in it."""
+    inner = "".join(items)
+    if not inner:
+        return ""
+    return (
+        f'<details class="more-menu"><summary aria-label="More actions" title="More actions">{_DOTS}</summary>'
+        f'<div class="menu">{inner}</div></details>'
+    )
+
+
 def _drop_form(entry: dict, then: str) -> str:
     """The Dismiss item in the bar's "…" menu, for every entry that has no full-width one. E presses it, closed or open."""
     ask = ' data-confirm="' + _esc(WITHDRAW_CONFIRM) + '"' if entry["kind"] == "ask" and entry["state"] == "open" else ""
     return (
-        f'<details class="more-menu"><summary aria-label="More actions" title="More actions">{_DOTS}</summary>'
-        f'<div class="menu"><form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
-        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form></div></details>'
+        f'<form class="drop" method="post" action="/e/{_esc(entry["id"])}/dismiss{then}">'
+        f'<button class="btn" type="submit" data-dismiss{ask} title="Dismiss (E)">Dismiss</button></form>'
     )
 
 
@@ -2743,7 +2767,7 @@ def _answered(entry: dict) -> str:
     else:
         words = "Delivering to the session" if delivery.get("inflight") else "Sent, waiting to deliver"
         mark, state = f'<span class="sent">{_ticks("sent")}{_esc(words)}</span>', "sent"
-    comment = f"<p>{_esc(answer['comment'])}</p>" if answer.get("comment") else ""
+    comment = f'<p class="said">{_esc(answer["comment"])}</p>' if answer.get("comment") else ""
     if answer.get("comments"):
         lines = "".join(
             f"<li><code>{_esc(change_view.comment_label(c))}</code> {_esc(c['text'])}</li>" for c in answer["comments"]
@@ -2775,7 +2799,7 @@ def _thread(entry: dict, frame_origin: str = "", by_name: dict[str, dict] | None
         state = "delivered" if event["seq"] <= delivered and event["seq"] not in failed else "sent"
         return (
             f'<div class="msg me" data-ticks="{_esc(entry["id"])}:f{event["seq"]}" data-state="{state}">'
-            f'{_esc(event.get("text") or "")}<span class="when">{when}{_ticks(state)}</span></div>'
+            f'<span class="said">{_esc(event.get("text") or "")}</span><span class="when">{when}{_ticks(state)}</span></div>'
         )
 
     bubbles = "".join(bubble(event) for event in events)
@@ -2797,7 +2821,9 @@ _REVIEW_TAG = (
 
 
 def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
-    """Split Improve button, live status notice, and feedback modal for open asks and non-archived posts."""
+    """Split Improve button, live status notice, and feedback modal for open asks and non-archived posts.
+
+    Its menu also holds Leave feedback, which stays available while a round runs."""
     if not improve.improvable(entry):
         return "", "", ""
     eid = _esc(entry["id"])
@@ -2812,10 +2838,11 @@ def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
         f'<form class="improve-form" method="post" action="/e/{eid}/improve{then}">'
         f'<button class="btn improve-main" type="submit"{dis}>Improve</button></form>'
         f'<button class="btn improve-toggle" type="button" aria-haspopup="menu" aria-expanded="false" '
-        f'aria-label="More improve options" data-improve-menu{dis}>{_CHEVRON_DOWN}</button>'
+        f'aria-label="More options" data-improve-menu>{_CHEVRON_DOWN}</button>'
         '<div class="improve-menu" hidden role="menu">'
-        '<button class="improve-choice" type="button" role="menuitem" data-open-improve>'
+        f'<button class="improve-choice" type="button" role="menuitem" data-open-improve{dis}>'
         "Improve with feedback…</button>"
+        '<button class="improve-choice" type="button" role="menuitem" data-open-review>Leave feedback</button>'
         "</div></div>"
     )
     status_notice = ""
@@ -2846,8 +2873,24 @@ def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
     return split_button, status_notice, dialog
 
 
-def _review_box(entry: dict, then: str) -> str:
-    """Revisar opens a modal. The saved review stays on the entry for later skill work."""
+def _follow_dialog(entry: dict, then: str, ana_agent: str | None) -> str:
+    """What Ask follow up opens: a message to the asker. The question stays open."""
+    bits = (
+        f"{_esc(ana_agent)} answers on its next run." if ana_agent else "The agent's reply shows on this page.",
+        "The question stays open." if entry["kind"] == "ask" and entry["state"] == "open" else "",
+    )
+    return (
+        f'<dialog class="review follow-dialog"><form method="post" action="/e/{_esc(entry["id"])}/followup{then}">'
+        f'<h2>Ask follow up</h2><p class="hint">{" ".join(filter(None, bits))}</p>'
+        '<textarea class="field" name="text" rows="4" placeholder="Message the agent" '
+        'aria-label="Follow-up message" required></textarea>'
+        '<menu><button class="btn" type="button" data-close-follow>Cancel</button>'
+        '<button class="btn primary" type="submit">Send</button></menu></form></dialog>'
+    )
+
+
+def _review_box(entry: dict, then: str) -> tuple[str, str]:
+    """The saved review's line and the modal Leave feedback opens. The review stays on the entry for later skill work."""
     review = entry.get("review") or {}
     verdict = review.get("verdict")
     tags = set(review.get("tags") or [])
@@ -2867,9 +2910,8 @@ def _review_box(entry: dict, then: str) -> str:
         note = (review.get("note") or "").strip()
         extra = f" — {_esc(note)}" if note else ""
         saved = f'<p class="review-saved">Última revisão: {_esc(label)}{extra}</p>'
-    button = '<button class="btn" type="button" data-open-review>Review</button>'
     dialog = (
-        f'<dialog class="review"><form method="post" action="/e/{_esc(entry["id"])}/review{then}">'
+        f'<dialog class="review review-dialog"><form method="post" action="/e/{_esc(entry["id"])}/review{then}">'
         f"<h2>Revisar esta entrada</h2>"
         f'<p class="hint">Isto fica guardado para melhorar as skills. Não chama o agente.</p>'
         f'<div class="group" role="radiogroup" aria-label="A entrada se sustentou sozinha?"><p>A entrada se sustentou sozinha?</p>{radios}</div>'
@@ -2879,7 +2921,7 @@ def _review_box(entry: dict, then: str) -> str:
         f'<menu><button class="btn" type="button" data-close-review>Cancelar</button>'
         f'<button class="btn primary" type="submit">Salvar</button></menu></form></dialog>'
     )
-    return button, saved, dialog
+    return saved, dialog
 
 
 def _source_identity(source: dict) -> str:
@@ -3014,14 +3056,16 @@ def _entry_page(
     base = f"/e/{quote(entry['id'])}"
     delivery = entry.get("delivery") or {}
     # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed
-    # gets the one in the bar's "…" menu.
+    # gets the one in the bar's "…" menu. That menu also holds Leave feedback when there is no Improve menu for it.
     wide_dismiss = entry["kind"] == "ask" and (
         (entry["state"] == "undelivered" and not _dismissed(entry))
         or (entry["state"] == "open" and delivery.get("reachability") == "unreachable")
     )
     drop = _drop_form(entry, then) if not activity and _dismissable(entry) and not wide_dismiss else ""
     tabs, filters = _nav(qs or {}, intents, sort=sort, base=base, counts=counts)
-    tools = filters + (_PANE_TOGGLE if sidebar is not None else "") + drop + _step(next_id, vq)
+    improve_split, improve_status, improve_dialog = _improve_box(entry, then)
+    feedback = "" if improve_split else '<button class="btn" type="button" data-open-review>Leave feedback</button>'
+    tools = filters + (_PANE_TOGGLE if sidebar is not None else "") + _more_menu(drop, feedback) + _step(next_id, vq)
     picker = _project_picker(qs or {}, projects, base)
     parts = [_HEAD.format(title=_esc(entry["title"]), body=body), _bar(_back(vq), None, tools, tabs, picker)]
     entry, *listed = _with_session_origins([entry, *(sidebar or [])])
@@ -3049,6 +3093,7 @@ def _entry_page(
         not session_id and entry["kind"] == "ask" and entry["state"] == "open" and asker.get("item")
     ) else None
     can_follow_up = bool(session_id or ana_agent)
+    follow_button = '<button class="btn" type="button" data-open-follow>Ask follow up</button>' if can_follow_up else ""
     answering = entry["kind"] == "ask" and entry["state"] == "open"
     chips = "" if activity else _urgent(entry) + _chip(entry)
     pill = _session_pill(entry, detail=True)
@@ -3056,7 +3101,6 @@ def _entry_page(
     if working_on:
         pill += f'<p class="origin-intent">Working on: {_esc(working_on)}</p>'
     origin_meta = f'<div class="entry-origin">{pill}</div>' if pill else ""
-    improve_split, improve_status, improve_dialog = _improve_box(entry, then)
     # Improve sits at the end of the chip line; on an unreachable question it joins the wide Dismiss below.
     actions_html = f'<div class="sub-actions">{improve_split}</div>' if improve_split and not wide_dismiss else ""
     # The title comes first; nothing sits above it (0181 R-11).
@@ -3068,6 +3112,8 @@ def _entry_page(
         + _header_crumbs(entry)
         + f'<div class="meta sub">{chips}<span>{_esc(kind)} · {_copy_id(entry["id"])}</span>{actions_html}</div>'
     )
+    review_saved, review_dialog = _review_box(entry, then)
+    parts.append(review_saved)
     if error:
         parts.append(f'<p class="notice err" role="alert">{_esc(error)}</p>')
     if improve_status:
@@ -3075,7 +3121,6 @@ def _entry_page(
     change = entry.get("change")
     if change:
         parts.append(change_view.header(entry["id"], change, changes.summary(change)))
-    review_button, review_saved, review_dialog = _review_box(entry, then)
     origin = (frame_origin or _frame_origin()).rstrip("/")
     items = entry.get("artifacts") or []
     by_name = {item["name"]: item for item in items}
@@ -3135,36 +3180,29 @@ def _entry_page(
             clarify = ""
             if can_follow_up:
                 clarify = (
+                    '<div class="pair clarify">'
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="more">More info</button>'
                     f'<button class="btn" type="submit" formaction="/e/{eid}/followup{then}" name="clarify" value="simpler">Simplify</button>'
+                    f"{follow_button}</div>"
                 )
+                follow_button = ""
             drafted = change_view.comment_list(entry["id"], comments or []) if change else ""
             parts.append(
                 f'<form method="post" action="/e/{eid}/answer{then}"><fieldset{closed}><legend>Your answer</legend>'
                 f"{_control_fields(control)}{drafted}"
-                f'<input class="field" name="comment" placeholder="{hint}" aria-label="Comment">'
-                f"{_control_buttons(control, change=bool(change))}</fieldset>"
-                f'<div class="pair clarify">{clarify}{review_button}</div>{review_saved}</form>'
+                f"{_comment_field(hint)}"
+                f"{_control_buttons(control, change=bool(change))}</fieldset>{clarify}</form>"
             )
-            review_button = ""
-            review_saved = ""
     if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
         parts.append(_held_delivery_notice(entry["id"], followup=True))
+    if follow_button:
+        parts.append(f'<div class="pair clarify alone">{follow_button}</div>')
     parts.append(_thread(entry, origin, by_name))
     if can_follow_up:
-        pickup = f'<p class="meta">{_esc(ana_agent)} answers on its next run.</p>' if ana_agent else ""
-        parts.append(
-            f'<form class="follow" method="post" action="/e/{eid}/followup{then}"><h2>Follow up</h2>{pickup}<div class="pair">'
-            '<textarea class="field" name="text" rows="1" placeholder="Message the agent" aria-label="Follow-up message"></textarea>'
-            f'<button class="btn" type="submit">Send</button>{review_button}</div>{review_saved}</form>'
-        )
-        review_button = ""
-    elif review_button:
-        parts.append(f'<div class="pair clarify">{review_button}</div>{review_saved}')
+        parts.append(_follow_dialog(entry, then, ana_agent))
     parts.append(review_dialog)
     parts.append(improve_dialog)
     parts.append(_viewer_dialog())
-    # After the follow-up form, so the thread and its reply box stay together.
     label = "On this topic"
     source = entry.get("source") or {}
     if source and entry["kind"] == "ask":
@@ -3184,7 +3222,7 @@ def _change_answer(entry: dict, comments: list[dict]) -> str:
         f'{_closed_notice(delivery)}<form class="chg-answer" method="post" action="/e/{_esc(quote(entry["id"]))}/answer">'
         f'<fieldset{closed}><legend>Your answer</legend>{_control_fields(control)}'
         f'{change_view.comment_list(entry["id"], comments)}'
-        f'<input class="field" name="comment" placeholder="{hint}" aria-label="Note">'
+        f'{_comment_field(hint, "Note")}'
         f"{_control_buttons(control, change=True)}</fieldset></form>"
     )
 
@@ -3795,7 +3833,11 @@ class InboxHandler(BaseHTTPRequestHandler):
     def _form(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(min(length, 1_000_000)).decode()
-        return parse_qs(raw, keep_blank_values=True)
+        # A browser sends a textarea's line breaks as CRLF.
+        return {
+            key: [value.replace("\r\n", "\n") for value in values]
+            for key, values in parse_qs(raw, keep_blank_values=True).items()
+        }
 
     def _bytes(self, status: int, payload: bytes, content_type: str, cookie: str | list[str] | None = None) -> None:
         self.send_response(status)

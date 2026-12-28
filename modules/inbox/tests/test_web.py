@@ -329,8 +329,9 @@ def test_ana_question_followups_stay_in_the_thread_for_the_agent(conn, http, mon
     status, page = _get(http, url)
     assert status == 200
     assert ">More info</button>" in page and ">Simplify</button>" in page
-    assert '<form class="follow"' in page
-    assert "worker answers on its next run." in page
+    assert "data-open-follow>Ask follow up</button>" in page
+    dialog = page[page.index('<dialog class="review follow-dialog">'):]
+    assert "worker answers on its next run. The question stays open." in dialog[:dialog.index("</dialog>")]
 
     for form in ("clarify=more", "clarify=simpler", "text=Could+you+show+an+example?"):
         assert _post(http, f"{url}/followup", form)[:2] == (303, url)
@@ -352,9 +353,9 @@ def test_ana_question_followups_stay_in_the_thread_for_the_agent(conn, http, mon
 def test_script_question_needs_both_ana_identity_fields_for_followup_controls(conn, http, identity):
     req = validate_request({"title": "Which split?", "control": CHOICE}, "ask")
     entry = store.create_entry(conn, "ask", {**req, "topic": "tp-fixture"}, script="autopilot", asker_identity=identity)
-    _, page = _get(http, f"/e/{entry['id']}")
+    page = _main(_get(http, f"/e/{entry['id']}")[1])
     assert ">More info</button>" not in page and ">Simplify</button>" not in page
-    assert '<form class="follow"' not in page
+    assert "Ask follow up" not in page and "data-open-follow>" not in page
     assert "answers on its next run" not in page
 
 
@@ -1404,8 +1405,10 @@ def test_a_reply_page_alone_shows_the_frame(conn, http):
 def test_review_stays_on_the_entry_and_does_not_wake_the_agent(conn, http):
     e = store.create_entry(conn, "ask", validate_request({"title": "Nightly", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     page = _get(http, f"/e/{e['id']}")[1]
-    assert "Review" in page and 'data-open-review' in page and "<dialog" in page
-    assert page.index("<h1") < page.index("More info") < page.index("data-open-review")
+    # Leave feedback is in the Improve menu, not a button of its own beside the answer (0191 R-6).
+    menu = page[page.index('<div class="improve-menu"'):]
+    assert "data-open-review>Leave feedback</button>" in menu[:menu.index("</div>")]
+    assert page.count("data-open-review>") == 1 and ">Review</button>" not in page
     status, location, _ = _post(http, f"/e/{e['id']}/review", "verdict=failed")
     assert status == 400
     status, location, _ = _post(
@@ -1423,6 +1426,53 @@ def test_review_stays_on_the_entry_and_does_not_wake_the_agent(conn, http):
     body = _get(http, f"/e/{e['id']}")[1]
     assert "Última revisão: Mais ou menos" in body
     assert "faltou o texto na pagina" in body
+
+
+@pytest.mark.parametrize(("case", "dismiss"), [("answered", True), ("dismissed", False), ("archived", False)])
+def test_leave_feedback_is_in_the_more_menu_when_there_is_no_improve(conn, http, case, dismiss):
+    kind = "post" if case == "archived" else "ask"
+    request = {"title": "Q"} | ({"control": CHOICE} if kind == "ask" else {})
+    e = store.create_entry(conn, kind, validate_request(request, kind), engine="claude", session_id="s-1")
+    if case == "archived":
+        store.archive(conn, e["id"])
+    else:
+        _post(http, f"/e/{e['id']}/answer", "value=a")
+    if case == "dismissed":
+        _post(http, f"/e/{e['id']}/dismiss", "")
+    page = _get(http, f"/e/{e['id']}")[1]
+    assert 'class="improve-split"' not in page
+    menu = page[page.index('<details class="more-menu">'):]
+    menu = menu[:menu.index("</details>")]
+    assert "data-open-review>Leave feedback</button>" in menu and ("data-dismiss" in menu) is dismiss
+    assert page.count("data-open-review>") == 1 and '<dialog class="review review-dialog">' in page
+
+
+def test_ask_follow_up_replaces_the_form_at_the_bottom(conn, http):
+    """0191 R-7: one button where More info and Simplify are, or would be, and a dialog."""
+    ask = store.create_entry(conn, "ask", validate_request({"title": "Q", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
+    page = _main(_get(http, f"/e/{ask['id']}")[1])
+    row = page[page.index('<div class="pair clarify">'):]
+    row = row[:row.index("</div>")]
+    assert re.findall(r">([^<]+)</button>", row) == ["More info", "Simplify", "Ask follow up"]
+    _post(http, f"/e/{ask['id']}/answer", "value=a")
+    post = store.create_entry(conn, "post", validate_request({"title": "Report"}, "post"), engine="claude", session_id="s-1")
+    for e in (ask, post):
+        store.add_followup(conn, e["id"], "first line\nsecond line")
+        page = _main(_get(http, f"/e/{e['id']}")[1])
+        assert page.count("data-open-follow>Ask follow up</button>") == 1 and "More info" not in page
+        assert page.index("data-open-follow>") < page.index('<section class="thread"') < page.index('class="review follow-dialog"')
+        assert '<span class="said">first line\nsecond line</span>' in page
+        assert "The question stays open." not in page and 'class="follow"' not in page
+
+
+def test_the_comment_keeps_its_lines(conn, http):
+    """0191 R-9. A browser posts a textarea's line breaks as CRLF."""
+    e = _open_ask(conn)
+    page = _get(http, f"/e/{e['id']}")[1]
+    assert re.search(r'<textarea class="field comment" name="comment"[^>]* placeholder="Comment \(this alone is the reply\)"', page)
+    _post(http, f"/e/{e['id']}/answer", "value=other&comment=one%0D%0Atwo%0D%0Athree")
+    assert store.get_entry(conn, e["id"])["answer"]["comment"] == "one\ntwo\nthree"
+    assert '<p class="said">one\ntwo\nthree</p>' in _get(http, f"/e/{e['id']}")[1]
 
 
 def test_an_entry_opened_from_a_filtered_feed_keeps_the_filter(conn, http):

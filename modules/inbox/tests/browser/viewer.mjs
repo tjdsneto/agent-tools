@@ -50,7 +50,7 @@ await loaded;
 await sleep(500);
 
 await evaluate(
-	"(() => { window.__samePage = true; const c = document.querySelector('input[name=comment]');"
+	"(() => { window.__samePage = true; const c = document.querySelector('[name=comment]');"
 	+ " if (c) { c.value = 'draft comment'; c.dispatchEvent(new Event('input', {bubbles: true})); } })()",
 );
 const hrefBefore = await evaluate("location.href");
@@ -86,7 +86,7 @@ await sleep(150);
 const closed = await evaluate(
 	"(() => {"
 	+ " const d = document.querySelector('dialog.viewer');"
-	+ " const c = document.querySelector('input[name=comment]');"
+	+ " const c = document.querySelector('[name=comment]');"
 	+ " return {"
 	+ "  open: Boolean(d && d.open),"
 	+ "  href: location.href, samePage: window.__samePage === true,"

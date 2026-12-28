@@ -9,7 +9,8 @@
 // Here the viewport and the scheme are emulated, then checked before the shot.
 //
 // Env: PROBE=<js expression> is evaluated after load and printed (it may change the page, e.g.
-// open a <details>); NOSHOT=1 skips the PNG. Uses Node's built-in WebSocket (Node 22+), no deps.
+// open a <details>). With THEN=<js expression>, PROBE leaves the page (posts a form, reloads), and THEN is
+// evaluated and printed on the page that loads next. NOSHOT=1 skips the PNG. Uses Node's built-in WebSocket (Node 22+), no deps.
 // Exit 0 on a good shot, 3 when the page doesn't match the viewport or scheme asked for.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -91,7 +92,13 @@ await sleep(500);
 
 // The probe runs first, so a page it opens up is measured and checked at its opened size.
 if (process.env.PROBE) {
+	const next = process.env.THEN ? once("Page.loadEventFired") : null;
 	console.log("PROBE", JSON.stringify(await evaluate(process.env.PROBE)));
+	if (next) {
+		await next;
+		await sleep(300);
+		console.log("THEN", JSON.stringify(await evaluate(process.env.THEN)));
+	}
 	await sleep(200);
 }
 const info = JSON.parse(await evaluate(

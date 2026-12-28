@@ -54,18 +54,23 @@ def ask(conn, request: dict, files=()) -> dict:
     return entry
 
 
-def probe(url: str, script: str, shot: str, width: int, height: int) -> dict:
-    """What script (an async expression) returns in the page at that width. shot names its PNG."""
+def probe(url: str, script: str, shot: str, width: int, height: int, *, then: str | None = None) -> dict | tuple[dict, dict]:
+    """What script (an async expression) returns in the page at that width. shot names its PNG.
+
+    With then, script leaves the page (posts a form, reloads) and then runs on the page that loads next: both results."""
     shots = Path(os.environ.get("SHOTS") or "/dev/null")
     env = {**os.environ, "CHROME": CHROME, "PROBE": script}
+    if then:
+        env["THEN"] = then
     if not os.environ.get("SHOTS"):
         env["NOSHOT"] = "1"
     proc = subprocess.run(
         ["node", str(SHOT), str(shots / f"{shot}-{width}.png"), url, str(width), str(height), os.environ.get("SHOT_SCHEME", "light")],
         capture_output=True, text=True, timeout=60, env=env,
     )
-    line = next((ln for ln in proc.stdout.splitlines() if ln.startswith("PROBE ")), None)
-    assert line, (proc.returncode, proc.stdout, proc.stderr)
+    said = dict(ln.split(" ", 1) for ln in proc.stdout.splitlines() if ln.startswith(("PROBE ", "THEN ")))
+    assert set(said) == ({"PROBE", "THEN"} if then else {"PROBE"}), (proc.returncode, proc.stdout, proc.stderr)
     # cdpshot exits 3 when the page scrolls sideways or the viewport is not the one asked for.
     assert proc.returncode == 0, proc.stdout
-    return json.loads(line[len("PROBE "):])
+    first = json.loads(said["PROBE"])
+    return (first, json.loads(said["THEN"])) if then else first
