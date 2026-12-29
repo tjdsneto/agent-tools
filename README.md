@@ -122,7 +122,7 @@ Architecture: [`docs/superpowers/specs/2026-11-19-agent-tools-design.md`](docs/s
 - Assistant personas live in a separate repo.
 - Orchestration rules come from the upstream [maestro](https://github.com/jtsternberg/claude-plugins/tree/main/plugins/maestro) plugin. `conversation` overrides only its parts about talking to the person.
 
-`agt budget usage` reads the five providers concurrently, with a 30-second
+`agt budget usage` reads the five providers concurrently, with a 60-second
 limit per reader. It prints one JSON object keyed by `claude`, `cursor`,
 `codex`, `deepseek`, and `gemini`; a failed provider has only an `error` that says
 why: `timed out`, `no login`, `no key`, `http <code>`, `no connection`,

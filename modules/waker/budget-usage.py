@@ -14,6 +14,9 @@ import urllib.error
 import urllib.request
 
 TIMEOUT = 30
+# `usage` waits longer than one request or an `available` check: starting an engine's CLI
+# on a loaded machine alone can take 30 seconds. Callers must allow more than this.
+USAGE_TIMEOUT = 60
 UNREAD = {'error': 'unread'}
 
 
@@ -471,7 +474,7 @@ def bounded_read(engine, timeout=TIMEOUT):
 def isolated_read(engine):
     """A reader that cannot even start (no free process on a busy machine) fails alone."""
     try:
-        return bounded_read(engine)
+        return bounded_read(engine, timeout=USAGE_TIMEOUT)
     except Exception as error:
         return failure(error)
 
