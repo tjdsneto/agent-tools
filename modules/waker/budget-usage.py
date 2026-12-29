@@ -17,6 +17,26 @@ TIMEOUT = 30
 UNREAD = {'error': 'unread'}
 
 
+def failure(error):
+    """Why a read failed, in a few words of our own. Never the exception's text: upstream
+    errors may carry credentials or bodies."""
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason if isinstance(error.reason, TimeoutError) else ConnectionError()
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        return {'error': 'timed out'}
+    if isinstance(error, ConnectionError):
+        return {'error': 'no connection'}
+    if isinstance(error, FileNotFoundError):
+        return {'error': 'command not found'}
+    if isinstance(error, subprocess.CalledProcessError):
+        # 127 is the shell's own "command not found".
+        return {'error': 'command not found' if error.returncode == 127
+                else f'command failed (exit {error.returncode})'}
+    if isinstance(error, (ValueError, LookupError, TypeError)):
+        return {'error': 'unreadable answer'}
+    return UNREAD.copy()
+
+
 def number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError('invalid number')
@@ -270,7 +290,8 @@ def read_claude():
         # /usage sometimes omits a reset time (empty) when a window is idle at 0%.
         out[key] = int(raw) if raw else 0
     if not out['week_family']:
-        raise ValueError('missing week family')
+        # A signed-out claude exits 0 and prints session costs with no windows.
+        return {'error': 'no limits reported'}
     return out
 
 
@@ -398,15 +419,15 @@ def read_gemini_account(name, command):
         out.update(gemini_windows(data))
     except SignedOut:
         return {**out, 'error': 'signed out'}
-    except Exception:
-        return {**out, **UNREAD}
+    except Exception as error:
+        return {**out, **failure(error)}
     try:
         # /credits exits non-zero for "no credits"; the JSON still says why.
         out['credits'] = gemini_credits(
             agy_json(command, '-p', '/credits', '--output-format', 'json')[1], account=name)
-    except Exception:
+    except Exception as error:
         # Credits are overflow: an unread balance must not hide the weekly quota.
-        out['credits'] = UNREAD.copy()
+        out['credits'] = failure(error)
     return out
 
 
@@ -423,7 +444,7 @@ def bounded_read(engine, timeout=TIMEOUT):
                                stderr=subprocess.DEVNULL, text=True, start_new_session=True)
     try:
         output, _ = process.communicate(timeout=timeout)
-        return json.loads(output) if process.returncode == 0 else UNREAD.copy()
+        return json.loads(output) if process.returncode == 0 else {'error': 'reader crashed'}
     except subprocess.TimeoutExpired:
         # Let the worker reap its server before killing any remaining descendants.
         process.terminate()
@@ -431,9 +452,9 @@ def bounded_read(engine, timeout=TIMEOUT):
             process.communicate(timeout=1)
         except subprocess.TimeoutExpired:
             pass
-        return UNREAD.copy()
+        return {'error': 'timed out'}
     except ValueError:
-        return UNREAD.copy()
+        return {'error': 'reader crashed'}
     finally:
         # Also stop descendants (Claude snapshot, Codex server, agy) after a timeout.
         try:
@@ -451,9 +472,8 @@ def main():
         try:
             value = {'claude': read_claude, 'cursor': read_cursor, 'codex': read_codex,
                      'deepseek': read_deepseek, 'gemini': read_gemini}[sys.argv[1]]()
-        except Exception:
-            # Never serialize exception text: upstream errors may carry credentials or bodies.
-            value = UNREAD.copy()
+        except Exception as error:
+            value = failure(error)
     else:
         engines = ['claude', 'cursor', 'codex', 'deepseek', 'gemini']
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(engines)) as pool:
