@@ -141,7 +141,9 @@ with its group, window, `used_pct`, and reset epoch, and `agy -p /credits`
 gives Google One AI credits, the overflow agy spends after the weekly quota:
 `credits` is `null` when the account has none, else `total` and a remembered
 `high`. A failed account has only `name` and `error` (`signed out` or one of the
-reasons above). Neither agy call starts a turn or fires agy's Stop hook. `snapshot` remains Claude-only and keeps its key=value
+reasons above). `agy usage` gets the reader's limit less 18 seconds, kept back for the
+credits request (12 seconds at most) and the reader's own start, so one slow account
+fails alone. Neither agy call starts a turn or fires agy's Stop hook. `snapshot` remains Claude-only and keeps its key=value
 output.
 
 ### Model budget availability

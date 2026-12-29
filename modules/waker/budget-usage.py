@@ -17,6 +17,10 @@ TIMEOUT = 30
 # `usage` waits longer than one request or an `available` check: starting an engine's CLI
 # on a loaded machine alone can take 30 seconds. Callers must allow more than this.
 USAGE_TIMEOUT = 60
+# The credits request, and what a Gemini reader keeps back for it and for its own start:
+# `agy usage` gets the rest of the reader's limit. Past that limit every account is lost.
+AGY_CREDITS_TIMEOUT = 12
+AGY_RESERVE = 18
 UNREAD = {'error': 'unread'}
 
 
@@ -398,9 +402,9 @@ def account_bin(command):
     return shutil.which(command) or command
 
 
-def agy_json(command, *args):
+def agy_json(command, *args, timeout):
     result = subprocess.run([account_bin(command), *args], capture_output=True, text=True,
-                            stdin=subprocess.DEVNULL, timeout=12)
+                            stdin=subprocess.DEVNULL, timeout=timeout)
     if 'sign in' in (result.stdout + result.stderr).lower() and '{' not in result.stdout:
         raise SignedOut()
     try:
@@ -415,10 +419,10 @@ class SignedOut(Exception):
     pass
 
 
-def read_gemini_account(name, command):
+def read_gemini_account(name, command, timeout):
     out = {'name': name}
     try:
-        code, data = agy_json(command, 'usage', '--json')
+        code, data = agy_json(command, 'usage', '--json', timeout=timeout)
         if code:
             raise ValueError('usage failed')
         out.update(gemini_windows(data))
@@ -429,23 +433,26 @@ def read_gemini_account(name, command):
     try:
         # /credits exits non-zero for "no credits"; the JSON still says why.
         out['credits'] = gemini_credits(
-            agy_json(command, '-p', '/credits', '--output-format', 'json')[1], account=name)
+            agy_json(command, '-p', '/credits', '--output-format', 'json',
+                     timeout=AGY_CREDITS_TIMEOUT)[1], account=name)
     except Exception as error:
         # Credits are overflow: an unread balance must not hide the weekly quota.
         out['credits'] = failure(error)
     return out
 
 
-def read_gemini():
-    """Every account in gemini-accounts, each read on its own; one failing keeps the rest."""
+def read_gemini(limit=TIMEOUT):
+    """Every account in gemini-accounts, each read on its own; one failing keeps the rest.
+    `limit` is how long this whole reader may take."""
     accounts = gemini_accounts()
+    timeout = max(1, limit - AGY_RESERVE)
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(accounts)) as pool:
-        rows = list(pool.map(lambda pair: read_gemini_account(*pair), accounts))
+        rows = list(pool.map(lambda pair: read_gemini_account(*pair, timeout), accounts))
     return {'accounts': rows}
 
 
 def bounded_read(engine, timeout=TIMEOUT):
-    process = subprocess.Popen([sys.executable, __file__, engine], stdout=subprocess.PIPE,
+    process = subprocess.Popen([sys.executable, __file__, engine, str(timeout)], stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, text=True, start_new_session=True)
     try:
         output, _ = process.communicate(timeout=timeout)
@@ -484,9 +491,10 @@ def main():
         def timed_out(signum, frame):
             raise TimeoutError()
         signal.signal(signal.SIGTERM, timed_out)
+        limit = float(sys.argv[2]) if len(sys.argv) > 2 else TIMEOUT
         try:
             value = {'claude': read_claude, 'cursor': read_cursor, 'codex': read_codex,
-                     'deepseek': read_deepseek, 'gemini': read_gemini}[sys.argv[1]]()
+                     'deepseek': read_deepseek, 'gemini': lambda: read_gemini(limit)}[sys.argv[1]]()
         except Exception as error:
             value = failure(error)
     else:
