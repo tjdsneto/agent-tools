@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -493,10 +494,20 @@ for line in sys.stdin:
                 patch.object(module.os, 'killpg', side_effect=PermissionError('private body')):
             self.assertEqual(module.bounded_read('codex', timeout=3), {'error': 'timed out'})
 
+    def test_usage_has_its_own_limit(self):
+        # 2026-12-28: on a loaded Mac the Claude read took 29.8s of the 30s it had.
+        module = self.usage_module()
+        self.assertGreaterEqual(module.USAGE_TIMEOUT, 60)
+        self.env['CODEX_HANG'] = '1'
+        with patch.dict(os.environ, self.env), patch.object(module, 'USAGE_TIMEOUT', 2):
+            started = time.monotonic()
+            self.assertEqual(module.isolated_read('codex'), {'error': 'timed out'})
+        self.assertLess(time.monotonic() - started, 20)
+
     def test_one_reader_that_cannot_start_keeps_the_others(self):
         module = self.usage_module()
 
-        def read(engine):
+        def read(engine, timeout):
             if engine == 'claude':
                 raise BlockingIOError('private body')
             return {'ok': engine}
