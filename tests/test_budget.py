@@ -394,15 +394,15 @@ for line in sys.stdin:
             os.kill(int((self.path / 'codex-pid').read_text()), 0)
 
     def test_usage_failure_isolation(self):
-        for flag, engine, error in [('READER_EXIT', 'claude', 'unread'),
-                                    ('CURSOR_FAIL', 'cursor', 'unread'),
+        for flag, engine, error in [('READER_EXIT', 'claude', 'command failed (exit 1)'),
+                                    ('CURSOR_FAIL', 'cursor', 'unreadable answer'),
                                     ('NO_LOGIN', 'cursor', 'no login'),
                                     ('HTTP_ERROR', 'cursor', 'http 401'),
-                                    ('CODEX_FAIL', 'codex', 'unread'),
+                                    ('CODEX_FAIL', 'codex', 'unreadable answer'),
                                     ('DEEPSEEK_NO_KEY', 'deepseek', 'no key'),
                                     ('DEEPSEEK_HTTP_ERROR', 'deepseek', 'http 401'),
-                                    ('DEEPSEEK_FAIL', 'deepseek', 'unread'),
-                                    ('GEMINI_FAIL', 'gemini', 'unread')]:
+                                    ('DEEPSEEK_FAIL', 'deepseek', 'unreadable answer'),
+                                    ('GEMINI_FAIL', 'gemini', 'unreadable answer')]:
             with self.subTest(flag=flag):
                 self.env[flag] = '1'
                 value = self.usage()
@@ -421,7 +421,7 @@ for line in sys.stdin:
         # An unread balance keeps the weekly quota.
         self.env['GEMINI_CREDITS_FAIL'] = '1'
         value = self.usage()['gemini']['accounts'][0]
-        self.assertEqual(value['credits'], {'error': 'unread'})
+        self.assertEqual(value['credits'], {'error': 'unreadable answer'})
         self.assertEqual(value['buckets'][0]['used_pct'], 5.7)
 
     def test_gemini_accounts_read_one_by_one(self):
@@ -446,10 +446,40 @@ for line in sys.stdin:
         module = self.usage_module()
         self.env['CODEX_HANG'] = '1'
         with patch.dict(os.environ, self.env):
-            self.assertEqual(module.bounded_read('codex', timeout=10), {'error': 'unread'})
+            self.assertEqual(module.bounded_read('codex', timeout=10), {'error': 'timed out'})
         pid = int((self.path / 'codex-pid').read_text())
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
+
+    def test_claude_without_limits_says_so(self):
+        # What `claude -p /usage` printed on 2026-12-28 with no login: exit 0, no windows.
+        self.raw.write_text('Total cost:            $0.0000\nTotal duration (API):  0s\n')
+        self.assertEqual(self.usage()['claude'], {'error': 'no limits reported'})
+
+    def test_a_missing_claude_is_named(self):
+        self.env['CLAUDE_BIN'] = str(self.path / 'no-such-claude')
+        self.assertEqual(self.usage()['claude'], {'error': 'command not found'})
+
+    def test_failure_reasons_never_quote_the_exception(self):
+        module = self.usage_module()
+        url_error = module.urllib.error.URLError
+        for error, reason in [
+                (subprocess.TimeoutExpired('private body', 12), 'timed out'),
+                (TimeoutError('private body'), 'timed out'),
+                (url_error(TimeoutError('private body')), 'timed out'),
+                (url_error(OSError('private body')), 'no connection'),
+                (FileNotFoundError('private body'), 'command not found'),
+                (subprocess.CalledProcessError(127, 'private body'), 'command not found'),
+                (subprocess.CalledProcessError(2, 'private body'), 'command failed (exit 2)'),
+                (KeyError('private body'), 'unreadable answer'),
+                (RuntimeError('private body'), 'unread')]:
+            with self.subTest(error=repr(error)):
+                self.assertEqual(module.failure(error), {'error': reason})
+
+    def test_a_crashed_reader_is_named(self):
+        module = self.usage_module()
+        with patch.object(module.sys, 'executable', '/usr/bin/false'):
+            self.assertEqual(module.bounded_read('claude'), {'error': 'reader crashed'})
 
     def test_optional_sentence_and_invalid_windows(self):
         module = self.usage_module()
