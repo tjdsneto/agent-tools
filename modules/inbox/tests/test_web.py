@@ -1593,6 +1593,7 @@ def _get_raw(http, path, headers=None):
 
 
 FOLD = '<details class="entry-fold"><summary>Remember the context</summary>'
+REPORT_FOLD = '<details class="entry-fold"><summary>Full report</summary>'
 
 
 def _main(page: str) -> str:
@@ -1616,14 +1617,43 @@ def test_one_fold_holds_the_context_then_the_detail(conn, http, kind, context, d
     status, page = _get(http, f"/e/{entry['id']}")
     assert status == 200
     main = _main(page)
-    assert main.count("<details") == 1 and main.count(FOLD) == 1  # one fold, so none inside another
-    inside = main.split(FOLD, 1)[1].split("</details>", 1)[0]
+    # On a post the detail is the report itself, so the fold says so (0205).
+    fold = REPORT_FOLD if kind == "post" and detail else FOLD
+    assert main.count("<details") == 1 and main.count(fold) == 1  # one fold, so none inside another
+    inside = main.split(fold, 1)[1].split("</details>", 1)[0]
     assert inside == "".join(f'<div class="md"><p>{text}</p>\n</div>' for text in (context, detail) if text)
     # After the summary and the digest, before the answer.
     after = {"ask": "<legend>Your answer</legend>", "answered": '<section class="answered"'}.get(kind)
-    assert main.index("The short of it.") < main.index("The material.") < main.index(FOLD)
-    assert after is None or main.index(FOLD) < main.index(after)
+    assert main.index("The short of it.") < main.index("The material.") < main.index(fold)
+    assert after is None or main.index(fold) < main.index(after)
     assert "Background" not in main
+
+
+@pytest.mark.parametrize("kind", ["ask", "post", "answered"])
+def test_a_report_shows_its_evidence_then_its_body_and_folds_the_rest_last(conn, http, tmp_path, kind):
+    """0205: a report has no answer for the background to come before, so its fold comes last."""
+    loose = tmp_path / "loose.png"
+    loose.write_bytes(b"\x89PNG\r\n\x1a\n")
+    request = {"title": "Entry with everything", "summary": "The short of it.", "digest": "The material.",
+               "context": "What came before.", "detail": "The whole report.", "html": "<p>evidence</p>"}
+    if kind != "post":
+        request |= {"control": CHOICE}
+    stored = "post" if kind == "post" else "ask"
+    entry = store.create_entry(conn, stored, validate_request(request, stored), engine="claude", session_id="s-1",
+                               files=artifacts.to_items([str(loose)], None))
+    if kind == "answered":
+        store.answer(conn, entry["id"], "a", via="web")
+    main = _main(_get(http, f"/e/{entry['id']}")[1])
+    summary, digest = main.index("The short of it."), main.index("The material.")
+    frame, unplaced = main.index('<div class="frame">'), main.index('<div class="unplaced">')
+    if kind == "post":
+        order = [summary, frame, unplaced, digest, main.index(REPORT_FOLD)]
+        assert FOLD not in main and main.index("What came before.") < main.index("The whole report.")
+        assert main.index(REPORT_FOLD) < main.index("Ask follow up")
+    else:
+        order = [summary, digest, main.index(FOLD), frame, unplaced]
+        assert REPORT_FOLD not in main
+    assert order == sorted(order), (kind, order)
 
 
 def test_an_entry_with_no_background_has_no_fold(conn, http):

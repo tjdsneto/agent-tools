@@ -280,7 +280,8 @@ def build_brief(entry: dict, round_num: int, feedback: str | None, context: dict
         f'note up to {LINK_NOTE_MAX}, url HTTP(S)). Sending `links` replaces the list: keep every current link unless '
         "Tiago's feedback asks to drop it, or the rewrite is refused.",
         "- The page shows `summary`, `digest` and `html` open, above the answer. `context` and `detail` share one closed fold "
-        'above it, "Remember the context": what the answer depends on is never only there.',
+        'above it, "Remember the context": what the answer depends on is never only there. A report has no answer: '
+        'it shows `html`, then `digest`, and the fold comes last, called "Full report" when it holds a `detail`.',
         "- A stored artifact shows where the text or the html puts it (`![caption](artifact:NAME)`, `src=\"artifact:NAME\"`). "
         "Put each one next to what it is about, once.",
         "- Put the background a reader who remembers nothing needs in `context`. Do not open `detail` with a `## Context` heading.",

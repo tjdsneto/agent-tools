@@ -418,7 +418,7 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .md table {{ border-collapse: collapse; display: block; overflow-x: auto; }}
 .md th, .md td {{ border: 1px solid var(--line); padding: 6px 10px; text-align: left; }}
 .entry-fold {{ margin: 0 0 20px; }}
-/* links under the title (the source first) and the digest under the summary: never folded (0181). */
+/* links under the title (the source first) and the digest: never folded (0181). */
 .links {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }}
 .links a {{ flex: 1 1 15rem; max-width: 100%; min-width: 0; min-height: 44px; display: flex; flex-direction: column;
   justify-content: center; gap: 2px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px;
@@ -2868,11 +2868,13 @@ def _summary(entry: dict, rendered: str) -> str:
     )
 
 
-def _fold(*layers: str) -> str:
-    """The page's only fold: the background (context, then detail), closed, above the answer (0191 R-1, R-2).
-    What the answer depends on is never in it, so it can stay closed at every width."""
-    inner = "".join(f'<div class="md">{layer}</div>' for layer in layers if layer)
-    return f'<details class="entry-fold"><summary>Remember the context</summary>{inner}</details>' if inner else ""
+def _fold(context: str, detail: str, *, post: bool) -> str:
+    """The page's only fold: the background (context, then detail), closed at every width (0191 R-1, R-2).
+    On a question it comes above the answer, which never depends on it. On a post the detail is the
+    report itself, so the fold is named for it and comes last (0205)."""
+    inner = "".join(f'<div class="md">{layer}</div>' for layer in (context, detail) if layer)
+    label = "Full report" if post and detail else "Remember the context"
+    return f'<details class="entry-fold"><summary>{label}</summary>{inner}</details>' if inner else ""
 
 
 def _dismiss_form(entry_id: str, then: str) -> str:
@@ -3304,10 +3306,13 @@ def _entry_page(
         return _md_with_artifacts(entry[field], entry["id"], by_name, origin) if entry.get(field) else ""
 
     parts.append(_summary(entry, text("summary")))
-    # The material the answer acts on, right under the summary on every page and never folded (0181).
-    if entry.get("digest"):
-        parts.append(f'<div class="md digest">{text("digest")}</div>')
-    parts.append(_fold(text("context"), text("detail")))
+    # The material the answer acts on, right under the summary and never folded (0181). A post has no answer:
+    # what it shows comes first, then the digest as its body, then the fold (0205).
+    post = entry["kind"] == "post"
+    material = [f'<div class="md digest">{text("digest")}</div>'] if entry.get("digest") else []
+    material.append(_fold(text("context"), text("detail"), post=post))
+    if not post:
+        parts.extend(material)
     # The html page, then every file nothing places, open above the answer (0191). Each file shows once.
     page_html = store.current_html(entry)
     loose = artifacts.unplaced(entry, items, page_html)
@@ -3322,6 +3327,8 @@ def _entry_page(
         can_answer = answering and delivery.get("reachability") != "unreachable"
         parts.append(_figure(entry, items, framed, origin, page_host, can_answer))
     parts.append(_unplaced(entry["id"], loose, origin))
+    if post:
+        parts.extend(material)
     parts.append(_answered(entry))
     if entry["kind"] == "ask" and entry["state"] == "undelivered":
         if _delivery_held(entry):
