@@ -1,8 +1,10 @@
 """Offline CLI contract tests; the usage reader is a counting executable stub."""
 import concurrent.futures
+import contextlib
 from datetime import datetime
 import json
 import importlib.util
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -472,6 +474,7 @@ for line in sys.stdin:
                 (subprocess.CalledProcessError(127, 'private body'), 'command not found'),
                 (subprocess.CalledProcessError(2, 'private body'), 'command failed (exit 2)'),
                 (KeyError('private body'), 'unreadable answer'),
+                (BlockingIOError('private body'), 'could not run'),
                 (RuntimeError('private body'), 'unread')]:
             with self.subTest(error=repr(error)):
                 self.assertEqual(module.failure(error), {'error': reason})
@@ -480,6 +483,31 @@ for line in sys.stdin:
         module = self.usage_module()
         with patch.object(module.sys, 'executable', '/usr/bin/false'):
             self.assertEqual(module.bounded_read('claude'), {'error': 'reader crashed'})
+
+    def test_cleanup_of_a_dead_group_keeps_the_reason(self):
+        # macOS answers killpg with EPERM, not ESRCH, when the group holds only processes
+        # that died and were not reaped yet. It must not hide why the read failed.
+        module = self.usage_module()
+        self.env['CODEX_HANG'] = '1'
+        with patch.dict(os.environ, self.env), \
+                patch.object(module.os, 'killpg', side_effect=PermissionError('private body')):
+            self.assertEqual(module.bounded_read('codex', timeout=3), {'error': 'timed out'})
+
+    def test_one_reader_that_cannot_start_keeps_the_others(self):
+        module = self.usage_module()
+
+        def read(engine):
+            if engine == 'claude':
+                raise BlockingIOError('private body')
+            return {'ok': engine}
+
+        out = io.StringIO()
+        with patch.object(module, 'bounded_read', read), patch.object(module.sys, 'argv', ['budget-usage.py']), \
+                contextlib.redirect_stdout(out):
+            module.main()
+        value = json.loads(out.getvalue())
+        self.assertEqual(value['claude'], {'error': 'could not run'})
+        self.assertEqual(value['codex'], {'ok': 'codex'})
 
     def test_optional_sentence_and_invalid_windows(self):
         module = self.usage_module()

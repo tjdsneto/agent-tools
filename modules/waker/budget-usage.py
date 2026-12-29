@@ -34,6 +34,8 @@ def failure(error):
                 else f'command failed (exit {error.returncode})'}
     if isinstance(error, (ValueError, LookupError, TypeError)):
         return {'error': 'unreadable answer'}
+    if isinstance(error, OSError):
+        return {'error': 'could not run'}
     return UNREAD.copy()
 
 
@@ -459,9 +461,19 @@ def bounded_read(engine, timeout=TIMEOUT):
         # Also stop descendants (Claude snapshot, Codex server, agy) after a timeout.
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
+            # Nothing left to stop. macOS says EPERM when the group holds only processes
+            # that died and were not reaped yet.
             pass
         process.communicate()
+
+
+def isolated_read(engine):
+    """A reader that cannot even start (no free process on a busy machine) fails alone."""
+    try:
+        return bounded_read(engine)
+    except Exception as error:
+        return failure(error)
 
 
 def main():
@@ -477,7 +489,7 @@ def main():
     else:
         engines = ['claude', 'cursor', 'codex', 'deepseek', 'gemini']
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(engines)) as pool:
-            value = dict(zip(engines, pool.map(bounded_read, engines)))
+            value = dict(zip(engines, pool.map(isolated_read, engines)))
     print(json.dumps(value, allow_nan=False))
 
 

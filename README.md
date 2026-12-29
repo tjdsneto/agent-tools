@@ -128,8 +128,8 @@ limit per reader. It prints one JSON object keyed by `claude`, `cursor`,
 why: `timed out`, `no login`, `no key`, `http <code>`, `no connection`,
 `command not found`, `command failed (exit <code>)`, `unreadable answer`,
 `no limits reported` (Claude's `/usage` answered without its windows, which is
-also what it does when signed out), `reader crashed`, or `unread` for anything
-else. Upstream error text is never printed. Cursor uses its CLI keychain login;
+also what it does when signed out), `could not run` (the system refused to start
+the reader), `reader crashed`, or `unread` for anything else. Upstream error text is never printed. Cursor uses its CLI keychain login;
 Codex uses the app-server account API without a generation. Claude uses the
 existing `/usage` reader. DeepSeek reads prepaid credit from
 `GET /user/balance` (same 1Password item as `claude-deepseek`, or
