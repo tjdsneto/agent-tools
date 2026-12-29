@@ -131,8 +131,11 @@ def _merged_from(repo: str, base: str, head: str) -> str | None:
     base, or came in with no merge commit (a fast-forward)."""
     if _git(repo, "merge-base", "--is-ancestor", head, base) is None:
         return None
-    out = _git(repo, "rev-list", "--first-parent", "--ancestry-path", "--merges", "--end-of-options", f"{head}..{base}", "--")
-    merges = (out or "").split()
+    # Two lists, because `--ancestry-path` with `--first-parent` misses a merge whose second parent is
+    # not head itself: a branch that got more commits after the report, such as a review's fixes.
+    line = (_git(repo, "rev-list", "--first-parent", "--merges", "--end-of-options", f"{head}..{base}", "--") or "").split()
+    holds_head = set((_git(repo, "rev-list", "--ancestry-path", "--merges", "--end-of-options", f"{head}..{base}", "--") or "").split())
+    merges = [sha for sha in line if sha in holds_head]
     if not merges:
         return None
     # rev-list lists newest first: the last one is the first commit on base's line that holds head.

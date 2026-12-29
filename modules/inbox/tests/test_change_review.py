@@ -732,6 +732,22 @@ def test_a_merged_branch_keeps_its_commits_and_diff(conn, http, fx):
         assert re.findall(r'data-new-path="([^"]*)"', one) == ["a.py"]
 
 
+def test_an_earlier_report_of_a_merged_branch_keeps_its_diff(conn, http, fx):
+    """The branch got one more commit after the first report (a review's fix), then was merged: the
+    merge's second parent is not the commit that report tested. Seen on at-i895 and at-i983."""
+    first = _report_without_fork(conn, fx)
+    (fx.worktree / "e.txt").write_text("the review's fix\n")
+    git(fx.worktree, "add", "e.txt")
+    git(fx.worktree, "commit", "-q", "-m", "C3: the review's fix")
+    _merge_branch(fx)
+    summary = changes.summary(first["change"])
+    assert [c.sha for c in summary.commits] == [fx.c2, fx.c1]
+    assert sorted(f.path for f in summary.files) == ["a.py", "b.md"]
+    assert changes.validate_change(fx.field())["fork"] == fx.base_sha
+    _, body = _get(http, f"/e/{first['id']}/change")
+    assert "No changes on this branch." not in body
+
+
 def test_a_fast_forward_keeps_the_diff_only_with_a_stored_fork(conn, http, fx):
     # A fast-forward leaves no merge commit to show where main stood. An entry made before the
     # merge has its fork and keeps its diff; one with no fork shows what it showed before 0190.
