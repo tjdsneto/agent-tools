@@ -504,6 +504,37 @@ for line in sys.stdin:
             self.assertEqual(module.isolated_read('codex'), {'error': 'timed out'})
         self.assertLess(time.monotonic() - started, 20)
 
+    def test_agy_usage_gets_the_readers_limit_less_the_credits_request(self):
+        # 2026-12-29: at load 100 both accounts passed their own 12s inside a 60s reader.
+        slow = self.path / 'slow-agy'
+        slow.write_text('#!/bin/bash\nexec sleep 9\n')
+        slow.chmod(0o755)
+        accounts = self.path / 'gemini-accounts'
+        accounts.write_text(f'personal agy\nslow {slow}\n')
+        self.env['GEMINI_ACCOUNTS_FILE'] = str(accounts)
+        module = self.usage_module()
+        with patch.dict(os.environ, self.env):
+            # 24s for the reader leaves `agy usage` 6s: one slow account fails alone.
+            rows = module.bounded_read('gemini', timeout=24)['accounts']
+        self.assertEqual(rows[0]['buckets'][0]['used_pct'], 5.7)
+        self.assertEqual(rows[1], {'name': 'slow', 'error': 'timed out'})
+
+    def test_agy_requests_fit_inside_each_readers_limit(self):
+        module = self.usage_module()
+        for limit, usage in [(module.USAGE_TIMEOUT, 42), (module.TIMEOUT, 12)]:
+            with self.subTest(limit=limit):
+                waits = []
+
+                def run(command, **options):
+                    waits.append(options['timeout'])
+                    return subprocess.CompletedProcess(command, 0, (
+                        ROOT / 'tests/fixtures/budget/gemini.json').read_text(), '')
+
+                with patch.dict(os.environ, self.env), patch.object(module.subprocess, 'run', run):
+                    module.read_gemini(limit)
+                self.assertEqual(waits, [usage, 12])
+                self.assertLess(sum(waits), limit)
+
     def test_one_reader_that_cannot_start_keeps_the_others(self):
         module = self.usage_module()
 
