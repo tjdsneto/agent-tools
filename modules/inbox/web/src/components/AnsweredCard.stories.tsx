@@ -23,14 +23,20 @@ export const Delivering: Story = { args: { delivery: { is: 'sent', now: true } }
 
 export const Saved: Story = { args: { delivery: { is: 'saved', for: 'nightly-import' }, from: 'the web' } }
 
-export const Delivered: Story = { args: { delivery: { is: 'delivered' }, comment: 'Log how many it skipped.' } }
+export const Delivered: Story = {
+	args: { delivery: { is: 'delivered' }, comment: 'Log how many it skipped.', onSendAgain: fn(), onDismiss: fn() },
+	play: async ({ canvas }) => {
+		await expect(canvas.queryByRole('button')).toBeNull()
+	},
+}
 
 export const DeliveredToAResumedSession: Story = { args: { delivery: { is: 'delivered', resumed: true } } }
 
 export const Held: Story = {
-	args: { delivery: { is: 'held', command: 'agt inbox get wx-q31' }, onDismiss: fn() },
+	args: { delivery: { is: 'held', command: 'agt inbox get wx-q31' }, onSendAgain: fn(), onDismiss: fn() },
 	play: async ({ canvas }) => {
 		await expect(canvas.queryByRole('button', { name: 'Send again' })).toBeNull()
+		await expect(canvas.getByRole('button', { name: 'Dismiss' })).toBeVisible()
 	},
 }
 

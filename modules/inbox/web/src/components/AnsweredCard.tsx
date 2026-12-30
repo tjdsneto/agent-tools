@@ -73,8 +73,9 @@ export function AnsweredCard({ lines, comment, delivery, from, when, at, onSendA
 	const card = useRef<HTMLElement>(null)
 	const [last, setLast] = useState(delivery.is)
 	const [landed, setLanded] = useState(false)
-	const undelivered = delivery.is === 'held' || delivery.is === 'failed'
-	const acts = undelivered && Boolean(onSendAgain || onDismiss)
+	const canSendAgain = delivery.is === 'failed' && Boolean(onSendAgain)
+	const canDismiss = (delivery.is === 'held' || delivery.is === 'failed') && Boolean(onDismiss)
+	const acts = canSendAgain || canDismiss
 	const acted = useRef(acts)
 
 	// It lands once, in front of him: a card that opens already delivered stays still.
@@ -138,12 +139,12 @@ export function AnsweredCard({ lines, comment, delivery, from, when, at, onSendA
 
 			{acts && (
 				<div className={styles.actions}>
-					{onSendAgain && (
+					{canSendAgain && (
 						<Button primary onClick={onSendAgain} busy={doing === 'send-again'} aria-disabled={Boolean(doing)}>
 							{doing === 'send-again' ? 'Sending…' : 'Send again'}
 						</Button>
 					)}
-					{onDismiss && (
+					{canDismiss && (
 						<Button onClick={onDismiss} busy={doing === 'dismiss'} aria-disabled={Boolean(doing)}>
 							{doing === 'dismiss' ? 'Dismissing…' : 'Dismiss'}
 						</Button>
