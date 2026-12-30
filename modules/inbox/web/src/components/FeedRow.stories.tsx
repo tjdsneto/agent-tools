@@ -136,6 +136,24 @@ export const WhatAPressReaches: Story = {
 	},
 }
 
+// The row fits the list's own width, not the screen's: each list here is as wide as one phone.
+export const PhoneWidths: Story = {
+	render: () => (
+		<>
+			{[320, 360, 375, 390, 440].map((width) => (
+				<li key={width} style={{ width, maxWidth: '100%', listStyle: 'none' }}>
+					<ul style={{ padding: 0 }}>
+						<FeedRow {...nightlyImport} id="wx-q1031" when="Dec 30" onSelectedChange={fn()} />
+					</ul>
+				</li>
+			))}
+		</>
+	),
+	play: async ({ canvas }) => {
+		for (const project of canvas.getAllByTitle(/^weather-app/)) await expect(project.scrollWidth).toBeLessThanOrEqual(project.clientWidth)
+	},
+}
+
 // Rows whose titles take the same lines are as tall as each other, whatever they carry.
 export const SameHeight: Story = {
 	render: () => (

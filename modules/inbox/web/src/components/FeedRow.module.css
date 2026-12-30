@@ -179,8 +179,9 @@
 
 /* On a phone the title takes the whole width, so it is read to its end: the date goes down to the
    last line, in the room of who asked, which the entry's own page says. */
-@container (max-width: 420px) {
+@container (max-width: 480px) {
 	.body {
+		column-gap: 8px;
 		grid-template-areas:
 			'avatar title title'
 			'avatar stands stands'
@@ -203,8 +204,8 @@
 	}
 }
 
-/* On the narrowest ones the project takes a line of its own. */
-@container (max-width: 340px) {
+/* On the narrower ones the project takes a line of its own. */
+@container (max-width: 380px) {
 	.origin {
 		flex-wrap: wrap;
 		row-gap: 2px;
