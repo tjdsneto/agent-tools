@@ -651,6 +651,13 @@ Everything above describes the live pages. The components in `web/` follow it, e
 - **The open row** has a 3px blue bar on its left edge as well as the grey.
 - **Recommended** is a blue tint-and-ink tag right after the option's words.
 - **Comment** has a visible label, and says when it is optional. Its field's edge is dark enough to see (3:1); Field Stroke is not.
+- **A question answered in words** has one field, the answer. It has no comment under it: a second field asks him to split what he has to say.
+- **Approve and Revise** are side by side at every width, Approve in Action Blue. The comment comes first, because Revise needs it.
+- **What is missing** is said in red right under the field that needs it, and the focus goes to that field.
+- **While an answer is on its way,** the button he pressed says so and nothing can be changed. When it does not get there, a red notice over the button says why, and what he picked and typed stays.
+- **The answered card** says the answer in the words of the options (what he wrote, when it was Other), then where it is: one tick when the Inbox has it, two green ticks when the session has it, an amber chip when the session holds it, a red one when it was not delivered. For the last two it says what to do, and the buttons are inside the card.
+- **Send again** gives the same answer to the session once more. It is the first action of an answer that was not delivered, with Dismiss next to it.
+- **A question that can't be answered any more** has a grey panel in the place of the form, with Dismiss inside. It is not red: nothing failed, and there is nothing to fix.
 
 ## Do's and Don'ts
 
