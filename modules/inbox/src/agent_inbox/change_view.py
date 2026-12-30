@@ -31,9 +31,12 @@ def ide() -> tuple[str, str]:
     return IDES.get((os.environ.get("INBOX_IDE") or "cursor").strip().lower(), IDES["cursor"])
 
 
+def open_url(path: str) -> str:
+    return f"{ide()[0]}://file{quote(path)}"
+
+
 def open_link(path: str) -> str:
-    scheme, name = ide()
-    return f'<a class="btn" href="{esc(f"{scheme}://file{quote(path)}")}">Open in {esc(name)}</a>'
+    return f'<a class="btn" href="{esc(open_url(path))}">Open in {esc(ide()[1])}</a>'
 
 
 def _folder(change: dict) -> str:
@@ -41,12 +44,23 @@ def _folder(change: dict) -> str:
     return os.path.basename(repo) or repo
 
 
-def gone_line(change: dict, summary: changes.Summary) -> str:
+def gone(change: dict, summary: changes.Summary) -> dict | None:
+    """What the repository no longer has, so the diff can't be shown: the target or the tested commit."""
     if summary.base_missing:
-        what = f"The target <code>{esc(change.get('base', ''))}</code>"
-    else:
-        what = f"The commit <code>{esc((change.get('head') or '')[:7])}</code>"
-    return f'<p class="notice warn chg-gone">{what} is no longer in {esc(_folder(change))}, so the diff can\'t be shown.</p>'
+        return {"what": "target", "name": change.get("base", ""), "repo": _folder(change)}
+    if summary.missing:
+        return {"what": "commit", "name": (change.get("head") or "")[:7], "repo": _folder(change)}
+    return None
+
+
+def gone_line(change: dict, summary: changes.Summary) -> str:
+    lost = gone(change, summary)
+    if lost is None:
+        return ""
+    return (
+        f'<p class="notice warn chg-gone">The {lost["what"]} <code>{esc(lost["name"])}</code> is no longer in '
+        f"{esc(lost['repo'])}, so the diff can't be shown.</p>"
+    )
 
 
 def stats(summary: changes.Summary) -> str:
