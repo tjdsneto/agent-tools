@@ -822,6 +822,8 @@ def _entries_where(
     exclude_dismissed: bool = False,
     exclude_activity: bool = False,
     blocker: str | None = None,
+    item: str | None = None,
+    agent: str | None = None,
 ) -> tuple[list[str], list[Any]] | None:
     where: list[str] = []
     params: list[Any] = []
@@ -831,6 +833,12 @@ def _entries_where(
         if val is not None:
             where.append(f"{col} = %s")
             params.append(val)
+    if item is not None:
+        where.append("(asker_identity->>'item' = %s OR (jsonb_typeof(source) = 'object' AND source->>'id' = %s))")
+        params.extend([item, item])
+    if agent is not None:
+        where.append("asker_identity->>'agent' = %s")
+        params.append(agent)
     if projects is not None:
         if not projects:
             return None
@@ -866,6 +874,8 @@ def list_entries(
     exclude_dismissed: bool = False,
     exclude_activity: bool = False,
     blocker: str | None = None,
+    item: str | None = None,
+    agent: str | None = None,
     limit: int | None = 50,
     newest: bool = False,
     order: str | None = None,
@@ -882,7 +892,7 @@ def list_entries(
     built = _entries_where(
         kind=kind, states=states, projects=scoped, engine=engine,
         session_id=session_id, intent=intent, exclude_dismissed=exclude_dismissed,
-        exclude_activity=exclude_activity, blocker=blocker,
+        exclude_activity=exclude_activity, blocker=blocker, item=item, agent=agent,
     )
     if built is None:
         return []
