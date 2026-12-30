@@ -5,12 +5,16 @@ moves nothing, and the reader stays where the last screen's button was. Chrome d
 here never call scrollIntoView, which is what Safari makes of a page that does.
 
 Skipped when Chrome or Node is missing."""
+import shutil
+from pathlib import Path
+
 import pytest
-from page_probe import WIDTHS, ask, needs_chrome, pages, probe  # noqa: F401  (pages is a fixture)
+from page_probe import FIXTURES, WIDTHS, ask, needs_chrome, pages, probe  # noqa: F401  (pages is a fixture)
 
 pytestmark = needs_chrome
 
 CONTROL = {"type": "text"}
+GUIDED = Path(__file__).parents[3] / "skills" / "inbox" / "inbox-craft" / "assets" / "guided-page.html"
 
 
 def _screens(first: int, then: int) -> str:
@@ -107,3 +111,29 @@ def test_a_page_that_only_calls_scroll_into_view_still_scrolls_where_the_browser
 }})()""", "frame-top-older", *WIDTHS[0])
     assert seen["frame"] > 1400, seen
     assert seen["top"] == 0, seen
+
+
+@pytest.mark.parametrize("width,height", WIDTHS)
+def test_the_guided_page_opens_each_screen_at_its_top_without_scroll_into_view(conn, pages, tmp_path, width, height):
+    files = [tmp_path / name for name in ("shop.mp4", "ana.m4a", "bento.m4a")]
+    for file in files:
+        shutil.copy(FIXTURES / "clip.mp4", file)
+    safari = "<script>Element.prototype.scrollIntoView = () => {};</script>\n"
+    taps = """<script>addEventListener("message", (e) => {
+	if (e.data.test === "tap") document.querySelector("#q .ans .main, #q .go").click();
+});</script>"""
+    e = ask(conn, {"title": "Guided", "html": safari + GUIDED.read_text() + taps, "control": CONTROL}, [str(file) for file in files])
+    gaps = probe(f"{pages}/e/{e['id']}", f"""(async () => {{ {HELPERS}
+	for (let i = 0; i < 100 && frame.offsetHeight < 200; i++) await sleep(50);
+	const gaps = [];
+	for (let screen = 0; screen < 3; screen++) {{
+		toEnd();
+		const before = gap();
+		say("tap");
+		await sleep(600);
+		gaps.push([before, gap()]);
+	}}
+	return gaps;
+}})()""", "frame-top-guided", width, height)
+    assert len(gaps) == 3
+    assert all(0 <= after <= 16 for _, after in gaps), gaps

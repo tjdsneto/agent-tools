@@ -64,6 +64,7 @@ Each attached file shows once, where the page or the text places it. A picture, 
 - `artifact:NAME` works only in `src`, `href` and `poster` attributes in the markup. It does not work inside a script, so every media element is in `#park`.
 - The page is a fragment of at most 2 MB. A media file is at most 50 MB and an entry 100 MB. Media goes through `--attach`, never as data in the page.
 - The ground is transparent and follows light and dark mode. No inner scrolling, no `#` links, nothing that needs hover.
+- A page that shows one screen at a time sends `parent.postMessage({ inbox: "top" }, "*")` each time it shows another one, never when it loads. The inbox then scrolls to the top of the page, just under its header. Do not use `scrollIntoView()` for this: iPhone Safari ignores it inside the inbox, so he would land on the answers before he sees the question. The guided page does this already.
 - A phone or an iPad may refuse sound until he taps. The guided page then covers the clip with "Play with sound".
 - Answers are saved in the browser under `PAGE.key`. Give each question its own key, and change it after you test so he starts clean.
 

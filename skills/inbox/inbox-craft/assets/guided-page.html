@@ -14,7 +14,7 @@
 #q button:focus-visible,#q summary:focus-visible,#q textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #q button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on)}
 #q .go{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600;min-height:52px}
-/* The inbox's fixed header covers this strip when a new screen scrolls to the top. */
+/* The note above every question: two lines on a phone. */
 #q .top{height:60px;display:flex;align-items:center;color:var(--mute);font-size:15px}
 #q .bar{display:flex;align-items:center;gap:12px;min-height:44px;margin-bottom:10px;color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
 #q .bar i{flex:1;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
@@ -135,7 +135,9 @@ function go(n) {
 	const h = $("h2");
 	h.tabIndex = -1;
 	h.focus({ preventScroll: true });
-	$("#top").scrollIntoView({ block: "start" });
+	// In the inbox the page around this one scrolls, and iPhone Safari ignores scrollIntoView() from in here: ask for it.
+	if (parent === window) $("#top").scrollIntoView({ block: "start" });
+	else parent.postMessage({ inbox: "top" }, "*");
 }
 const next = () => go(revising ? END : S.at + 1);
 
