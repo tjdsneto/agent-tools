@@ -31,6 +31,27 @@ export const Picked: Story = { args: { draft: { picks: ['skip'], words: '' } } }
 
 export const Other: Story = { args: { draft: { picks: ['other'], words: '' } } }
 
+export const OwnOther: Story = {
+	args: {
+		control: {
+			type: 'choice',
+			options: [
+				{ id: 'skip', label: 'Skip the rows it already has', recommended: true },
+				{ id: 'drop', label: 'Drop the old rows' },
+				{ id: 'other', label: 'Hold and ask the station first', description: 'Write who to ask below.' },
+			],
+		},
+	},
+	play: async ({ canvas, args }) => {
+		await expect(canvas.getAllByRole('radio')).toHaveLength(3)
+		await expect(canvas.queryByRole('radio', { name: /^Other/ })).toBeNull()
+		await userEvent.click(canvas.getByRole('radio', { name: 'Hold and ask the station first' }))
+		await userEvent.type(canvas.getByRole('textbox', { name: 'In your own words' }), 'Ask the harbour station.')
+		await userEvent.click(canvas.getByRole('button', { name: 'Send answer' }))
+		await expect(args.onAnswer).toHaveBeenCalledWith({ value: 'other', comment: 'Ask the harbour station.' })
+	},
+}
+
 export const PickedWithAComment: Story = {
 	args: { draft: { picks: ['skip'], words: 'Log how many it skipped.\nIf it is more than a hundred in one night, ask me again.' } },
 }

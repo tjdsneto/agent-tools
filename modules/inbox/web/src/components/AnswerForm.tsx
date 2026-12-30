@@ -102,7 +102,11 @@ export function AnswerForm({ question, control, draft, onDraftChange, onAnswer, 
 							ref={firstOption}
 							id={id}
 							pick={control.type === 'choice' ? 'one' : 'several'}
-							options={control.type === 'choice' ? [...ranked(control.options), otherOption] : ranked(control.options)}
+							options={
+								control.type === 'choice'
+									? [...ranked(control.options), ...(control.options.some((option) => option.id === other) ? [] : [otherOption])]
+									: ranked(control.options)
+							}
 							picks={draft.picks}
 							onPicksChange={(picks) => change({ picks })}
 						/>
