@@ -156,7 +156,7 @@ Two routes give the React pages what the HTML pages show, as JSON. They are read
 
 - A read changes nothing: no cookie is set, and a report stays unread, where opening its HTML page marks it read. `project=` narrows that one request, where `/` remembers it.
 - A field whose name ends in `_html` holds HTML the server made, with any HTML the agent wrote shown as text. Every other string is plain text, so the page has to escape it. The agent's own page is never in the JSON: `frame` has its address on the frame's origin and the sandbox to give it.
-- The access rules are the HTML pages' own. No CORS header is sent, so a page on another origin cannot read an answer. A refusal is `{"error": "…"}` with its status: 403, 404, 405 for anything but a GET, or 503 when the store cannot be reached.
+- The access rules are the HTML pages' own. No CORS header is sent, so a page on another origin cannot read an answer. A refusal is `{"error": "…"}` with its status: 403, 404, 405 for anything but a GET, or 503 when the store cannot be reached or the server is still starting.
 
 ## Delivery
 
