@@ -1,0 +1,102 @@
+/* The Inbox's look, by name. The values are the ones in ../DESIGN.md; theme.test.ts compares them. */
+:root {
+	color-scheme: light dark;
+
+	--bg: light-dark(#ffffff, #111418);
+	--ink: light-dark(#111827, #e5e7eb);
+	/* Darker than DESIGN.md's #6b7280, which falls under 4.5:1 on the grey rows and panels. */
+	--mute: light-dark(#5b6270, #9ca3af);
+	--surf: light-dark(#f3f4f6, #1c2027);
+	--line: light-dark(#e5e7eb, #2a2f37);
+	--field: light-dark(#d1d5db, #3d434d);
+	--accent: #2563eb;
+	--accent-press: #1d4ed8;
+	--on-accent: #ffffff;
+	--link: light-dark(#2563eb, #60a5fa);
+
+	--blue-t: light-dark(#dbeafe, #1e3a5f);
+	--blue-i: light-dark(#1d4ed8, #bfdbfe);
+	--green-t: light-dark(#dcfce7, #14351f);
+	--green-i: light-dark(#166534, #86efac);
+	--green-d: light-dark(#16a34a, #22c55e);
+	--amber-t: light-dark(#fef3c7, #3a2a0a);
+	--amber-i: light-dark(#92400e, #fcd34d);
+	--amber-d: light-dark(#d97706, #f59e0b);
+	--red-t: light-dark(#fee2e2, #3b1414);
+	--red-i: light-dark(#991b1b, #fca5a5);
+	--red-d: light-dark(#dc2626, #ef4444);
+	--grey-t: light-dark(#f3f4f6, #23272e);
+	--grey-i: light-dark(#4b5563, #c3c8cf);
+
+	--av0-t: light-dark(#fde2e1, #4a1d1f);
+	--av0-i: light-dark(#9f1c1c, #fecaca);
+	--av1-t: light-dark(#feebc8, #45290d);
+	--av1-i: light-dark(#8a4b08, #fed7aa);
+	--av2-t: light-dark(#dcfce7, #14351f);
+	--av2-i: light-dark(#166534, #bbf7d0);
+	--av3-t: light-dark(#dbeafe, #1e3a5f);
+	--av3-i: light-dark(#1d4ed8, #bfdbfe);
+	--av4-t: light-dark(#e0f2fe, #0c3448);
+	--av4-i: light-dark(#075985, #bae6fd);
+	--av5-t: light-dark(#ccfbf1, #0f3a36);
+	--av5-i: light-dark(#115e59, #99f6e4);
+	--av6-t: light-dark(#fce7f3, #46162f);
+	--av6-i: light-dark(#9d174d, #fbcfe8);
+
+	--sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+	--text-body: 16px;
+	--text-heading: 17px;
+	--text-meta: 14px;
+	--text-label: 13px;
+
+	--radius-control: 10px;
+	--radius-panel: 12px;
+	--radius-chip: 13px;
+
+	--gutter: 16px;
+	--column: 1040px;
+}
+
+/* A page can hold one theme; without this it follows the system. */
+:root[data-theme='light'] {
+	color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+	color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--ink);
+	font: var(--text-body) / 1.5 var(--sans);
+	-webkit-text-size-adjust: 100%;
+}
+
+:focus-visible {
+	outline: 2px solid var(--link);
+	outline-offset: 2px;
+}
+
+.page {
+	max-width: var(--column);
+	margin: 0 auto;
+	padding: 20px var(--gutter) 48px;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

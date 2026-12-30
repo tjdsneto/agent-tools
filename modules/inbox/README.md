@@ -171,6 +171,31 @@ Topics is no longer a tab in the navigation bar; grouping entries by topic in th
 
 `AGENT_INBOX_AGT` overrides the `agt` the inbox runs; the black-box tests point it at the checkout under test. Black-box checks: `.venv/bin/python -m pytest tests/blackbox -q`. The visual check (screenshots of the feed, the entry page and the Topics tab, phone and desktop, light and dark) lives in `tests/visual/`; its README says how to run it.
 
+## Components (React)
+
+The new pages are being built in React in `web/`. No page there is served yet: the live inbox is still the HTML that `src/agent_inbox/web.py` writes. The components are ready to look at before the pages exist, in Storybook, with made-up entries and no database.
+
+    cd modules/inbox/web && npm install      # once per checkout or worktree
+    npm run storybook                        # http://127.0.0.1:6017
+    STORYBOOK_PORT=6018 npm run storybook    # a second checkout, at the same time
+    npm test                                 # every story, in a real browser
+    npm run lint && npm run build
+
+`npm test` opens each story at 390 and 1280 px, light and dark. It fails, naming the story, when one throws, when its own check fails, when axe finds an accessibility problem, or when the page scrolls sideways. It needs the Chromium of the Playwright version in `package.json` (`npx playwright install chromium` when it is missing).
+
+**A component** gets plain values and says what the person did (`onAnswer`, `onSelectedChange`). It does not fetch, and does not know the store or the address. It lives in `web/src/components/`, with its stories beside it, one for each state it can be in and for the hard cases: a very long text, nothing, many. Colours and sizes come from `web/src/theme.css` by name. Where the look differs from the live pages is in `DESIGN.md`, under "The React version".
+
+**Every entry in a story is made up.** This repository is public. No real question, answer, title or session id goes into it.
+
+### Testing and reviewing a component change
+
+In this order, for whoever makes the change and again for whoever reviews it:
+
+1. **In Storybook, on its own.** Run `npm test`, then `npm run storybook` and look at every story of the component: phone width and desktop, light and dark (both are in the toolbar). Use it with the keyboard alone. Read the Accessibility panel, its "Inconclusive" list too.
+2. **On the page that uses it,** once there is one.
+
+The report names the stories and shows them. The reviewer opens them, and does not go by the report's pictures. A component without a story does not pass, and neither does a new state without one.
+
 ## Tests
 
     cd modules/inbox && .venv/bin/python -m pytest -q

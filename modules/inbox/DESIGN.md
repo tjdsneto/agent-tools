@@ -638,6 +638,20 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 - **Character:** the signature interaction. The page reloads itself on every store change, unless the person has typed into any field; then it offers the reload instead of wiping the answer.
 - **Style:** fixed, centred 20px above the bottom, an Ink pill (20px radius, 10px 16px padding) with Paper White text, the Toast lift shadow, and an underlined 650 "Reload" link. Announced as a status.
 
+## The React version
+
+Everything above describes the live pages. The components in `web/` follow it, except for what is here, which Tiago chose on 2026-12-30 by voting on each change. When a page switches to React, its part of this section replaces the text above.
+
+- **Grey Meta** is `#5b6270` in light, not `#6b7280`, which reads at 3.9:1 on the open row and 4.4:1 on a grey panel. Dark is unchanged.
+- **A row's parts keep one order:** the title and the date; where it stands (a chip, then "Suggested: …" or "You: …"); where it came from (project and who asked, session chip, id). A part with nothing to say is left out, and the others keep their order. The second line is as tall with words as with a chip, so rows whose titles take the same lines are the same height.
+- **On a phone** (a row up to 480px wide) the title takes the whole width and the date goes down to the last line, in the place of who asked. Up to 380px the project takes a line of its own, so its name is not cut.
+- **Session chip:** 24px tall, two icons: a person when someone was in the chat or a clock on autopilot, then the harness's mark. The words are its accessible name and its tooltip. It opens the session in the Agent Registry. A script has no session, so its chip is not a link.
+- **Can't be answered:** the row steps back (regular grey title, grey avatar) and carries a grey chip with a "no entry" icon in place of the suggestion.
+- **Kind badge:** only in a list that mixes questions and reports. A speech bubble for a question, a page for a report.
+- **The open row** has a 3px blue bar on its left edge as well as the grey.
+- **Recommended** is a blue tint-and-ink tag right after the option's words.
+- **Comment** has a visible label, and says when it is optional. Its field's edge is dark enough to see (3:1); Field Stroke is not.
+
 ## Do's and Don'ts
 
 ### Do:
