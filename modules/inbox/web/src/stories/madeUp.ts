@@ -1,4 +1,4 @@
-import type { Option } from '../components/choice'
+import type { Control, Option } from '../components/answer'
 import type { FeedRowProps } from '../components/FeedRow'
 
 // Every entry in the stories is invented: this repository is public, and the real questions are not.
@@ -102,3 +102,15 @@ export const importOptions: Option[] = [
 	{ id: 'drop', label: 'Drop the old rows', description: 'Faster, but last month’s report loses its totals.' },
 	{ id: 'skip', label: 'Skip the rows it already has', description: 'The import keeps running and the old rows stay readable.', recommended: true },
 ]
+
+export const choice: Control = { type: 'choice', options: importOptions }
+
+export const stationsToMove: Control = {
+	type: 'multi',
+	options: [
+		{ id: 'north', label: 'North harbour', description: 'Reports every ten minutes. Its battery is new.', recommended: true },
+		{ id: 'hill', label: 'Windmill hill' },
+		{ id: 'lake', label: 'Lake shore', description: 'Has not reported since Friday.' },
+		{ id: 'old', label: 'Old railway bridge' },
+	],
+}
