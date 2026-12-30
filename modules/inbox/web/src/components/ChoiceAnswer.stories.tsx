@@ -125,6 +125,8 @@ export const LongOptions: Story = {
 			await expect(focused.bottom).toBeLessThanOrEqual(bar.getBoundingClientRect().top)
 		}
 		await expect(canvas.getByRole('radio', { name: 'Other' })).toBeChecked()
+		// The list has to be longer than the screen for this to say anything.
+		if (matchMedia('(max-width: 759px)').matches) await expect(window.scrollY).toBeGreaterThan(0)
 	},
 	args: {
 		options: [
@@ -136,9 +138,9 @@ export const LongOptions: Story = {
 			},
 			{ id: 'two', label: 'cooperative-weather-station-network/imports/2026-12-14T03:00:00-nightly-readings.partial.json', description: 'Use this file as it is.' },
 			{ id: 'three', label: 'Stop' },
-			{ id: 'four', label: 'Ask each station' },
-			{ id: 'five', label: 'Keep both rows and mark the older one' },
-			{ id: 'six', label: 'Leave it for January' },
+			{ id: 'four', label: 'Ask each station', description: 'Sends the station the two rows side by side, and waits up to three days for it to say which one is right.' },
+			{ id: 'five', label: 'Keep both rows and mark the older one', description: 'The charts count both until somebody goes through the marked ones by hand.' },
+			{ id: 'six', label: 'Leave it for January', description: 'The import stays off until then, so the charts end on Friday.' },
 		],
 	},
 }
