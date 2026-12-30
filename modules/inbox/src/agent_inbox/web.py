@@ -1503,11 +1503,18 @@ def _fmt_size(n: int) -> str:
     return f"{n} bytes"
 
 
+def _file_href(entry_id: str, item: dict, frame_origin: str) -> str:
+    """Where a stored file opens: a text file on the page itself, any other on the frame's origin or its site."""
+    if item.get("kind") == "text":
+        return f"/e/{quote(entry_id)}/a/{quote(item['name'])}"
+    return _media_href(entry_id, item, frame_origin)
+
+
 def _artifact_anchor(entry_id: str, item: dict, inner_html: str, frame_origin: str, *, chip: bool = False) -> str:
     name = item["name"]
     if item.get("kind") == "text":
         size = int(item.get("size") or 0)
-        href = f"/e/{quote(entry_id)}/a/{quote(name)}"
+        href = _file_href(entry_id, item, frame_origin)
         if chip:
             return (
                 f'<a class="art-link art-chip" href="{_esc(href)}" data-artifact="{_esc(name)}" '
@@ -1518,10 +1525,7 @@ def _artifact_anchor(entry_id: str, item: dict, inner_html: str, frame_origin: s
             f'<a class="art-link" href="{_esc(href)}" data-artifact="{_esc(name)}" '
             f'data-artifact-size="{size}">{inner_html}</a>'
         )
-    if item.get("kind") == "embed":
-        target = (item.get("embed") or {}).get("link") or "#"
-    else:
-        target = f"{frame_origin.rstrip('/')}{artifacts.url_for(entry_id, item)}"
+    target = _file_href(entry_id, item, frame_origin)
     cls = ' class="art-link art-chip"' if chip else ""
     pic = ""
     if item.get("kind") == "image":
@@ -1694,20 +1698,42 @@ def _unplaced(entry_id: str, items: list[dict], frame_origin: str) -> str:
     return f'<div class="unplaced">{"".join(media)}</div>' if media else ""
 
 
-def _frame_images(entry_id: str, items: list[dict], frame_origin: str) -> str:
+def _frame_src(entry: dict, origin: str) -> str:
+    """The frame's address. Its version makes a newer page a new src, which a touched page swaps in place."""
+    return f"{origin}/h/{quote(entry['id'])}?v={entry.get('html_version') or 0}"
+
+
+def _frame_choices(entry: dict) -> list[str] | None:
+    """The options a click in the frame may pick, when the question lets it pick any."""
+    return [opt["id"] for opt in (entry.get("control") or {}).get("options") or []] if bridged(entry) else None
+
+
+def _openable_images(entry_id: str, items: list[dict], frame_origin: str) -> dict[str, dict]:
     """The images the frame may ask the page to open: the page builds each address, never the frame."""
-    images = {
+    return {
         item["name"]: {"url": _media_href(entry_id, item, frame_origin), "size": int(item.get("size") or 0)}
         for item in items if item.get("kind") == "image"
     }
+
+
+def _frame_images(entry_id: str, items: list[dict], frame_origin: str) -> str:
+    images = _openable_images(entry_id, items, frame_origin)
     return f' data-images="{_esc(json.dumps(images))}"' if images else ""
+
+
+def _framed_links(entry_id: str, framed: list[dict], frame_origin: str) -> list[dict]:
+    """The files the frame shows, to open one by one when the frame does not load."""
+    return [
+        {"name": item["name"], "url": _media_href(entry_id, item, frame_origin)}
+        for item in framed if item.get("kind") != "text"
+    ]
 
 
 def _frame_fail(entry_id: str, items: list[dict], src: str, frame_origin: str) -> str:
     """One line, hidden until the frame stays silent: the picture did not load, and its files as links."""
     links = [
-        f'<a href="{_esc(_media_href(entry_id, item, frame_origin))}" target="_blank" rel="noopener">{_esc(item["name"])}</a>'
-        for item in items if item.get("kind") != "text"
+        f'<a href="{_esc(file["url"])}" target="_blank" rel="noopener">{_esc(file["name"])}</a>'
+        for file in _framed_links(entry_id, items, frame_origin)
     ]
     files = f" Its files: {', '.join(links)}." if links else ""
     return (
@@ -1716,16 +1742,28 @@ def _frame_fail(entry_id: str, items: list[dict], src: str, frame_origin: str) -
     )
 
 
+def _file_places(entry: dict) -> tuple[bool, list[dict], list[dict]]:
+    """Whether the entry has a frame, the files the frame shows, and the files nothing on the page places."""
+    items = entry.get("artifacts") or []
+    page_html = store.current_html(entry)
+    loose = artifacts.unplaced(entry, items, page_html)
+    if page_html:
+        placed = artifacts.in_html(page_html)
+        return True, [item for item in items if item["name"] in placed], loose
+    # With no page of its own, the frame shows the hosted players.
+    framed = [item for item in loose if item.get("kind") == "embed"]
+    return bool(framed), framed, [item for item in loose if item.get("kind") != "embed"]
+
+
 def _figure(
     entry: dict, items: list[dict], framed: list[dict], origin: str, page_host: str | None, can_answer: bool,
 ) -> str:
     """The entry's html page (or its hosted players) in the sandboxed frame, with a line that says how the
     answer below relates to it while there is one to give. framed is the files it shows, linked if it fails."""
-    # The version in the address makes a newer page a new src, which a touched page swaps in place.
-    src = f"{origin}/h/{_esc(entry['id'])}?v={entry.get('html_version') or 0}"
+    src = _frame_src(entry, origin)
     choices, note = "", "Answer below."
-    if bridged(entry):
-        ids = [opt["id"] for opt in (entry.get("control") or {}).get("options") or []]
+    ids = _frame_choices(entry)
+    if ids is not None:
         choices = f' data-choices="{_esc(json.dumps(ids))}"'
         note = "Click a choice in the picture to pick it below. Nothing is sent until you send the answer."
     return (
@@ -2075,20 +2113,30 @@ def _day(value) -> str:
     return label if when.year == today.year else f"{label}, {when.year}"
 
 
-def _by_day(rows: list[dict], vq: str = "", initials: dict[str, str] | None = None) -> str:
-    """History, one list per day under a heading that sticks below the bar."""
+def _days(rows: list[dict]) -> list[tuple[str, list[dict]]]:
+    """The rows under each day's label, in the order they came."""
     groups: list[tuple[str, list[dict]]] = []
     for row in rows:
         label = _day(row.get("created_at"))
         if not groups or groups[-1][0] != label:
             groups.append((label, []))
         groups[-1][1].append(row)
+    return groups
+
+
+def _by_day(rows: list[dict], vq: str = "", initials: dict[str, str] | None = None) -> str:
+    """History, one list per day under a heading that sticks below the bar."""
     return "".join(
         f'<section class="day"><h2>{_esc(label)}</h2><ul class="list">'
         + "".join(_card(row, by_day=True, vq=vq, initials=initials) for row in items)
         + "</ul></section>"
-        for label, items in groups
+        for label, items in _days(rows)
     )
+
+
+def _group_project(group: grouping.Group) -> str:
+    """The project a topic or intent heading names beside its title."""
+    return _who(group.lead) if group.key else ""
 
 
 def _grouped(
@@ -2100,7 +2148,7 @@ def _grouped(
         return ('<ul class="list">' + _cards(items, vq, initials) + "</ul>") if items else ""
 
     def heading(group: grouping.Group, tag: str) -> str:
-        project = _who(group.lead) if show_project and group.key and tag == "h2" else ""
+        project = _group_project(group) if show_project and tag == "h2" else ""
         text = " · ".join(bit for bit in (group.title, project) if bit)
         return f'<{tag} title="{_esc(text)}">{_esc(text)}</{tag}>'
 
@@ -2126,15 +2174,22 @@ def _ago(value) -> str:
     return f"{minutes // (60 * 24)} d ago"
 
 
+def _held_clock(delivery: dict) -> str:
+    """When a held session can hear an answer again, or "" when nobody knows."""
+    when = delivery.get("reachable_at")
+    if not when:
+        return ""
+    raw = str(when)
+    return raw.split("T", 1)[1][:5] if "T" in raw else raw
+
+
 def _reach(delivery: dict) -> str:
     word = delivery.get("reachability")
     if not word:
         return ""
     label = REACH_CHIP.get(word, (word.capitalize(), ""))[0]
-    when = delivery.get("reachable_at")
-    if word == "held" and when:
-        raw = str(when)
-        clock = raw.split("T", 1)[1][:5] if "T" in raw else raw
+    clock = _held_clock(delivery)
+    if word == "held" and clock:
         return f"{label}, answerable at ~{clock}"
     return label
 
@@ -2144,19 +2199,23 @@ def _delivery_held(row: dict) -> bool:
     return bool(results and isinstance(results[-1], dict) and results[-1].get("result") == "held")
 
 
-def _chip(row: dict) -> str:
+def _state_label(row: dict) -> tuple[str, str] | None:
+    """The entry's state in words, with its tone. None for an ordinary open question."""
     state = row["state"]
     delivery = row.get("delivery") or {}
     if row["kind"] == "ask" and state == "open":
         # A normal answerable question carries no state chip; only a held one is an exception.
-        if delivery.get("reachability") == "held":
-            label, tone = _reach(delivery), "amber"
-        else:
-            return ""
-    elif row["kind"] == "ask" and state == "undelivered" and _delivery_held(row):
-        label, tone = "Answered, held", "amber"
-    else:
-        label, tone = STATE_CHIP.get(state, (state.capitalize(), "grey"))
+        return (_reach(delivery), "amber") if delivery.get("reachability") == "held" else None
+    if row["kind"] == "ask" and state == "undelivered" and _delivery_held(row):
+        return "Answered, held", "amber"
+    return STATE_CHIP.get(state, (state.capitalize(), "grey"))
+
+
+def _chip(row: dict) -> str:
+    state, said = row["state"], _state_label(row)
+    if said is None:
+        return ""
+    label, tone = said
     if row["kind"] == "ask" and state in DONE_STATES:
         # The answer's own delivery mark: one tick sent, two once the session has it.
         return f'<span class="chip {tone}">{_ticks("delivered" if state == "delivered" else "sent")}{_esc(label)}</span>'
@@ -2169,36 +2228,41 @@ def _urgent(row: dict) -> str:
 
 
 def _held_until(delivery: dict) -> str:
-    when = delivery.get("reachable_at")
-    if not when:
-        return "Held"
-    raw = str(when)
-    clock = raw.split("T", 1)[1][:5] if "T" in raw else raw
-    return f"Held until ~{clock}"
+    clock = _held_clock(delivery)
+    return f"Held until ~{clock}" if clock else "Held"
+
+
+def _trouble(row: dict) -> str | None:
+    """What stands between an answer and the session that asked: held, unanswerable or not-delivered."""
+    if row["kind"] != "ask":
+        return None
+    if row["state"] == "open":
+        return {"held": "held", "unreachable": "unanswerable"}.get((row.get("delivery") or {}).get("reachability"))
+    return "not-delivered" if row["state"] == "undelivered" else None
 
 
 def _row_chips(row: dict) -> str:
     """A row's chips: only the exceptions (Urgent, Held until …, Not delivered)."""
-    chips = [_urgent(row)]
-    if row["kind"] == "ask":
-        delivery = row.get("delivery") or {}
-        if row["state"] == "open" and delivery.get("reachability") == "held":
-            chips.append(f'<span class="chip amber"><i></i>{_esc(_held_until(delivery))}</span>')
-        elif row["state"] == "undelivered":
-            chips.append('<span class="chip red"><i></i>Not delivered</span>')
+    chips, trouble = [_urgent(row)], _trouble(row)
+    if trouble == "held":
+        chips.append(f'<span class="chip amber"><i></i>{_esc(_held_until(row.get("delivery") or {}))}</span>')
+    elif trouble == "not-delivered":
+        chips.append('<span class="chip red"><i></i>Not delivered</span>')
     return "".join(chips)
 
 
-def _suggested(row: dict) -> str:
+def _recommended(row: dict) -> str:
     """The recommended option's label for an open question, or "" when none is marked."""
     if row["kind"] != "ask" or row["state"] != "open":
         return ""
     options = (row.get("control") or {}).get("options") or []
     option = next((opt for opt in options if isinstance(opt, dict) and opt.get("recommended")), None)
-    label = (option or {}).get("label")
-    if not label:
-        return ""
-    return f'<span class="sg">Suggested: <span>{_esc(label)}</span></span>'
+    return (option or {}).get("label") or ""
+
+
+def _suggested(row: dict) -> str:
+    label = _recommended(row)
+    return f'<span class="sg">Suggested: <span>{_esc(label)}</span></span>' if label else ""
 
 
 def _mapped_project_name(project: str | None) -> str:
@@ -2222,38 +2286,56 @@ _ORIGIN_ICON = {
 }
 
 
-def _session_pill(entry: dict, *, detail: bool = False) -> str:
+def _session_facts(entry: dict) -> dict | None:
+    """Who asked: the session as the registry knows it now, or the script or agent when there is none.
+    state, url, title, project and last_seen belong to a session, so they are None without one."""
     asker = entry.get("asker") or {}
     sid = reach.origin_session_id(entry)
     session = entry.get("session_origin") or {}
     if not (sid or asker.get("agent") or asker.get("script") or asker.get("engine")):
+        return None
+    facts = {
+        "id": sid, "engine": session.get("agent_type") or asker.get("engine"), "attended": asker.get("attended"),
+        "agent": asker.get("agent"), "item": asker.get("item"), "script": asker.get("script"),
+        "state": None, "url": None, "title": None, "project": None, "last_seen": None,
+    }
+    if not sid:
+        return facts
+    state = session.get("state")
+    project = session.get("project") or asker.get("agent_project")
+    if not project and asker.get("project"):
+        project = _mapped_project_name(asker["project"])
+    return {
+        **facts,
+        "state": state if state in ("live", "idle", "ended") else "unknown",
+        "url": f"{reach.REGISTRY_BOARD}/session/{quote(sid, safe='')}",
+        "title": session.get("title"), "project": project, "last_seen": session.get("last_ping"),
+    }
+
+
+def _session_pill(entry: dict, *, detail: bool = False) -> str:
+    session = _session_facts(entry)
+    if session is None:
         return ""
-    label, path = _ORIGIN_ICON[asker.get("attended")]
+    sid = session["id"]
+    label, path = _ORIGIN_ICON[session["attended"]]
     icon = (f'<svg role="img" aria-label="{label}" viewBox="0 0 16 16" fill="none" '
             f'stroke="currentColor" stroke-width="1.4" stroke-linecap="round">{path}</svg>')
-    engine = session.get("agent_type") or asker.get("engine")
-    identity = " · ".join(str(bit) for bit in (asker.get("agent"), asker.get("item")) if bit)
-    if not identity:
-        identity = asker.get("script")
-    bits = (engine, sid[:8] if sid else None, identity)
+    identity = " · ".join(str(bit) for bit in (session["agent"], session["item"]) if bit) or session["script"]
+    bits = (session["engine"], sid[:8] if sid else None, identity)
     text = "".join(f"<span>{_esc(bit)}</span>" for bit in bits if bit)
     if not sid:
         return f'<span class="origin-pill">{icon}{text}</span>'
-    state = session.get("state")
-    if state not in ("live", "idle", "ended"):
-        state = "unknown"
+    state = session["state"]
     pill = (
-        f'<a class="origin-pill" href="{reach.REGISTRY_BOARD}/session/{_esc(quote(sid, safe=""))}" '
+        f'<a class="origin-pill" href="{_esc(session["url"])}" '
         f'target="_blank" rel="noopener" title="Open in Agent Registry">{icon}{text}<span class="origin-state" '
         f'data-state="{state}">{state.capitalize()}</span></a>'
     )
     if detail:
-        project = session.get("project") or asker.get("agent_project")
-        if not project and asker.get("project"):
-            project = _mapped_project_name(asker["project"])
-        age = _ago(session.get("last_ping"))
+        age = _ago(session["last_seen"])
         seen = f"Seen {age}" if age else "Last seen unknown"
-        details = " · ".join([*(_esc(bit) for bit in (session.get("title"), project) if bit),
+        details = " · ".join([*(_esc(bit) for bit in (session["title"], session["project"]) if bit),
                               f'<span class="nw">{_esc(seen)}</span>'])
         pill += f'<p class="origin-detail">{details}</p>'
     return pill
@@ -2347,24 +2429,35 @@ def _initials_for(rows: list[dict], projects: list[str] = ()) -> dict[str, str]:
 	return _avatar_initials(names)
 
 
+def _avatar_face(row: dict, initials: dict[str, str] | None = None) -> dict:
+	"""What an entry's avatar shows: the project's picture or emoji from the registry (with its colour), else
+	its initials. initials is always there, for a picture that does not load."""
+	name = _avatar_name(row)
+	icon, colour = _registry_icon(row)
+	image = bool(icon) and _icon_is_image(icon)
+	emoji = icon if icon and not image else None
+	return {
+		"name": name, "initials": (initials or {}).get(name) or name[:1].upper(),
+		"picture": _icon_data_uri(icon) if image else None, "emoji": emoji, "colour": colour if emoji else None,
+	}
+
+
 def _avatar(row: dict, small: bool = False, kind: bool = False, initials: dict[str, str] | None = None) -> str:
 	"""Project icon from the registry when set; otherwise initials. kind adds a corner badge."""
-	name = _avatar_name(row)
-	tone = sum(name.encode()) % 7
+	face = _avatar_face(row, initials)
+	tone = sum(face["name"].encode()) % 7
 	size = " sm" if small else ""
-	reg_icon, reg_colour = _registry_icon(row)
 	style = ""
-	image_uri = _icon_data_uri(reg_icon) if reg_icon and _icon_is_image(reg_icon) else None
-	if image_uri:
-		inner = f'<img src="{image_uri}" alt="">'
+	if face["picture"]:
+		inner = f'<img src="{face["picture"]}" alt="">'
 		classes = f"av{size}"
-	elif reg_icon and not _icon_is_image(reg_icon):
-		inner = _esc(reg_icon)
+	elif face["emoji"]:
+		inner = _esc(face["emoji"])
 		classes = f"av emoji{size}"
-		if reg_colour:
-			style = f' style="background:{_esc(reg_colour)}"'
+		if face["colour"]:
+			style = f' style="background:{_esc(face["colour"])}"'
 	else:
-		inner = _esc((initials or {}).get(name) or name[:1].upper())
+		inner = _esc(face["initials"])
 		classes = f"av av{tone}{size}"
 	if not kind or row.get("kind") not in _KIND_BADGE:
 		return f'<span class="{classes}"{style} aria-hidden="true">{inner}</span>'
@@ -2463,6 +2556,13 @@ def _blocked_line(members: list[dict], vq: str = "") -> str:
     return f'<p class="blocked" title="{_esc(key)}"><span>Blocks</span>{links}</p>'
 
 
+def _row_topic(row: dict) -> list[dict]:
+    """The topic path a row shows: a report's, or a question's when the asker named it (a script, or --topic)."""
+    path = grouping.path_of(row)
+    named = path and (path[-1].get("explicit") or (row.get("asker") or {}).get("script"))
+    return path if row["kind"] != "ask" or named else []
+
+
 def _card(
     row: dict, *, pick: bool = True, current: bool = False, by_day: bool = False, vq: str = "",
     members: list[dict] | None = None, initials: dict[str, str] | None = None,
@@ -2478,10 +2578,8 @@ def _card(
     project = (row.get("asker") or {}).get("project") if not source else None
     meta = " · ".join(_esc(bit) for bit in (_mapped_project_name(project), said) if bit)
     unread = " unread" if row["kind"] == "post" and row["state"] == "unread" else ""
-    path = grouping.path_of(row)
-    ctx = grouping.context(path) if (
-        row["kind"] != "ask" or (path and (path[-1].get("explicit") or (row.get("asker") or {}).get("script")))
-    ) else None
+    path = _row_topic(row)
+    ctx = grouping.context(path)
     line = ""
     if source:
         identity = _source_identity(source)
@@ -2682,20 +2780,29 @@ def _toolbar(qs: dict, group: str, sort: str, filters: str) -> str:
     )
 
 
-def _activity_page(rows: list[dict], qs: dict, counts: tuple[int, int], projects: list[str]) -> str:
+def _run_days(rows: list[dict], projects: list[str]) -> list[tuple[str, list[tuple[str, list[dict]]]]]:
+    """The runs under each day's label, and in a day under each project's name."""
     days = {}
     for row in rows:
         when = _local(row["created_at"])
         groups = days.setdefault(when.date(), {})
         groups.setdefault(store.picker_key(row["project"]) or row["project"], []).append(row)
     labels = _project_labels(projects)
+
+    def name(project: str | None) -> str:
+        return labels.get(store.picker_key(project) or project, labels.get(project, "Unknown project"))
+
+    return [
+        (_day(next(iter(groups.values()))[0]["created_at"]), [(name(project), runs) for project, runs in groups.items()])
+        for groups in days.values()
+    ]
+
+
+def _activity_page(rows: list[dict], qs: dict, counts: tuple[int, int], projects: list[str]) -> str:
     sections = []
-    for groups in days.values():
-        first = next(iter(groups.values()))[0]
-        sections.append(f'<section class="day"><h2>{_esc(_day(first["created_at"]))}</h2>')
-        for project, runs in groups.items():
-            key = store.picker_key(project) or project
-            label = labels.get(key, labels.get(project, "Unknown project"))
+    for day, groups in _run_days(rows, projects):
+        sections.append(f'<section class="day"><h2>{_esc(day)}</h2>')
+        for label, runs in groups:
             failed = sum(run["failed"] for run in runs)
             count = f'{len(runs)} {"run" if len(runs) == 1 else "runs"} · {failed} failed'
             links = "".join(
@@ -2790,13 +2897,27 @@ def clarify_text(kind: str, entry_id: str) -> str:
     raise ValidationError("clarify must be more or simpler")
 
 
+def _options(control: dict) -> list[dict]:
+    """The recommended option leads, its description the reason; the rest keep the asker's order."""
+    return sorted(control.get("options") or [], key=lambda opt: not opt.get("recommended"))
+
+
+def _offers_other(control: dict) -> bool:
+    """A choice ends with Other, unless the asker already has an option by that id."""
+    return control.get("type") == "choice" and not any(opt.get("id") == "other" for opt in control.get("options") or [])
+
+
+def _revise_label(change: bool) -> str:
+    """change: the question approves a change under review, so revising is asking for changes."""
+    return "Request changes" if change else "Revise"
+
+
 def _control_fields(control: dict) -> str:
     ctype = control.get("type")
     if ctype in ("choice", "multi"):
         kind = "radio" if ctype == "choice" else "checkbox"
         fields = []
-        # The recommended option leads, its description the reason; the rest keep the asker's order.
-        for opt in sorted(control.get("options") or [], key=lambda opt: not opt.get("recommended")):
+        for opt in _options(control):
             rec = "<em>Recommended</em>" if opt.get("recommended") else ""
             checked = " checked" if opt.get("default") else ""
             desc = f"<small>{_esc(opt['description'])}</small>" if opt.get("description") else ""
@@ -2804,7 +2925,7 @@ def _control_fields(control: dict) -> str:
                 f'<label class="opt"><input type="{kind}" name="value" value="{_esc(opt["id"])}"{checked}>'
                 f'<span>{_esc(opt["label"])}{desc}</span>{rec}</label>'
             )
-        if ctype == "choice" and not any(opt.get("id") == "other" for opt in control.get("options") or []):
+        if _offers_other(control):
             fields.append(
                 '<label class="opt"><input type="radio" name="value" value="other">'
                 "<span>Other<small>None of these. The comment is the reply.</small></span></label>"
@@ -2818,12 +2939,10 @@ def _control_fields(control: dict) -> str:
 
 
 def _control_buttons(control: dict, *, change: bool = False) -> str:
-    """change: the question approves a change under review, so revising is asking for changes."""
     if control.get("type") == "approve":
-        revise = "Request changes" if change else "Revise"
         return (
             '<div class="pair send"><button class="btn primary" type="submit" name="value" value="approve">Approve</button>'
-            f'<button class="btn" type="submit" name="value" value="revise">{revise}</button></div>'
+            f'<button class="btn" type="submit" name="value" value="revise">{_revise_label(change)}</button></div>'
         )
     return '<div class="send"><button class="btn primary" type="submit">Send answer</button></div>' if control.get("type") else ""
 
@@ -2842,13 +2961,18 @@ def _closed_notice(delivery: dict) -> str:
     return ""
 
 
+def _get_command(entry_id: str) -> str:
+    """What a session that held an answer runs to read it."""
+    return f"agt inbox get {entry_id}"
+
+
 def _held_delivery_notice(entry_id: str, *, followup: bool = False) -> str:
     what = "the last follow-up" if followup else "this answer"
     end = "" if followup else ", then dismiss this entry"
     return (
         f'<p class="notice warn">The session held {what} (often because its permission mode differs), '
         "so no more nudges will be sent. Give it in that session's chat "
-        f"(or tell the session to run <code>agt inbox get {_esc(entry_id)}</code>){end}.</p>"
+        f"(or tell the session to run <code>{_esc(_get_command(entry_id))}</code>){end}.</p>"
     )
 
 
@@ -2902,22 +3026,30 @@ def _link_button(url: str, label: str, note: str | None = None) -> str:
     )
 
 
-def _links(entry: dict) -> str:
-    """Right under the title: the item the entry is about, then the pages to open, as large buttons.
-    Never folded (0181 R-12). A source with no address is a plain line in the same place."""
-    buttons, line, url = [], "", ""
+def _link_facts(entry: dict) -> tuple[str, list[dict]]:
+    """The entry's source as a plain line when it has no address, and every page to open: the source first."""
+    line, links, url = "", [], ""
     source = entry.get("source")
     if source:
         identity, title, url = _source_identity(source), source.get("title") or "", _source_url(source)
         if url:
-            buttons.append(_link_button(url, identity or title or "Open source", title if identity else None))
+            links.append({"url": url, "label": identity or title or "Open source", "note": title if identity else None})
         elif identity or title:
-            line = f'<p class="source-line">{_esc(_source_label(source))}</p>'
+            line = _source_label(source)
     # A link to the item the source button already opens would say it twice.
-    buttons += [
-        _link_button(link["url"], link["label"], link.get("note"))
+    links += [
+        {"url": link["url"], "label": link["label"], "note": link.get("note")}
         for link in entry.get("links") or [] if not url or link["url"] != url
     ]
+    return line, links
+
+
+def _links(entry: dict) -> str:
+    """Right under the title: the item the entry is about, then the pages to open, as large buttons.
+    Never folded (0181 R-12). A source with no address is a plain line in the same place."""
+    said, links = _link_facts(entry)
+    line = f'<p class="source-line">{_esc(said)}</p>' if said else ""
+    buttons = [_link_button(link["url"], link["label"], link["note"]) for link in links]
     row = f'<nav class="links" aria-label="Links to open">{"".join(buttons)}</nav>' if buttons else ""
     return line + row
 
@@ -2946,13 +3078,16 @@ def _summary(entry: dict, rendered: str) -> str:
     )
 
 
+def _fold_label(post: bool, detail: str) -> str:
+    return "Full report" if post and detail else "Remember the context"
+
+
 def _fold(context: str, detail: str, *, post: bool) -> str:
     """The page's only fold: the background (context, then detail), closed at every width (0191 R-1, R-2).
     On a question it comes above the answer, which never depends on it. On a post the detail is the
     report itself, so the fold is named for it and comes last (0205)."""
     inner = "".join(f'<div class="md">{layer}</div>' for layer in (context, detail) if layer)
-    label = "Full report" if post and detail else "Remember the context"
-    return f'<details class="entry-fold"><summary>{label}</summary>{inner}</details>' if inner else ""
+    return f'<details class="entry-fold"><summary>{_fold_label(post, detail)}</summary>{inner}</details>' if inner else ""
 
 
 def _dismiss_form(entry_id: str, then: str) -> str:
@@ -2963,12 +3098,17 @@ def _dismiss_form(entry_id: str, then: str) -> str:
     )
 
 
-def _shown(entry: dict, value) -> str:
+def _answer_words(entry: dict, value) -> list[str]:
+    """What was answered in the words of the options, one for each value."""
     labels = {opt["id"]: opt["label"] for opt in (entry.get("control") or {}).get("options") or []}
     if "other" not in labels:
         labels["other"] = "Other"
     values = value if isinstance(value, list) else [value]
-    return ", ".join(labels.get(item, str(item)) for item in values)
+    return [labels.get(item, str(item)) for item in values]
+
+
+def _shown(entry: dict, value) -> str:
+    return ", ".join(_answer_words(entry, value))
 
 
 VIA = {"telegram": "Telegram", "web": "the web", "cli": "the CLI", "chat": "the chat", "say": "voice"}
@@ -2988,24 +3128,37 @@ def _ticks(state: str) -> str:
     )
 
 
+def _answer_delivery(entry: dict) -> dict:
+    """Where the answer is on its way to whoever asked: held or failed (it did not land), delivered
+    (resumed: the session came back to read it), saved (no session to send it to) or sent (now: it is
+    being delivered at this moment)."""
+    delivery = entry.get("delivery") or {}
+    if entry["state"] == "undelivered":
+        return {"is": "held" if _delivery_held(entry) else "failed"}
+    if entry["state"] == "delivered":
+        return {"is": "delivered", "resumed": bool(delivery.get("headless"))}
+    if not (entry.get("asker") or {}).get("session_id"):
+        return {"is": "saved", "for": _who(entry) or "the asker"}
+    return {"is": "sent", "now": bool(delivery.get("inflight"))}
+
+
 def _answered(entry: dict) -> str:
     answer = entry.get("answer")
     if not answer:
         return ""
-    delivery = entry.get("delivery") or {}
-    if entry["state"] == "undelivered":
-        if _delivery_held(entry):
-            mark, state = '<span class="chip amber"><i></i>Not delivered: held by the session</span>', "failed"
-        else:
-            mark, state = '<span class="chip red"><i></i>Not delivered: the session never picked it up</span>', "failed"
-    elif entry["state"] == "delivered":
-        words = "Delivered" + (", the session resumed to read it" if delivery.get("headless") else " to the session")
+    where = _answer_delivery(entry)
+    if where["is"] == "held":
+        mark, state = '<span class="chip amber"><i></i>Not delivered: held by the session</span>', "failed"
+    elif where["is"] == "failed":
+        mark, state = '<span class="chip red"><i></i>Not delivered: the session never picked it up</span>', "failed"
+    elif where["is"] == "delivered":
+        words = "Delivered" + (", the session resumed to read it" if where["resumed"] else " to the session")
         mark, state = f'<span class="sent delivered">{_ticks("delivered")}{_esc(words)}</span>', "delivered"
-    elif not (entry.get("asker") or {}).get("session_id"):
-        words = f"Saved for {_who(entry) or 'the asker'} to pick up"
+    elif where["is"] == "saved":
+        words = f"Saved for {where['for']} to pick up"
         mark, state = f'<span class="sent">{_ticks("sent")}{_esc(words)}</span>', "saved"
     else:
-        words = "Delivering to the session" if delivery.get("inflight") else "Sent, waiting to deliver"
+        words = "Delivering to the session" if where["now"] else "Sent, waiting to deliver"
         mark, state = f'<span class="sent">{_ticks("sent")}{_esc(words)}</span>', "sent"
     comment = f'<p class="said">{_esc(answer["comment"])}</p>' if answer.get("comment") else ""
     if answer.get("comments"):
@@ -3022,12 +3175,21 @@ def _answered(entry: dict) -> str:
     )
 
 
+def _followup_landed(entry: dict, event: dict) -> bool:
+    """Whether the session has this follow-up."""
+    delivery = entry.get("delivery") or {}
+    return event["seq"] <= (delivery.get("delivered_seq") or 0) and event["seq"] not in (delivery.get("failed_seqs") or [])
+
+
+def _followup_held(entry: dict) -> bool:
+    """The session held the last follow-up, so no more nudges will be sent."""
+    return entry["state"] != "undelivered" and _delivery_held(entry) and bool((entry.get("delivery") or {}).get("failed_seqs"))
+
+
 def _thread(entry: dict, frame_origin: str = "", by_name: dict[str, dict] | None = None) -> str:
     events = entry.get("thread") or []
     if not events:
         return ""
-    delivered = (entry.get("delivery") or {}).get("delivered_seq") or 0
-    failed = set((entry.get("delivery") or {}).get("failed_seqs") or [])
     items = by_name if by_name is not None else {}
 
     def bubble(event: dict) -> str:
@@ -3036,7 +3198,7 @@ def _thread(entry: dict, frame_origin: str = "", by_name: dict[str, dict] | None
             page = "<small>New version of the picture above.</small>" if event.get("html") is not None else ""
             body = _reply_with_artifacts(event.get("text") or "", entry["id"], items, frame_origin)
             return f'<div class="msg agent">{body}{page}<span class="when">{when}</span></div>'
-        state = "delivered" if event["seq"] <= delivered and event["seq"] not in failed else "sent"
+        state = "delivered" if _followup_landed(entry, event) else "sent"
         return (
             f'<div class="msg me" data-ticks="{_esc(entry["id"])}:f{event["seq"]}" data-state="{state}">'
             f'<span class="said">{_esc(event.get("text") or "")}</span><span class="when">{when}{_ticks(state)}</span></div>'
@@ -3060,6 +3222,14 @@ _REVIEW_TAG = (
 )
 
 
+def _improve_facts(entry: dict) -> tuple[str | None, int, str]:
+    """Where the entry's rewrite is (starting, running, waiting, failed…), its round, and why the last one failed."""
+    imp = entry.get("improve") or {}
+    rounds = imp.get("rounds") or []
+    error = (rounds[-1].get("error") if rounds else None) or "could not rewrite entry"
+    return imp.get("status"), imp.get("current_round") or len(rounds) or 1, error
+
+
 def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
     """Split Improve button, live status notice, and feedback modal for open asks and non-archived posts.
 
@@ -3067,10 +3237,7 @@ def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
     if not improve.improvable(entry):
         return "", "", ""
     eid = _esc(entry["id"])
-    imp = entry.get("improve") or {}
-    imp_status = imp.get("status")
-    rounds = imp.get("rounds") or []
-    round_num = imp.get("current_round") or len(rounds) or 1
+    imp_status, round_num, imp_error = _improve_facts(entry)
     running = imp_status in ("starting", "running", "waiting")
     dis = " disabled" if running else ""
     split_button = (
@@ -3097,9 +3264,8 @@ def _improve_box(entry: dict, then: str) -> tuple[str, str, str]:
             f"Improving… (round {round_num}) — waiting for the original session to reply.</p>"
         )
     elif imp_status == "failed":
-        err = (rounds[-1].get("error") if rounds else None) or "could not rewrite entry"
         status_notice = (
-            f'<p class="notice err improve-status" role="alert">Improve failed (round {round_num}): {_esc(err)}</p>'
+            f'<p class="notice err improve-status" role="alert">Improve failed (round {round_num}): {_esc(imp_error)}</p>'
         )
     dialog = (
         f'<dialog class="review improve-dialog"><form method="post" action="/e/{eid}/improve{then}">'
@@ -3207,17 +3373,15 @@ def _working_on(entry: dict) -> str:
     return "" if name.strip().casefold() in {bit.strip().casefold() for bit in said if bit} else name
 
 
+def _header_path(entry: dict) -> list[dict]:
+    """A report's topic path, or a question's the asker named, root first."""
+    path, explicit = _explicit_path(entry)
+    return path if entry["kind"] != "ask" or (explicit and not entry.get("source")) else []
+
+
 def _header_crumbs(entry: dict) -> str:
-    """A report's topic path, or a question's the asker named, among the meta lines under the title."""
-    if entry["kind"] != "ask":
-        return _crumbs(entry)
-    _, explicit = _explicit_path(entry)
-    return _crumbs(entry) if explicit and not entry.get("source") else ""
-
-
-def _crumbs(entry: dict) -> str:
-    """The entry's topic path, root first, above the title."""
-    path = grouping.path_of(entry)
+    """The topic path, among the meta lines under the title."""
+    path = _header_path(entry)
     if not path:
         return ""
     items = "".join(f"<li>{_esc(grouping.name(node))}</li>" for node in path)
@@ -3236,10 +3400,14 @@ def _on_topic(related: list[dict], vq: str = "", *, label: str = "On this topic"
     return f'<section class="ontopic" aria-label="{label}"><h2>{label}</h2><ul>{items}</ul></section>'
 
 
+def _blocker_group(entry: dict, blocked: list[dict]) -> list[dict]:
+    """Every open question on this one's blocker, oldest first, as the feed's cluster row lists them."""
+    return sorted([entry, *blocked], key=lambda row: (str(row.get("created_at") or ""), row["id"]))
+
+
 def _blocker_notice(entry: dict, blocked: list[dict], vq: str = "") -> str:
     """Above the answer form: the answer also goes to every other question on the same blocker."""
-    # Oldest first, as the feed's cluster row lists them.
-    group = sorted([entry, *blocked], key=lambda row: (str(row.get("created_at") or ""), row["id"]))
+    group = _blocker_group(entry, blocked)
     others = len(blocked)
     asks = "question waits" if others == 1 else "questions wait"
     return (
@@ -3248,6 +3416,24 @@ def _blocker_notice(entry: dict, blocked: list[dict], vq: str = "") -> str:
         + _blocked_line(group, vq)
         + "</div>"
     )
+
+
+def _follow_up(entry: dict) -> tuple[bool, str | None]:
+    """Whether a follow-up has someone to go to, and the ana agent that reads it on its next run, when
+    there is no session to send it to."""
+    asker = entry.get("asker") or {}
+    if asker.get("session_id"):
+        return True, None
+    agent = asker.get("agent") if entry["kind"] == "ask" and entry["state"] == "open" and asker.get("item") else None
+    return bool(agent), agent
+
+
+def _related_label(entry: dict) -> str:
+    """What the entry's related ones have in common with it (store.related_entries)."""
+    source = entry.get("source") or {}
+    if not source or entry["kind"] != "ask":
+        return "On this topic"
+    return "On this issue" if source["kind"] in {"ana-issue", "github-issue"} else "On this source"
 
 
 def _step(next_id: str | None, vq: str = "") -> str:
@@ -3335,12 +3521,7 @@ def _entry_page(
             f'<button type="button" class="pane-scrim" aria-label="Close list" tabindex="-1"></button>'
         )
     parts.append("<main>")
-    asker = entry.get("asker") or {}
-    session_id = asker.get("session_id")
-    ana_agent = asker.get("agent") if (
-        not session_id and entry["kind"] == "ask" and entry["state"] == "open" and asker.get("item")
-    ) else None
-    can_follow_up = bool(session_id or ana_agent)
+    can_follow_up, ana_agent = _follow_up(entry)
     follow_button = '<button class="btn" type="button" data-open-follow>Ask follow up</button>' if can_follow_up else ""
     answering = entry["kind"] == "ask" and entry["state"] == "open"
     chips = "" if activity else _urgent(entry) + _chip(entry)
@@ -3393,16 +3574,8 @@ def _entry_page(
     if not post:
         parts.extend(material)
     # The html page, then every file nothing places, open above the answer (0191). Each file shows once.
-    page_html = store.current_html(entry)
-    loose = artifacts.unplaced(entry, items, page_html)
-    if page_html:
-        placed = artifacts.in_html(page_html)
-        framed = [item for item in items if item["name"] in placed]
-    else:
-        # With no page of its own, the frame shows the hosted players.
-        framed = [item for item in loose if item.get("kind") == "embed"]
-        loose = [item for item in loose if item.get("kind") != "embed"]
-    if page_html or framed:
+    has_frame, framed, loose = _file_places(entry)
+    if has_frame:
         can_answer = answering and delivery.get("reachability") != "unreachable"
         parts.append(_figure(entry, items, framed, origin, page_host, can_answer))
     parts.append(_unplaced(entry["id"], loose, origin))
@@ -3453,7 +3626,7 @@ def _entry_page(
                 f"{_comment_field(hint)}"
                 f"{_control_buttons(control, change=bool(change))}</fieldset>{clarify}</form>"
             )
-    if entry["state"] != "undelivered" and _delivery_held(entry) and (entry.get("delivery") or {}).get("failed_seqs"):
+    if _followup_held(entry):
         parts.append(_held_delivery_notice(entry["id"], followup=True))
     if follow_button:
         parts.append(f'<div class="pair clarify alone">{follow_button}</div>')
@@ -3462,11 +3635,7 @@ def _entry_page(
         parts.append(_follow_dialog(entry, then, ana_agent))
     parts.append(improve_dialog)
     parts.append(_viewer_dialog())
-    label = "On this topic"
-    source = entry.get("source") or {}
-    if source and entry["kind"] == "ask":
-        label = "On this issue" if source["kind"] in {"ana-issue", "github-issue"} else "On this source"
-    parts.append(_on_topic(related or [], vq, label=label))
+    parts.append(_on_topic(related or [], vq, label=_related_label(entry)))
     parts.append("</main>" + ("</div>" if sidebar is not None else "") + _SCRIPT)
     return "".join(parts)
 
@@ -3746,17 +3915,17 @@ class InboxHandler(BaseHTTPRequestHandler):
 
     def _route(self, method: str) -> None:
         if not _authorized(self):
-            self._bytes(403, b"tailnet login required", "text/plain; charset=utf-8")
+            self._fail(403, "tailnet login required")
             return
         if not _same_site(self):
-            self._bytes(403, b"cross-site request refused", "text/plain; charset=utf-8")
+            self._fail(403, "cross-site request refused")
             return
         try:
             self._dispatch(method)
         except NotFoundError as exc:
-            self._bytes(404, _esc(exc).encode(), "text/plain; charset=utf-8")
+            self._fail(404, str(exc))
         except StoreError:
-            self._bytes(503, b"store unreachable", "text/plain; charset=utf-8")
+            self._fail(503, "store unreachable")
 
     def _dispatch(self, method: str) -> None:
         parsed = urlparse(self.path)
@@ -3773,7 +3942,10 @@ class InboxHandler(BaseHTTPRequestHandler):
                     "<p>Updating inbox entry ids.</p>\n",
                 )
                 return
-            self._bytes(503, b"inbox is updating entry ids", "text/plain; charset=utf-8")
+            self._fail(503, "inbox is updating entry ids")
+            return
+        if path.startswith("/api/"):
+            self._api(method, path, qs)
             return
         if method == "GET" and path in _ICONS:
             filename, content_type = _ICONS[path]
@@ -3859,6 +4031,21 @@ class InboxHandler(BaseHTTPRequestHandler):
             self._batch(qs)
             return
         self._bytes(404, b"not found", "text/plain; charset=utf-8")
+
+    def _api(self, method: str, path: str, qs: dict) -> None:
+        """The read-only JSON of the feed and of one entry (api.py). GET only, and no CORS header:
+        another origin's page can send the request and never read the answer."""
+        from agent_inbox import api
+        if method != "GET":
+            self._json(405, {"error": "read only"}, {"Allow": "GET"})
+            return
+        match = re.fullmatch(r"/api/e/([^/]+)", path)
+        if path == "/api/feed":
+            self._json(200, api.feed(qs, self.headers.get("Cookie")))
+        elif match:
+            self._json(200, api.entry(unquote(match.group(1)), self.headers.get("Host")))
+        else:
+            self._fail(404, "not found")
 
     def _artifact_text(self, entry_id: str, name: str) -> None:
         """Bounded UTF-8 text from the entry's stored artifacts only; never reads disk."""
@@ -4147,6 +4334,25 @@ class InboxHandler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", one)
         self.end_headers()
         self.wfile.write(payload)
+
+    def _fail(self, status: int, message: str) -> None:
+        """Why the request was refused: JSON on the JSON routes, plain text everywhere else."""
+        if urlparse(self.path).path.startswith("/api/"):
+            self._json(status, {"error": message})
+        else:
+            self._bytes(status, _esc(message).encode(), "text/plain; charset=utf-8")
+
+    def _json(self, status: int, payload: dict, headers: dict[str, str] | None = None) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
 
     def _html(self, status: int, page: str, cookie: str | list[str] | None = None) -> None:
         self._bytes(status, page.encode(), "text/html; charset=utf-8", cookie)

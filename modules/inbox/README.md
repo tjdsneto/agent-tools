@@ -145,6 +145,19 @@ Allowed: png, jpg, gif, webp, mp4, m4v, mov, webm, mp3, m4a, wav, ogg, oga, opus
 
 A browser on this machine can open the localhost URL directly. A request that carries `Tailscale-User-Login` must start with `tjdsneto@`, otherwise it is 403. The LaunchAgent does not set `INBOX_ALLOW_INSECURE`. The frame is a different origin, sandboxed to scripts and popups. Links in it open in a new tab. It cannot submit an answer: a POST must come from the feed's own origin (`Origin` / `Sec-Fetch-Site`), and the `Host` must be localhost or the tailnet name.
 
+### JSON
+
+Two routes give the React pages what the HTML pages show, as JSON. They are read-only, and `src/agent_inbox/api.py` lists every field.
+
+| Route | What it gives |
+|---|---|
+| `GET /api/feed` | What `/` lists for the same parameters (`kind`, `activity`, `history`, `project`, `sort`, `group`, `engine`, `state`, `intent`) and the same cookies: the view, the counts, the projects to pick from and the entries in their sections. The Runs view (`activity=1`) has `runs` in place of the entries. `next` is what to send back as `after` for the next page. |
+| `GET /api/e/<id>` | What `/e/<id>` shows of the entry itself, by its id or an old one. The list beside it, and what comes next in it, are the feed's. |
+
+- A read changes nothing: no cookie is set, and a report stays unread, where opening its HTML page marks it read. `project=` narrows that one request, where `/` remembers it.
+- A field whose name ends in `_html` holds HTML the server made, with any HTML the agent wrote shown as text. Every other string is plain text, so the page has to escape it. The agent's own page is never in the JSON: `frame` has its address on the frame's origin and the sandbox to give it.
+- The access rules are the HTML pages' own. No CORS header is sent, so a page on another origin cannot read an answer. A refusal is `{"error": "…"}` with its status: 403, 404, 405 for anything but a GET, or 503 when the store cannot be reached or the server is still starting.
+
 ## Delivery
 
 `agt inbox serve` starts at login as `com.tjdsneto.agent-inbox`. While `waiter_pid` is a live process, that process's return is the delivery and the dispatcher does not wake the session. A dead waiter falls through to `agt registry wake`. Three failed wakes move the entry to `undelivered`. A held Claude session waits until `claude-budget` drops below 88 percent. A Codex session is held when its newest turn ended with Codex's usage-limit error, until the reset of the full window logged in its own session file (`agt registry resolve` returns it as `limit`); a past, missing or unreadable reset does not hold it. The held answer costs no wake attempt and is sent on the first sweep after the reset. An answer is refused while the session is held or unreachable.
