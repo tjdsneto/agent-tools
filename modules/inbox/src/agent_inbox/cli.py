@@ -19,7 +19,7 @@ from agent_inbox.constants import (
     VIAS,
     WAIT_TIMEOUT_SEC,
 )
-from agent_inbox.errors import InboxError, ValidationError
+from agent_inbox.errors import InboxError, NotFoundError, ValidationError
 from agent_inbox.links import entry_url
 from agent_inbox.validate import validate_request, validate_update
 
@@ -101,8 +101,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     migrate_ids.add_argument("--apply", action="store_true", help="back up, then renumber in one transaction")
 
-    get = sub.add_parser("get")
+    get = sub.add_parser(
+        "get",
+        help="fetch an entry by id",
+        description="Fetch an entry as JSON, or print only named fields with --field.",
+        epilog=(
+            "Common paths:\n"
+            "  state, answer.value, answer.comment, title, detail, asker.item\n\n"
+            "Examples:\n"
+            "  agt inbox get at-q42 --field state,answer.value\n"
+            "  agt inbox get at-q42 --field answer.value\n"
+            "  agt inbox get at-q42 --field state --field asker.item"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     get.add_argument("id")
+    get.add_argument(
+        "--field",
+        action="append",
+        dest="fields",
+        metavar="PATHS",
+        help=(
+            "comma-separated dotted paths (repeatable), e.g. --field state,answer.value. "
+            "One path prints the value alone (raw string, compact JSON, or empty line for null/missing); "
+            "several print 'path: value' lines."
+        ),
+    )
 
     ls = sub.add_parser("list")
     ls.add_argument("--kind", choices=KINDS)
@@ -111,6 +135,8 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--engine", choices=ENGINES)
     ls.add_argument("--session-id")
     ls.add_argument("--blocker", help="only questions waiting on this blocker key")
+    ls.add_argument("--item", help="only entries for this item (asker.item or source.id)")
+    ls.add_argument("--agent", help="only entries from this agent (asker.agent)")
     ls.add_argument("--limit", type=int, default=50)
     ls.add_argument("--json", action="store_true")
 
@@ -309,6 +335,54 @@ def _warn(names: list[str], how: str) -> None:
     print(f"warning: inbox clarity: media_not_placed: {', '.join(names)} ({how})", file=sys.stderr)
 
 
+def _parse_fields(raw_fields: list[str]) -> list[str]:
+    paths = [part.strip() for raw in raw_fields for part in raw.split(",") if part.strip()]
+    if not paths:
+        raise ValidationError("--field needs at least one field path")
+    for path in paths:
+        if any(not seg for seg in path.split(".")):
+            raise ValidationError(f"invalid field path {path!r}")
+    return paths
+
+
+def _resolve_field(entry: dict, path: str) -> Any:
+    parts = path.split(".")
+    top = parts[0]
+    if top not in entry:
+        keys = ", ".join(sorted(entry))
+        raise NotFoundError(f"unknown field {top!r}; top-level keys: {keys}")
+    cur: Any = entry[top]
+    for seg in parts[1:]:
+        if not isinstance(cur, dict) or seg not in cur:
+            return None
+        cur = cur[seg]
+    return cur
+
+
+def _format_field_value(value: Any, *, single_line: bool) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        if single_line and ("\n" in value or "\r" in value):
+            return json.dumps(value)
+        return value
+    return json.dumps(value, separators=(",", ":"))
+
+
+def _get_fields(entry: dict, paths: list[str]) -> str:
+    values = [_resolve_field(entry, path) for path in paths]
+    if len(paths) == 1:
+        return _format_field_value(values[0], single_line=False)
+    return "\n".join(
+        f"{path}: {_format_field_value(val, single_line=True)}"
+        for path, val in zip(paths, values)
+    )
+
+
+def _no_hint() -> bool:
+    return os.environ.get("AGENT_INBOX_NO_HINT", "").strip().lower() in ("1", "true", "yes")
+
+
 def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
     cmd = args.cmd
     if cmd == "wait":
@@ -354,11 +428,21 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             result = migrate_ids.run_apply(conn, take_backup=True)
             return {**result, "applied": True}, EXIT_OK
         elif cmd == "get":
-            return store.get_entry(conn, args.id), EXIT_OK
+            if args.fields is not None:
+                paths = _parse_fields(args.fields)
+                return _get_fields(store.get_entry(conn, args.id), paths), EXIT_OK
+            entry = store.get_entry(conn, args.id)
+            if not _no_hint():
+                print(
+                    "hint: --field state,answer.value prints only those (agt inbox get --help)",
+                    file=sys.stderr,
+                )
+            return entry, EXIT_OK
         elif cmd == "list":
             rows = store.list_entries(
                 conn, kind=args.kind, states=args.states, project=args.project,
-                engine=args.engine, session_id=args.session_id, blocker=args.blocker, limit=args.limit,
+                engine=args.engine, session_id=args.session_id, blocker=args.blocker,
+                item=args.item, agent=args.agent, limit=args.limit,
             )
             return (rows if args.json else _table(rows)), EXIT_OK
         elif cmd == "answer":

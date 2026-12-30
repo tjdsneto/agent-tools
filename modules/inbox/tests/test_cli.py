@@ -400,3 +400,133 @@ def test_update_names_the_files_still_unplaced(inbox_db, tmp_path, monkeypatch, 
     stdin(monkeypatch, {"digest": "The row wraps."})
     assert main(["update", eid]) == EXIT_OK
     assert f"{WARNED}row.png (" in capsys.readouterr().err
+
+
+def test_get_field_single_multiple_dotted_and_errors(inbox_db, monkeypatch, capsys):
+    stdin(
+        monkeypatch,
+        {
+            "title": "Which split?",
+            "detail": "line one\nline two",
+            "control": CHOICE,
+            "topic": "tp-fixture",
+        },
+    )
+    assert main(["ask", "--script", "autopilot", "--agent", "worker", "--item", "0215"]) == EXIT_OK
+    eid = out(capsys)["entry"]
+
+    # Unanswered: answer.value is missing under a known top-level key -> empty line, exit 0.
+    assert main(["get", eid, "--field", "answer.value"]) == EXIT_OK
+    res = capsys.readouterr()
+    assert res.out == "\n"
+    assert res.err == ""
+
+    # Missing nested key under a non-null dict -> empty line, exit 0.
+    assert main(["get", eid, "--field", "asker.missing_key"]) == EXIT_OK
+    assert capsys.readouterr().out == "\n"
+
+    # Answer the question, then check single raw, dotted, non-string compact JSON, and multiple fields.
+    assert main(["answer", eid, "--value", "b", "--comment", "looks good", "--via", "web"]) == EXIT_OK
+    capsys.readouterr()
+
+    assert main(["get", eid, "--field", "state"]) == EXIT_OK
+    assert capsys.readouterr().out == "answered\n"
+
+    assert main(["get", eid, "--field", "detail"]) == EXIT_OK
+    assert capsys.readouterr().out == "line one\nline two\n"
+
+    assert main(["get", eid, "--field", "asker.item"]) == EXIT_OK
+    assert capsys.readouterr().out == "0215\n"
+
+    assert main(["get", eid, "--field", "control"]) == EXIT_OK
+    assert capsys.readouterr().out == json.dumps(CHOICE, separators=(",", ":")) + "\n"
+
+    assert main(["get", eid, "--field", "state,answer.value"]) == EXIT_OK
+    assert capsys.readouterr().out == "state: answered\nanswer.value: b\n"
+
+    # Repeatable --field preserves requested order and keeps newline values on one line as JSON.
+    assert main(["get", eid, "--field", "answer.comment", "--field", "detail,state"]) == EXIT_OK
+    assert capsys.readouterr().out == (
+        'answer.comment: looks good\ndetail: "line one\\nline two"\nstate: answered\n'
+    )
+
+    # Unknown top-level key -> exit 2, lists entry's top-level keys, nothing on stdout.
+    assert main(["get", eid, "--field", "state,nosuchkey"]) == EXIT_NOT_FOUND
+    res = capsys.readouterr()
+    assert res.out == ""
+    assert "nosuchkey" in res.err
+    assert "state" in res.err and "title" in res.err and "answer" in res.err
+
+    # Empty or malformed field path -> exit 1 (usage error).
+    assert main(["get", eid, "--field", ""]) == EXIT_USAGE
+    assert main(["get", eid, "--field", "answer..value"]) == EXIT_USAGE
+    capsys.readouterr()
+
+
+def test_get_without_field_prints_hint_on_stderr_unless_silenced(inbox_db, monkeypatch, capsys):
+    stdin(monkeypatch, {"title": "Which split?", "control": CHOICE})
+    assert main(["ask", *ASKER]) == EXIT_OK
+    eid = out(capsys)["entry"]
+
+    monkeypatch.delenv("AGENT_INBOX_NO_HINT", raising=False)
+    assert main(["get", eid]) == EXIT_OK
+    res = capsys.readouterr()
+    got = json.loads(res.out)
+    assert got["id"] == eid
+    assert "--field" in res.err
+
+    monkeypatch.setenv("AGENT_INBOX_NO_HINT", "1")
+    assert main(["get", eid]) == EXIT_OK
+    res2 = capsys.readouterr()
+    assert json.loads(res2.out) == got
+    assert res2.err == ""
+
+
+def test_get_help_describes_field_and_common_paths(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["get", "--help"])
+    assert exc.value.code == EXIT_OK
+    help_text = capsys.readouterr().out
+    assert "--field" in help_text
+    for path in ("state", "answer.value", "answer.comment", "title", "detail", "asker.item"):
+        assert path in help_text
+
+
+def test_list_filters_by_item_and_agent(inbox_db, monkeypatch, capsys):
+    # Entry 1: asker.item=0209, asker.agent=tool-scout, kind=ask
+    stdin(monkeypatch, {"title": "From tool-scout?", "control": CHOICE, "topic": "tp-fixture"})
+    assert main(["ask", "--script", "autopilot", "--agent", "tool-scout", "--item", "0209"]) == EXIT_OK
+    e1 = out(capsys)["entry"]
+
+    # Entry 2: source.id=0209 (asker.item None), asker.agent=worker, kind=post
+    stdin(
+        monkeypatch,
+        {
+            "title": "Post for 0209",
+            "source": {"kind": "ana-issue", "project": "agent-tools", "id": "0209", "title": "Proposals"},
+        },
+    )
+    assert main(["post", "--script", "autopilot", "--agent", "worker"]) == EXIT_OK
+    e2 = out(capsys)["entry"]
+
+    # Entry 3: asker.item=0215, asker.agent=worker, kind=ask
+    stdin(monkeypatch, {"title": "From worker?", "control": CHOICE, "topic": "tp-fixture"})
+    assert main(["ask", "--script", "autopilot", "--agent", "worker", "--item", "0215"]) == EXIT_OK
+    e3 = out(capsys)["entry"]
+
+    assert main(["list", "--item", "0209", "--json"]) == EXIT_OK
+    assert {e["id"] for e in out(capsys)} == {e1, e2}
+
+    assert main(["list", "--agent", "tool-scout", "--json"]) == EXIT_OK
+    assert [e["id"] for e in out(capsys)] == [e1]
+
+    assert main(["list", "--agent", "worker", "--json"]) == EXIT_OK
+    assert {e["id"] for e in out(capsys)} == {e2, e3}
+
+    # Combine --item, --agent, and existing filters.
+    assert main(["list", "--item", "0209", "--agent", "worker", "--kind", "post", "--json"]) == EXIT_OK
+    assert [e["id"] for e in out(capsys)] == [e2]
+
+    # Non-json table mode works with the new filters too.
+    assert main(["list", "--item", "0215", "--agent", "worker"]) == EXIT_OK
+    assert e3 in capsys.readouterr().out
