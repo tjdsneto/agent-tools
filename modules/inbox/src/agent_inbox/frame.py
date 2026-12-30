@@ -109,6 +109,17 @@ document.addEventListener("click", (e) => {
 """
 
 
+# Tells the entry page he is using this one, so a live change never reloads it: a clip he paused would play
+# again, and a page with steps would go back to its first. Playing counts without a press, for a page that
+# starts its own clip. A press inside a hosted player never reaches this page; the entry page sees that one.
+_USED = """<script>
+["pointerdown", "keydown", "input", "play"].forEach((type) => addEventListener(type, () => {
+  parent.postMessage({ inbox: "used" }, "*");
+}, true));
+</script>
+"""
+
+
 def bridged(entry: dict) -> bool:
     control = entry.get("control") or {}
     return bool(control.get("bridge")) and control.get("type") in ("choice", "multi") and entry.get("state") == "open"
@@ -155,7 +166,7 @@ html { overflow: hidden; }
 
 def _document(html: str, bridge: bool = False) -> bytes:
     page = "<!doctype html>\n<meta charset=\"utf-8\">\n<base target=\"_blank\">\n"
-    page += _GROUND + _ARTIFACT_BRIDGE + (_BRIDGE if bridge else "") + (html or "") + _HEIGHT
+    page += _GROUND + _USED + _ARTIFACT_BRIDGE + (_BRIDGE if bridge else "") + (html or "") + _HEIGHT
     return page.encode()
 
 

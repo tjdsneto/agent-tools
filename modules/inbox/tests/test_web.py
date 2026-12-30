@@ -651,7 +651,7 @@ def test_entry_page_lists_the_feed_beside_it_and_marks_the_current_one(conn, htt
     a = store.create_entry(conn, "ask", validate_request({"title": "First", "control": CHOICE}, "ask"), engine="claude", session_id="s-1")
     b = store.create_entry(conn, "ask", validate_request({"title": "Second", "control": CHOICE}, "ask"), engine="claude", session_id="s-2")
     _, body = _get(http, f"/e/{b['id']}")
-    assert '<body class="entry split">' in body and 'id="inbox-pane"' in body
+    assert '<body class="entry split" data-entry="' in body and 'id="inbox-pane"' in body
     assert 'class="pane-toggle"' in body and 'aria-controls="inbox-pane"' in body
     assert 'class="pane-resize"' in body
     assert 'class="pane-scrim"' in body
@@ -2539,6 +2539,7 @@ def test_a_change_right_after_the_first_live_message_reaches_the_page(http, conn
     stream = client.getresponse()
     assert stream.readline() == b"data: refresh\n"
     assert stream.readline() == b"\n"
-    store.create_entry(conn, "post", validate_request({"title": "Done", "summary": "It ran."}, "post"), script="t")
-    assert stream.readline() == b"data: refresh\n"  # a socket timeout here is the lost change
+    made = store.create_entry(conn, "post", validate_request({"title": "Done", "summary": "It ran."}, "post"), script="t")
+    # A socket timeout here is the lost change. It names its entry, so another entry's page stays put.
+    assert stream.readline() == f"data: {made['id']}\n".encode()
     client.close()

@@ -533,7 +533,7 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 - **What is in it:** `context`, then `detail` under a Hairline, both as Markdown; links, inline media and artifact links work inside. It holds only what helps him remember or check. Nothing the answer depends on goes there, and nothing outside those two fields folds. With neither field there is no fold.
 - **Name:** “Remember the context”. On a report that has a `detail` it is “Full report”, because that field is the report itself (agent-tools 0205).
 - **Where:** a `<details>` (1px Hairline border, 10px radius; the summary row 600 ink, at least 44px, Cool Surface on hover, the native triangle), after the summary and the digest and above the frame and the answer. On a report it is the last block before the conversation.
-- **State:** closed at every width, on questions, reports and closed entries. While it is open, a live reload offers the stale toast instead of reloading.
+- **State:** closed at every width, on questions, reports and closed entries. While it is open, a change to this entry offers the stale toast instead of reloading.
 
 ### Option rows
 - **Style:** 52px rows of a 20px radio or checkbox (Action Blue when checked), the label, an optional 14px description under it, and an optional "Recommended" tag right-aligned in Resumable Blue ink at 600. Hairline between rows, none after the last.
@@ -615,7 +615,7 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 - **Style:** an underline row on a Hairline: each tab 15px 550 in Grey Meta, 44px tall, 12px side padding; the current one in Ink with a 2px Action Blue underline and `aria-current="page"`; hover turns the text Ink. Commits carries the commit count and Changes the changed-file count, each in a Cool Surface pill (13px 600, tabular figures), while the change can be read. Underlined so they read apart from the bar's view pills.
 - **One page:** the tabs are the same entry page: the bar with the view pills, the project picker, Filters, List and Next; the title, meta and chip line; the pane. Only what is under the tabs changes. The Entry tab holds the change header and the entry's own material; the Commits tab holds the commit list below; the Changes tab holds the diff page below. The tabs, the Commits tab's rows, every link on Changes (Previous and Next commit, All changes, Unified and Split, Files) and its answer form keep the list's view (`?kind=`, `?group=` and the rest), so the pane and Next stay in the list it was opened from.
 - **The pane on Changes:** from 1100px the Changes tab starts with the pane hidden, so the diff has the width; List opens it, and the Changes tab remembers that apart from the Entry tab (`inbox-pane-changes` in local storage). Below 1100px the pane is the drawer, as on the Entry tab.
-- **No reload under a reader:** a store change on the Changes tab always shows the stale-page toast; it never reloads the diff by itself.
+- **No reload under a reader:** a change to this entry on the Changes tab always shows the stale-page toast; it never reloads the diff by itself.
 
 ### Commits tab
 - **Where:** the entry's Commits tab, under the tabs. The pane stays beside it as on the Entry tab.
@@ -635,7 +635,9 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 - **Answer:** the approve control under the diff and on the entry, its second button "Request changes". With at least one line comment it needs no note: the comments are the reason. The answer carries `comments` (path, side, start, end, commit, text).
 
 ### Stale-page toast
-- **Character:** the signature interaction. The page reloads itself on every store change, unless the person has typed into any field; then it offers the reload instead of wiping the answer.
+- **Character:** the signature interaction. The feed reloads itself on every store change. An entry page reloads itself only when its own entry changes, unless the person has typed into any field, played a clip in the text or used the frame (a press, a key, or a clip that plays in it); then it offers the reload instead of wiping the answer or starting a paused video again.
+- **Another entry's change:** never reloads an entry page and never shows the toast, because that page did not change. The list beside it, Next, the tab counts, the shared-blocker notice and "On this topic" are refreshed in place; one that holds the keyboard focus waits for the next change.
+- **What still catches up under the toast:** the conversation, and a newer html page in the frame, unless he has used the frame: then the toast's Reload brings the newer page.
 - **Style:** fixed, centred 20px above the bottom, an Ink pill (20px radius, 10px 16px padding) with Paper White text, the Toast lift shadow, and an underlined 650 "Reload" link. Announced as a status.
 
 ## The React version
@@ -667,4 +669,4 @@ Everything above describes the live pages. The components in `web/` follow it, e
 - **Don't** introduce a themed world, a display face or a second accent colour.
 - **Don't** add shadows to anything that rests on the page; the toast is the only floating element.
 - **Don't** fill a chip or button with a saturated status colour and white text.
-- **Don't** reload the page over a half-typed answer; offer the reload toast instead.
+- **Don't** reload the page over a half-typed answer or a video he played or paused; offer the reload toast instead.
