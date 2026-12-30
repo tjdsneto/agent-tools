@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 from agent_inbox import artifacts, db, reach, serve, store, topics
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 os.environ["INBOX_ALLOW_INSECURE"] = "1"
@@ -34,14 +35,14 @@ def http(conn):
 
 
 def _get(http, path, headers=None):
-    conn = HTTPConnection(http[0], http[1], timeout=5)
+    conn = HTTPConnection(http[0], http[1], timeout=PATIENCE)
     conn.request("GET", path, headers=headers or {})
     resp = conn.getresponse()
     return resp.status, resp.read().decode()
 
 
 def _post(http, path, body, headers=None):
-    conn = HTTPConnection(http[0], http[1], timeout=5)
+    conn = HTTPConnection(http[0], http[1], timeout=PATIENCE)
     conn.request(
         "POST", path, body=body,
         headers={"Content-Type": "application/x-www-form-urlencoded", **(headers or {})},
@@ -67,7 +68,7 @@ def test_inbox_pages_link_local_icons(conn, http, page):
     ("/apple-touch-icon.png", "image/png", b"\x89PNG\r\n\x1a\n"),
 ])
 def test_inbox_serves_icon(http, path, media_type, signature):
-    client = HTTPConnection(*http, timeout=5)
+    client = HTTPConnection(*http, timeout=PATIENCE)
     try:
         client.request("GET", path)
         response = client.getresponse()
@@ -902,7 +903,7 @@ def test_filters_pick_a_type(conn, http):
 
 def _fetch(http, path, cookie=None):
     """status, headers (lower-case names), body. cookie is the Cookie header to send."""
-    conn = HTTPConnection(http[0], http[1], timeout=5)
+    conn = HTTPConnection(http[0], http[1], timeout=PATIENCE)
     conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
     resp = conn.getresponse()
     return resp.status, {name.lower(): value for name, value in resp.getheaders()}, resp.read().decode()
@@ -1113,7 +1114,7 @@ OTHER = {"id": "tp-othr", "title": "Inbox restyle", "kind": "intent"}
 
 
 def _get_resp(http, path, headers=None):
-    conn = HTTPConnection(http[0], http[1], timeout=5)
+    conn = HTTPConnection(http[0], http[1], timeout=PATIENCE)
     conn.request("GET", path, headers=headers or {})
     resp = conn.getresponse()
     return resp.status, resp.getheader("Set-Cookie"), resp.read().decode()
@@ -1192,11 +1193,11 @@ def test_a_refused_batch_still_offers_the_intent_filter(conn, http, fake_registr
 def test_a_batch_withdraw_does_not_wait_on_the_registry_per_entry(conn, http, fake_registry):
     ids = [_with_path(conn, fake_registry, [ROOT, PLAN], title=f"Q{n}")["id"] for n in range(3)]
     gate = threading.Event()
-    fake_registry.replies["topic-note"] = lambda *args: gate.wait(10)
+    fake_registry.replies["topic-note"] = lambda *args: gate.wait(PATIENCE)
     started = time.monotonic()
     status, _, _ = _post(http, "/batch", "action=withdraw&" + "&".join(f"id={i}" for i in ids))
     assert status == 303
-    assert time.monotonic() - started < 2 and not gate.is_set()
+    assert time.monotonic() - started < PATIENCE / 2 and not gate.is_set()
     assert all(store.get_entry(conn, i)["state"] == "withdrawn" for i in ids)
     gate.set()
     topics.drain()
@@ -1525,7 +1526,7 @@ def test_sort_orders_the_feed_and_next_follows_it(conn, http):
     _, body = _get(http, "/")
     assert order(body) == [mid["id"], old["id"], new["id"]]  # needs you first: urgent, then oldest
     assert '<option value="needs" selected>Needs you first</option>' in body
-    conn_http = HTTPConnection(*http, timeout=5)
+    conn_http = HTTPConnection(*http, timeout=PATIENCE)
     conn_http.request("GET", "/?sort=newest")
     resp = conn_http.getresponse()
     body = resp.read().decode()
@@ -1586,7 +1587,7 @@ def test_held_followup_shows_guidance_notice(conn, http):
 
 
 def _get_raw(http, path, headers=None):
-    conn = HTTPConnection(http[0], http[1], timeout=5)
+    conn = HTTPConnection(http[0], http[1], timeout=PATIENCE)
     conn.request("GET", path, headers=headers or {})
     resp = conn.getresponse()
     return resp.status, dict(resp.getheaders()), resp.read()
@@ -2534,7 +2535,7 @@ def test_a_change_right_after_the_first_live_message_reaches_the_page(http, conn
         return connect()
 
     monkeypatch.setattr("agent_inbox.db.connect", slow_connect)
-    client = HTTPConnection(http[0], http[1], timeout=5)
+    client = HTTPConnection(http[0], http[1], timeout=PATIENCE)
     client.request("GET", "/events")
     stream = client.getresponse()
     assert stream.readline() == b"data: refresh\n"

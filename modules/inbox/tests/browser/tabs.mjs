@@ -6,21 +6,16 @@
 // tabs: [{label, top, bottom, left, right, hitAbove, hitBelow}] }.
 // hitAbove and hitBelow say whether a tap 3px outside the pill's top and bottom edge
 // still lands on that tab's link, which together make the 36px pill a 42px+ target.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
 const [url, ...rest] = process.argv.slice(2);
 const widths = (rest.length ? rest : ["375"]).map(Number);
-const { chrome, profile, exited, cleanup } = spawnThrowawayChrome({ prefix: "tabs-", timeoutMs: 60000 });
+const { chrome, debuggingPort, exited, cleanup } = spawnThrowawayChrome({ prefix: "tabs-" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 300 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));

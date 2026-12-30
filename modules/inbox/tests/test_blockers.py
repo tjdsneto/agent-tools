@@ -11,6 +11,7 @@ from agent_inbox import cli, db, grouping, store
 from agent_inbox.errors import ValidationError
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "clean", "label": "I cleaned it"}, {"id": "wait", "label": "Wait"}]}
 OTHER = {"type": "choice", "options": [{"id": "x", "label": "X"}, {"id": "y", "label": "Y"}]}
@@ -153,14 +154,14 @@ def http(conn):
 
 
 def _get(http, path):
-    c = HTTPConnection(*http, timeout=5)
+    c = HTTPConnection(*http, timeout=PATIENCE)
     c.request("GET", path)
     resp = c.getresponse()
     return resp.status, resp.read().decode()
 
 
 def _post(http, path, body):
-    c = HTTPConnection(*http, timeout=5)
+    c = HTTPConnection(*http, timeout=PATIENCE)
     c.request("POST", path, body=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
     resp = c.getresponse()
     return resp.status, resp.getheader("Location"), resp.read().decode()

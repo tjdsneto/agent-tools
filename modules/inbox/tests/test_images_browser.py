@@ -15,6 +15,7 @@ import pytest
 
 from agent_inbox import artifacts, frame, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "images.mjs"
@@ -56,7 +57,7 @@ def _shots(conn, tmp_path):
 
 def _drive(*args):
     out = subprocess.check_output(
-        ["node", str(DRIVER), *args], text=True, timeout=60, env={**os.environ, "CHROME": CHROME},
+        ["node", str(DRIVER), *args], text=True, timeout=BROWSER, env={**os.environ, "CHROME": CHROME},
     )
     return json.loads(out.strip().splitlines()[-1])
 

@@ -14,6 +14,7 @@ import pytest
 
 from agent_inbox import artifacts, frame, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 SHOT = Path(__file__).parent / "visual" / "cdpshot.mjs"
@@ -66,7 +67,7 @@ def probe(url: str, script: str, shot: str, width: int, height: int, *, then: st
         env["NOSHOT"] = "1"
     proc = subprocess.run(
         ["node", str(SHOT), str(shots / f"{shot}-{width}.png"), url, str(width), str(height), os.environ.get("SHOT_SCHEME", "light")],
-        capture_output=True, text=True, timeout=60, env=env,
+        capture_output=True, text=True, timeout=BROWSER, env=env,
     )
     said = dict(ln.split(" ", 1) for ln in proc.stdout.splitlines() if ln.startswith(("PROBE ", "THEN ")))
     assert set(said) == ({"PROBE", "THEN"} if then else {"PROBE"}), (proc.returncode, proc.stdout, proc.stderr)

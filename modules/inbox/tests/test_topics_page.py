@@ -8,6 +8,7 @@ from topic_tree_helpers import ev, nesting, node, sess
 from agent_inbox import store
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 EVIL = '<img src=x onerror="alert(1)">'
@@ -25,7 +26,7 @@ def http(conn):
 
 
 def get(http, path, headers=None):
-    c = HTTPConnection(http[0], http[1], timeout=5)
+    c = HTTPConnection(http[0], http[1], timeout=PATIENCE)
     c.request("GET", path, headers=headers or {})
     resp = c.getresponse()
     return resp.status, resp.getheader("Set-Cookie"), resp.read().decode()

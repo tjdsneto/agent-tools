@@ -7,21 +7,15 @@
 // A tab that overflows the strip's right edge (or a strip whose scrollWidth exceeds its
 // clientWidth) means the pills are clipped at this width. When a screenshot path is given,
 // a PNG of the page is written there after the measurement.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
 const [url, widthArg, shotPath] = process.argv.slice(2);
 const width = Number(widthArg || "1280");
-const { chrome, profile, exited, cleanup } = spawnThrowawayChrome({ prefix: "tabs-wide-", timeoutMs: 60000 });
+const { chrome, debuggingPort, exited, cleanup } = spawnThrowawayChrome({ prefix: "tabs-wide-" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 300 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));

@@ -37,7 +37,7 @@ addEventListener("message", (e) => {{
 HELPERS = """
 	const frame = document.querySelector(".frame iframe"), bar = document.querySelector("header.bar");
 	const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-	const height = async (px) => { for (let i = 0; i < 100 && Math.abs(frame.offsetHeight - px) > 4; i++) await sleep(50); };
+	const height = (px) => until(() => Math.abs(frame.offsetHeight - px) <= 4);
 	const say = (test) => frame.contentWindow.postMessage({ test }, "*");
 	const gap = () => Math.round(frame.getBoundingClientRect().top - bar.getBoundingClientRect().bottom);
 	const toEnd = () => scrollTo(0, document.documentElement.scrollHeight);
@@ -124,7 +124,7 @@ def test_the_guided_page_opens_each_screen_at_its_top_without_scroll_into_view(c
 });</script>"""
     e = ask(conn, {"title": "Guided", "html": safari + GUIDED.read_text() + taps, "control": CONTROL}, [str(file) for file in files])
     gaps = probe(f"{pages}/e/{e['id']}", f"""(async () => {{ {HELPERS}
-	for (let i = 0; i < 100 && frame.offsetHeight < 200; i++) await sleep(50);
+	await until(() => frame.offsetHeight >= 200);
 	const gaps = [];
 	for (let screen = 0; screen < 3; screen++) {{
 		toEnd();

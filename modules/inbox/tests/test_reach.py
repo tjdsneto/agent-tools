@@ -1,4 +1,5 @@
 from agent_inbox.reach import classify
+from limits import PATIENCE
 
 
 def test_live_resumable_and_missing():
@@ -104,7 +105,7 @@ def test_budget_lock_collapses_concurrent_misses(monkeypatch):
     def slow(argv):
         calls.append(argv)
         entered.set()
-        assert release.wait(2), "test stuck waiting to finish the snapshot"
+        assert release.wait(PATIENCE), "test stuck waiting to finish the snapshot"
         return Proc()
 
     monkeypatch.setattr(reach, "_budget_cache", None)
@@ -117,11 +118,11 @@ def test_budget_lock_collapses_concurrent_misses(monkeypatch):
     t1 = threading.Thread(target=reader)
     t2 = threading.Thread(target=reader)
     t1.start()
-    assert entered.wait(2)
+    assert entered.wait(PATIENCE)
     t2.start()
     release.set()
-    t1.join(2)
-    t2.join(2)
+    t1.join(PATIENCE)
+    t2.join(PATIENCE)
     assert results == [(10, None), (10, None)]
     assert calls == [["claude-budget", "snapshot"]]
 

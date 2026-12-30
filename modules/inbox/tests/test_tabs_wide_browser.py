@@ -12,6 +12,7 @@ import pytest
 
 from agent_inbox import store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "tabs-wide.mjs"
@@ -24,7 +25,7 @@ pytestmark = pytest.mark.skipif(
 def _measure(url: str, width: int) -> dict:
     out = subprocess.check_output(
         ["node", str(DRIVER), url, str(width)],
-        text=True, env={**os.environ, "CHROME": CHROME}, timeout=90,
+        text=True, env={**os.environ, "CHROME": CHROME}, timeout=BROWSER,
     )
     return json.loads(out.strip().splitlines()[-1])
 

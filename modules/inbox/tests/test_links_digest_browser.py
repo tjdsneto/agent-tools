@@ -73,8 +73,8 @@ ORDER_PROBE = """(async () => {
 FRAME_PROBE = """(async () => {
   const q = (s) => document.querySelector(s);
   const iframe = q(".frame iframe"), form = q('form[action*="/answer"]');
-  for (let i = 0; i < 40 && iframe && iframe.getBoundingClientRect().height === 0 && !iframe.closest("details:not([open])"); i++)
-    await new Promise((r) => setTimeout(r, 100));
+  if (iframe && !iframe.closest("details:not([open])"))
+    await until(() => iframe.getBoundingClientRect().height > 0);
   return {
     frame: !!iframe,
     beforeForm: !!(iframe && form && (iframe.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -87,12 +87,11 @@ FRAME_PROBE = """(async () => {
 
 MEDIA_PROBE = """(async () => {
   const q = (s) => document.querySelector(s);
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const form = q('form[action*="/answer"]');
   const before = (el) => !!(el && form && (el.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING));
   const video = q(".md.digest figure.inline-media video"), img = q(".md.digest figure.inline-media img");
-  for (let i = 0; i < 50 && video && video.readyState < 1; i++) await wait(100);
-  for (let i = 0; i < 50 && img && !img.complete; i++) await wait(100);
+  if (video) await until(() => video.readyState >= 1);
+  if (img) await until(() => img.complete);
   const figure = (el) => {
     if (!el) return null;
     const fig = el.closest("figure"), cap = fig.querySelector("figcaption"), r = el.getBoundingClientRect(), c = cap.getBoundingClientRect();
@@ -111,7 +110,7 @@ MEDIA_PROBE = """(async () => {
   if (link) {
     link.click();
     const text = () => q("dialog.viewer[open] .viewer-text")?.textContent || "";
-    for (let i = 0; i < 50 && (!text() || text().startsWith("Loading")); i++) await wait(100);
+    await until(() => { const t = text(); return t && !t.startsWith("Loading"); });
     const dialog = q("dialog.viewer");
     out.viewer = { open: dialog.open, name: q(".viewer-name").textContent, text: q(".viewer-text").textContent };
     dialog.close();

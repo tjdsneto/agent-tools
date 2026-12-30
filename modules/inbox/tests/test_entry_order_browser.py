@@ -15,6 +15,7 @@ import pytest
 
 from agent_inbox import frame, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "entry-order.mjs"
@@ -72,7 +73,7 @@ def measured(conn, monkeypatch, fake_registry):
     try:
         out = subprocess.check_output(
             ["node", str(DRIVER), f"{ui_origin}/e/{entry['id']}", *map(str, WIDTHS)],
-            text=True, env={**os.environ, "CHROME": CHROME}, timeout=90,
+            text=True, env={**os.environ, "CHROME": CHROME}, timeout=BROWSER,
         )
     finally:
         for server in (ui, pic):

@@ -11,6 +11,7 @@ from agent_inbox.constants import EXIT_OK, EXIT_USAGE
 from agent_inbox.errors import ValidationError
 from agent_inbox.frame import make_server
 from agent_inbox.validate import validate_request, validate_update
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 
@@ -31,7 +32,7 @@ def fetch(path, headers=None):
     thread.start()
     host, port = server.server_address
     try:
-        client = HTTPConnection(host, port, timeout=5)
+        client = HTTPConnection(host, port, timeout=PATIENCE)
         client.request("GET", path, headers=headers or {})
         resp = client.getresponse()
         return resp.status, dict(resp.getheaders()), resp.read()

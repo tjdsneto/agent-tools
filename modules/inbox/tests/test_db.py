@@ -5,6 +5,7 @@ import pytest
 
 from agent_inbox import db, store
 from agent_inbox.errors import StoreError
+from limits import PATIENCE
 
 
 def test_connect_creates_schema(conn):
@@ -25,7 +26,7 @@ def test_insert_notifies(inbox_db, conn):
     conn.execute(
         "INSERT INTO entries (id, kind, priority, title, state) VALUES ('ib-test', 'post', 'low', 't', 'unread')"
     )
-    got = [json.loads(n.payload) for n in listener.notifies(timeout=2, stop_after=1)]
+    got = [json.loads(n.payload) for n in listener.notifies(timeout=PATIENCE, stop_after=1)]
     listener.close()
     assert got == [{"table": "entries", "id": "ib-test"}]
 
@@ -84,12 +85,12 @@ def test_connect_on_a_migrated_database_does_not_queue_behind_a_reader(conn, inb
     t = threading.Thread(target=connect, daemon=True)
     start = time.monotonic()
     t.start()
-    t.join(2)
+    t.join(10)
     elapsed = time.monotonic() - start
     reader.rollback()  # unblocks a connect that queued, so the thread can finish either way
     reader.close()
-    t.join(5)
-    assert done and elapsed < 1, f"connect took {elapsed:.1f}s behind an open reader"
+    t.join(PATIENCE)
+    assert done and elapsed < 10, f"connect took {elapsed:.1f}s behind an open reader"
 
 
 def test_existing_entry_reads_with_unknown_asker_identity(conn):

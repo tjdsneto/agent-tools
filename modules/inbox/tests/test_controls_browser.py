@@ -151,11 +151,24 @@ RATE = """(async () => {
     sent: 0,
   };
   const press = %s, real = window.fetch;
-  window.fetch = async (...args) => { out.sent++; const res = await real(...args); if (%s) return new Response("<html>", { status: 502 }); return res; };
+  let settled = false;
+  window.fetch = async (...args) => {
+    out.sent++;
+    try {
+      const res = await real(...args);
+      const outRes = %s ? new Response("<html>", { status: 502 }) : res;
+      const origJson = outRes.json.bind(outRes);
+      outRes.json = async () => { try { return await origJson(); } finally { setTimeout(() => { settled = true; }, 0); } };
+      return outRes;
+    } catch (err) {
+      setTimeout(() => { settled = true; }, 0);
+      throw err;
+    }
+  };
   if (press) {
     button(press).click();
     out.at_once = states();
-    for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 25));
+    await until(() => settled);
   }
   out.after = states();
   const fail = document.querySelector(".rate-fail");

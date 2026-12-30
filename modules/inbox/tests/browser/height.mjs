@@ -3,20 +3,13 @@
 //   node height.mjs <entry-url>
 //
 // Prints one JSON line: { iframeHeight }.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
+import { spawnThrowawayChrome, until } from "./throwaway-chrome.mjs";
 
 const url = process.argv[2];
-const { chrome, profile, cleanup } = spawnThrowawayChrome({ prefix: "height-", timeoutMs: 30000 });
+const { chrome, debuggingPort, cleanup } = spawnThrowawayChrome({ prefix: "height-" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 100 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));
@@ -41,14 +34,9 @@ const loaded = new Promise((resolve) => waiters.push({ method: "Page.loadEventFi
 await send("Page.navigate", { url });
 await loaded;
 
-let iframeHeight = 0;
-for (let i = 0; i < 50; i++) {
-	await sleep(100);
-	iframeHeight = await evaluate(
-		"(() => { const f = document.querySelector('.frame iframe'); return f ? Math.round(f.getBoundingClientRect().height) : 0; })()",
-	);
-	if (iframeHeight >= 500) break;
-}
+const iframeHeight = await until(() => evaluate(
+	"(() => { const f = document.querySelector('.frame iframe'); return f ? Math.round(f.getBoundingClientRect().height) : 0; })()",
+), (seen) => seen >= 500);
 
 console.log(JSON.stringify({ iframeHeight }));
 

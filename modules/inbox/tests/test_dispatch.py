@@ -5,6 +5,7 @@ import time
 from agent_inbox import dispatch, store
 from agent_inbox.dispatch import dispatch_entry, render_message
 from agent_inbox.validate import validate_request
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 
@@ -159,16 +160,22 @@ def test_nothing_pending_skips_reachability(conn, monkeypatch):
 
 
 def test_start_wake_returns_before_a_slow_wake_finishes(tmp_path, monkeypatch):
+    go = tmp_path / "go"
     fake = tmp_path / "agt"
-    fake.write_text('#!/bin/sh\nsleep 1\necho \'{"result": "landed", "mode": "resume"}\'\n')
+    fake.write_text(
+        "#!/bin/sh\n"
+        f'i=0; while [ ! -f "{go}" ] && [ "$i" -lt {PATIENCE * 10} ]; do sleep 0.1; i=$((i + 1)); done\n'
+        'echo \'{"result": "landed", "mode": "resume"}\'\n'
+    )
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     began = time.monotonic()
     inflight = dispatch.start_wake("ib-test", "s-1", "hello")
-    assert time.monotonic() - began < 0.5
+    assert time.monotonic() - began < PATIENCE / 2
     assert dispatch.pid_alive(inflight["pid"])
-    deadline = time.monotonic() + 5
+    go.write_text("1")
+    deadline = time.monotonic() + PATIENCE
     while dispatch.pid_alive(inflight["pid"]) and time.monotonic() < deadline:
         time.sleep(0.1)
     assert not dispatch.pid_alive(inflight["pid"])

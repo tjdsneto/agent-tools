@@ -14,6 +14,7 @@ import pytest
 
 from agent_inbox import store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "project-bar.mjs"
@@ -45,7 +46,7 @@ def measured(conn, monkeypatch):
     try:
         out = subprocess.check_output(
             ["node", str(DRIVER), f"http://127.0.0.1:{server.server_address[1]}", ",".join(map(str, WIDTHS)), *pages],
-            text=True, env={**os.environ, "CHROME": CHROME}, timeout=140,
+            text=True, env={**os.environ, "CHROME": CHROME}, timeout=BROWSER,
         )
     finally:
         server.shutdown()

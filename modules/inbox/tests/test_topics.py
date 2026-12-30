@@ -6,6 +6,7 @@ import pytest
 from agent_inbox import topics
 from agent_inbox.errors import ValidationError
 from agent_inbox.topics import registry as real_registry
+from limits import PATIENCE
 
 PATH = [{"id": "tp-root", "title": "Ship it", "kind": "intent"}, {"id": "tp-plan", "title": "Plan", "kind": "topic"}]
 
@@ -48,11 +49,11 @@ def test_a_missing_registry_is_none(tmp_path, monkeypatch, capsys):
 
 
 def test_a_slow_registry_times_out(tmp_path, monkeypatch):
-    fake_agt(tmp_path, monkeypatch, "exec sleep 5")
+    fake_agt(tmp_path, monkeypatch, f"exec sleep {PATIENCE}")
     monkeypatch.setattr(topics, "TIMEOUT_SEC", 0.3)
     start = time.monotonic()
     assert real_registry("topic-path") is None
-    assert time.monotonic() - start < 2
+    assert time.monotonic() - start < PATIENCE / 2
 
 
 def test_path_for_a_session_and_a_named_topic(fake_registry):

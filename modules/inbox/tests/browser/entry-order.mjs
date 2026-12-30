@@ -5,21 +5,16 @@
 // Prints one JSON line: { widths: { <width>: { vw, vh, firstOpt, send, fold, tabsShown, dismiss, menu } }, pressE }.
 // pressE is where the page went after pressing E at the last width and accepting the withdraw confirm.
 // With SHOTS set to a directory, also saves entry-<width>.png (and entry-menu-<width>.png with the "…" menu open).
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
+import { spawnThrowawayChrome, until } from "./throwaway-chrome.mjs";
 
 const [url, ...rest] = process.argv.slice(2);
 const widths = (rest.length ? rest : ["390", "1280"]).map(Number);
-const { chrome, profile, exited, cleanup } = spawnThrowawayChrome({ prefix: "entry-order-", timeoutMs: 80000 });
+const { chrome, debuggingPort, exited, cleanup } = spawnThrowawayChrome({ prefix: "entry-order-" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 300 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));
@@ -126,10 +121,11 @@ await send("Page.navigate", { url });
 await reloaded;
 await sleep(300);
 await evaluate(`document.querySelector(".bar .more-menu") && (document.querySelector(".bar .more-menu").open = false)`);
-const left = new Promise((resolve) => waiters.push({ method: "Page.loadEventFired", resolve }));
+let left = false;
+waiters.push({ method: "Page.loadEventFired", resolve: () => { left = true; } });
 await send("Input.dispatchKeyEvent", { type: "keyDown", key: "e", code: "KeyE", text: "e" });
 await send("Input.dispatchKeyEvent", { type: "keyUp", key: "e", code: "KeyE" });
-const went = await Promise.race([left.then(() => true), sleep(8000).then(() => false)]);
+const went = await until(() => left);
 const pressE = { navigated: went, dialogs, at: went ? await evaluate("location.pathname + location.search") : null };
 console.log(JSON.stringify({ widths: results, pressE }));
 

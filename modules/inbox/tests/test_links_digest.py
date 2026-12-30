@@ -18,6 +18,7 @@ from agent_inbox.errors import ValidationError
 from agent_inbox.notify import card
 from agent_inbox.validate import validate_request, validate_update
 from agent_inbox.web import make_server
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [
     {"id": "publish", "label": "Publish the findings as drafted", "recommended": True},
@@ -51,7 +52,7 @@ def http(conn):
 
 
 def _page(http, entry_id: str) -> str:
-    client = HTTPConnection(http[0], http[1], timeout=5)
+    client = HTTPConnection(http[0], http[1], timeout=PATIENCE)
     client.request("GET", f"/e/{entry_id}")
     resp = client.getresponse()
     assert resp.status == 200

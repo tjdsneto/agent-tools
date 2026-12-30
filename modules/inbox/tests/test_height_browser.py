@@ -12,6 +12,7 @@ import pytest
 
 from agent_inbox import frame, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "height.mjs"
@@ -51,7 +52,7 @@ def test_frame_grows_to_content_height(conn, monkeypatch):
     try:
         out = subprocess.check_output(
             ["node", str(DRIVER), f"{ui_origin}/e/{e['id']}"],
-            text=True, env={**os.environ, "CHROME": CHROME}, timeout=30,
+            text=True, env={**os.environ, "CHROME": CHROME}, timeout=BROWSER,
         )
         result = json.loads(out.strip().splitlines()[-1])
         assert result["iframeHeight"] >= 500, result

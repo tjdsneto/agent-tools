@@ -14,6 +14,7 @@ from agent_inbox.errors import StoreError
 from agent_inbox.validate import validate_request
 from change_fixture import make_change
 from entry_states import BLOCKER, CHOICE, INTENT, make_states
+from limits import PATIENCE
 
 HOST = "127.0.0.1"
 SEEN = "ib_seen=2026-12-01T12:00:00.000000Z"
@@ -48,7 +49,7 @@ def _add(conn, kind="ask", *, cwd=None, **request) -> str:
 
 
 def _ask(http, path, method="GET", **headers):
-    client = HTTPConnection(*http, timeout=10)
+    client = HTTPConnection(*http, timeout=PATIENCE)
     client.request(method, path, headers={key.replace("_", "-"): value for key, value in headers.items()})
     response = client.getresponse()
     return response.status, response.headers, response.read().decode()

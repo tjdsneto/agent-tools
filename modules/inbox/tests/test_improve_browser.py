@@ -10,6 +10,7 @@ import pytest
 
 from agent_inbox import frame, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "improve.mjs"
@@ -70,7 +71,7 @@ def test_improve_split_button_and_dialog_on_phone_and_desktop(conn, monkeypatch,
     try:
         out = subprocess.check_output(
             ["node", str(DRIVER), f"{ui_origin}/e/{e['id']}"],
-            text=True, timeout=60, env={**os.environ, "CHROME": CHROME},
+            text=True, timeout=BROWSER, env={**os.environ, "CHROME": CHROME},
         )
         data = json.loads(out)
         for vp in (data["desktop"], data["phone"]):

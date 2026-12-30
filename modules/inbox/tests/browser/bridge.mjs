@@ -5,25 +5,16 @@
 // Prints one JSON line after the pick checks, then waits for a line on stdin (the test posts a
 // reply with a new picture meanwhile) and prints a second JSON line once the page has caught up.
 // Chrome's DevTools connection can click inside the sandbox without changing its permissions.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
 const url = process.argv[2];
 let stage = "Chrome startup";
-const { chrome, profile, exited, cleanup } = spawnThrowawayChrome({ prefix: "bridge-", timeoutMs: 90000, onTimeout: () => {
+const { chrome, debuggingPort, exited, cleanup } = spawnThrowawayChrome({ prefix: "bridge-", onTimeout: () => {
 	console.error(`Bridge browser timed out while waiting for ${stage}`);
 } });
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 300 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
-if (!port) throw new Error("Chrome did not publish its DevTools port");
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));
