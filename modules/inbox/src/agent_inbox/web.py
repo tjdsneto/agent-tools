@@ -451,7 +451,8 @@ form:has(.pick input:checked) .actions {{ display: flex; }}
 .unplaced figcaption {{ overflow-wrap: anywhere; }}
 .unplaced .files {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }}
 .frame {{ margin: 0 0 20px; }}
-.frame iframe {{ display: block; width: 100%; height: 0; border: 0; background: transparent; color-scheme: light dark; overflow: hidden; }}
+.frame iframe {{ display: block; width: 100%; height: 0; border: 0; background: transparent; color-scheme: light dark; overflow: hidden;
+  scroll-margin-top: calc(var(--bar-h) + 12px); }}
 .frame p {{ margin: 6px 0 0; color: var(--mute); font-size: 14px; }}
 .frame p.frame-fail {{ margin: 0 0 6px; color: var(--ink); overflow-wrap: anywhere; }}
 .frame-fail a {{ color: var(--link); }}
@@ -1225,6 +1226,12 @@ async function catchUp() {
   else if (next && form) form.after(next);
 }
 if (frame) {
+  // The picture shows a new screen: open it at its top, under the header. The framed page cannot do this
+  // itself in iPhone Safari, which ignores its scrollIntoView(). The new screen's height arrives just after
+  // the message, and a page too short to scroll that far a moment ago may now reach, so that height scrolls
+  // again. A height that comes later is the same screen growing under its reader, and moves nothing.
+  let topAsked = -Infinity;
+  const toTop = () => frame.scrollIntoView({ block: "start" });
   addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow || !e.data) return;
     // The frame reports its content height; grow the iframe so the page scrolls, not the picture.
@@ -1234,6 +1241,12 @@ if (frame) {
       frameHeard = true;
       if (frameFail) frameFail.hidden = true;
       frame.style.height = Math.ceil(h) + "px";
+      if (performance.now() - topAsked < 300) toTop();
+      return;
+    }
+    if (e.data.inbox === "top") {
+      topAsked = performance.now();
+      toTop();
       return;
     }
     // Only an image this entry has: the page builds the address itself, never from the frame's message.
