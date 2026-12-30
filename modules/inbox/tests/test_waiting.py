@@ -1,8 +1,10 @@
+import os
 import threading
 import time
 
 from agent_inbox import db, store, waiting
 from agent_inbox.validate import validate_request
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 
@@ -73,7 +75,17 @@ def test_withdrawn_entry_returns_its_state(conn):
 def test_waiter_pid_set_while_blocking(conn):
     e = make_ask(conn)
     seen = {}
-    t = later(0.3, lambda c: seen.setdefault("pid", store.get_entry(c, e["id"])["waiter_pid"]))
-    waiting.wait_for(e["id"], timeout=0.8, poll=0.2)
+
+    def look_then_answer(c):
+        # The answer ends the wait, so the look is always made while it blocks.
+        deadline = time.monotonic() + PATIENCE
+        while not seen.get("pid") and time.monotonic() < deadline:
+            seen["pid"] = store.get_entry(c, e["id"])["waiter_pid"]
+            time.sleep(0.05)
+        store.answer(c, e["id"], "a", via="web")
+
+    t = later(0, look_then_answer)
+    ev = waiting.wait_for(e["id"], timeout=2 * PATIENCE, poll=0.2)
     t.join()
-    assert seen["pid"] is not None
+    assert seen["pid"] == os.getpid()
+    assert ev["event"] == "answer"

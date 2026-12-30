@@ -4,6 +4,7 @@ from http.client import HTTPConnection
 from agent_inbox import store
 from agent_inbox.frame import make_server
 from agent_inbox.validate import validate_request
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 
@@ -14,7 +15,7 @@ def get_frame(conn, path):
     thread.start()
     host, port = server.server_address
     try:
-        client = HTTPConnection(host, port, timeout=5)
+        client = HTTPConnection(host, port, timeout=PATIENCE)
         client.request("GET", path)
         resp = client.getresponse()
         return resp.status, {k: v for k, v in resp.getheaders()}, resp.read().decode()

@@ -13,6 +13,7 @@ from agent_inbox.errors import ValidationError
 from agent_inbox.validate import validate_request
 from agent_inbox.web import make_server
 from change_fixture import NEW_SENTENCE, OLD_SENTENCE, SENTENCES, git, make_change
+from limits import PATIENCE
 from test_web import _get, _post, http  # noqa: F401  (http is a fixture)
 
 APPROVE = {"type": "approve"}
@@ -256,7 +257,7 @@ def test_split_rows_face_removed_lines_with_the_added_lines_after_them():
 
 def _get_cookies(http, path, cookie=None):
     from http.client import HTTPConnection
-    conn = HTTPConnection(http[0], http[1], timeout=5)
+    conn = HTTPConnection(http[0], http[1], timeout=PATIENCE)
     conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
     resp = conn.getresponse()
     return resp.status, resp.headers.get_all("Set-Cookie") or [], resp.read().decode()

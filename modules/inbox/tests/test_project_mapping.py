@@ -8,6 +8,7 @@ from pathlib import Path
 from agent_inbox import cli, store, web
 from agent_inbox.validate import validate_request
 from agent_projects.store import add_project, save
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 
@@ -129,7 +130,7 @@ def test_picker_groups_registered_then_unregistered(conn, tmp_path, monkeypatch)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     host, port = server.server_address
     try:
-        client = HTTPConnection(host, port, timeout=5)
+        client = HTTPConnection(host, port, timeout=PATIENCE)
         client.request("GET", "/")
         page = client.getresponse().read().decode()
         client.close()
@@ -144,14 +145,14 @@ def test_picker_groups_registered_then_unregistered(conn, tmp_path, monkeypatch)
         assert home_projects["id"] in page
         assert ">projects</" not in page
 
-        client = HTTPConnection(host, port, timeout=5)
+        client = HTTPConnection(host, port, timeout=PATIENCE)
         client.request("GET", "/?project=other")
         resp = client.getresponse()
         assert resp.status == 303
         cookie = resp.getheader("Set-Cookie").split(";")[0]
         resp.read()
         client.close()
-        client = HTTPConnection(host, port, timeout=5)
+        client = HTTPConnection(host, port, timeout=PATIENCE)
         client.request("GET", "/", headers={"Cookie": cookie})
         scoped = client.getresponse().read().decode()
         client.close()

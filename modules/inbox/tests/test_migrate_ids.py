@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 
 from agent_inbox import cli, migrate_ids, store
 from agent_inbox.validate import validate_request
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 
@@ -191,14 +192,14 @@ def test_http_root_answers_while_ids_migrate(conn, tmp_path, monkeypatch):
     thread.start()
     try:
         host, port = server.server_address
-        client = HTTPConnection(host, port, timeout=5)
+        client = HTTPConnection(host, port, timeout=PATIENCE)
         client.request("GET", "/")
         resp = client.getresponse()
         body = resp.read()
         assert resp.status == 200
         assert b"Updating inbox entry ids." in body
         client.close()
-        client = HTTPConnection(host, port, timeout=5)
+        client = HTTPConnection(host, port, timeout=PATIENCE)
         client.request("GET", "/e/ib-aaaa")
         resp = client.getresponse()
         resp.read()
@@ -305,14 +306,14 @@ def test_old_id_answers_and_web_redirects(conn, tmp_path, monkeypatch):
     thread.start()
     try:
         host, port = server.server_address
-        client = HTTPConnection(host, port, timeout=5)
+        client = HTTPConnection(host, port, timeout=PATIENCE)
         client.request("GET", "/e/ib-aaaa")
         resp = client.getresponse()
         body = resp.read()
         assert resp.status == 303
         assert resp.getheader("Location") == "/e/at-q1"
         client.close()
-        client = HTTPConnection(host, port, timeout=5)
+        client = HTTPConnection(host, port, timeout=PATIENCE)
         client.request("GET", "/e/AT-Q1")
         resp = client.getresponse()
         resp.read()
