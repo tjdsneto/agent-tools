@@ -28,15 +28,6 @@ export function ClockIcon() {
 	)
 }
 
-export function BlockedIcon() {
-	return (
-		<Line>
-			<circle cx="8" cy="8" r="6" />
-			<path d="m3.9 3.9 8.2 8.2" />
-		</Line>
-	)
-}
-
 export function CopyIcon() {
 	return (
 		<Line>
@@ -68,6 +59,16 @@ export function DocumentIcon() {
 			<path d="M4 2h5l3.5 3.5V14H4Z" />
 			<path d="M6.5 8h3.5M6.5 11h3.5" />
 		</Line>
+	)
+}
+
+// One tick: the Inbox has the answer. Two: the session has it.
+export function Ticks({ both }: { both?: boolean }) {
+	return (
+		<svg viewBox="0 0 17 16" width="17" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+			<path d="M1.5 8.5 5 12 11.5 4.5" />
+			{both && <path d="M7.5 11 8.5 12 15 4.5" />}
+		</svg>
 	)
 }
 
