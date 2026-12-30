@@ -6,6 +6,7 @@ import threading
 import pytest
 
 from agent_inbox import frame, web
+from limits import PATIENCE
 
 BURST = 40
 
@@ -21,7 +22,7 @@ def test_a_burst_of_connections_is_queued_not_refused(make, path):
         # The server is not accepting yet, so every connection waits in the listen backlog.
         for _ in range(BURST):
             s = socket.socket()
-            s.settimeout(2)
+            s.settimeout(PATIENCE)
             try:
                 s.connect((host, port))
                 socks.append(s)
@@ -35,7 +36,7 @@ def test_a_burst_of_connections_is_queued_not_refused(make, path):
         answered = 0
         for s in socks:
             s.sendall(f"GET {path} HTTP/1.0\r\nHost: {host}:{port}\r\n\r\n".encode())
-            s.settimeout(10)
+            s.settimeout(PATIENCE)
             if s.recv(64).startswith(b"HTTP/1."):
                 answered += 1
         assert answered == BURST

@@ -12,6 +12,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from limits import BROWSER
 from topic_tree_helpers import ev, node, sess
 
 from agent_inbox import topic_graph, web
@@ -26,7 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
     probe = "(() => { const before = dirty, open = document.querySelectorAll('.tree details[open]').length; document.querySelector('.tree summary').click(); return {open, before, after: dirty}; })()"
     out = subprocess.run(
         ["node", str(HERE / "cdpshot.mjs"), str(Path(tmp) / "x.png"), path.as_uri(), "390", "844", "light"],
-        env={**os.environ, "PROBE": probe, "NOSHOT": "1"}, capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PROBE": probe, "NOSHOT": "1"}, capture_output=True, text=True, timeout=BROWSER,
     )
 print(out.stdout, out.stderr)
 line = next(l for l in out.stdout.splitlines() if l.startswith("PROBE"))

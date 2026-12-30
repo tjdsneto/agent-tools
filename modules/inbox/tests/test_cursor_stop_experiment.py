@@ -5,6 +5,7 @@ import runpy
 import subprocess
 
 import pytest
+from limits import PATIENCE
 
 stop = runpy.run_path(str(
 	Path(__file__).parents[1] / "experiments" / "cursor-stop" / "stop.py"
@@ -158,7 +159,7 @@ def test_hook_process_can_read_the_disposable_inbox(conn, inbox_db, tmp_path, mo
 		return subprocess.run(
 			[sys.executable, stop["__file__"]],
 			input=json.dumps({"conversation_id": "session-real-store", "status": "completed"}),
-			capture_output=True, text=True, timeout=5, check=True,
+			capture_output=True, text=True, timeout=PATIENCE, check=True,
 		)
 
 	first = hook()
@@ -201,7 +202,7 @@ def test_live_poll_no_answer_rearms(conn, inbox_db, tmp_path, monkeypatch):
 	result = subprocess.run(
 		[sys.executable, stop["__file__"]],
 		input=json.dumps({"conversation_id": "session-no-answer", "status": "completed"}),
-		capture_output=True, text=True, timeout=8, check=True,
+		capture_output=True, text=True, timeout=PATIENCE, check=True,
 	)
 	assert json.loads(result.stderr)["outcome"] == "rearm", result.stderr
 	assert json.loads(result.stdout) == {"followup_message": stop["REARM"]}

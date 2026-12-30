@@ -1193,11 +1193,11 @@ def test_a_refused_batch_still_offers_the_intent_filter(conn, http, fake_registr
 def test_a_batch_withdraw_does_not_wait_on_the_registry_per_entry(conn, http, fake_registry):
     ids = [_with_path(conn, fake_registry, [ROOT, PLAN], title=f"Q{n}")["id"] for n in range(3)]
     gate = threading.Event()
-    fake_registry.replies["topic-note"] = lambda *args: gate.wait(10)
+    fake_registry.replies["topic-note"] = lambda *args: gate.wait(PATIENCE)
     started = time.monotonic()
     status, _, _ = _post(http, "/batch", "action=withdraw&" + "&".join(f"id={i}" for i in ids))
     assert status == 303
-    assert time.monotonic() - started < 2 and not gate.is_set()
+    assert time.monotonic() - started < PATIENCE / 2 and not gate.is_set()
     assert all(store.get_entry(conn, i)["state"] == "withdrawn" for i in ids)
     gate.set()
     topics.drain()

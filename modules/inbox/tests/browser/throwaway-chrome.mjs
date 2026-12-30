@@ -15,7 +15,7 @@ const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/M
 // first two together.
 const START_LIMIT_MS = 60000; // for Chrome to start
 const WORK_LIMIT_MS = 150000; // for the driver to finish after that
-const WAIT_LIMIT_MS = 30000; // for one thing to show on the page
+export const WAIT_LIMIT_MS = 30000; // for one thing to show on the page
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -9,6 +9,7 @@ import pytest
 from agent_inbox import artifacts, clarity, cli, improve, serve, store, web
 from agent_inbox.errors import ConflictError, ValidationError
 from agent_inbox.validate import validate_request
+from limits import PATIENCE
 
 CHOICE = {
     "type": "choice",
@@ -40,14 +41,14 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def _get(base: str, path: str) -> tuple[int, str]:
-    with urllib.request.urlopen(f"{base}{path}") as resp:
+    with urllib.request.urlopen(f"{base}{path}", timeout=PATIENCE) as resp:
         return resp.status, resp.read().decode("utf-8")
 
 
 def _post(base: str, path: str, body: str = "") -> tuple[int, str | None, str]:
     req = urllib.request.Request(f"{base}{path}", data=body.encode(), method="POST")
     try:
-        with _OPENER.open(req) as resp:
+        with _OPENER.open(req, timeout=PATIENCE) as resp:
             return resp.status, resp.headers.get("Location"), resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         return exc.code, exc.headers.get("Location"), exc.read().decode("utf-8")
@@ -474,7 +475,7 @@ def test_start_crafter_applies_subprocess_response_to_selected_entry(conn, monke
 
     res = improve.request_improve(conn, eid)
     assert res["status"] == "running"
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + PATIENCE
     status = None
     while time.monotonic() < deadline:
         status = improve.advance_entry(conn, eid)

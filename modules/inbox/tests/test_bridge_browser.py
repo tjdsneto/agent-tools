@@ -12,6 +12,7 @@ import pytest
 
 from agent_inbox import frame, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "bridge.mjs"
@@ -67,7 +68,7 @@ def test_a_pick_from_the_frame_preselects_and_a_new_picture_keeps_the_answer(con
         assert caught["picked"] == "a"
         assert "Moved the choices" in caught["thread"]
         assert store.get_entry(conn, e["id"])["state"] == "open"
-        assert driver.wait(timeout=20) == 0
+        assert driver.wait(timeout=BROWSER) == 0
     finally:
         if driver.poll() is None:
             driver.terminate()

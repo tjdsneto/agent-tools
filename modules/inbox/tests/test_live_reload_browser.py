@@ -34,7 +34,6 @@ STILL = "<video></video>" + READER
 HELPERS = """
 	const frame = document.querySelector(".frame iframe"), toast = document.getElementById("stale");
 	const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-	const until = async (test) => { for (let i = 0; i < 100; i++) { if (await test()) return true; await sleep(50); } return false; };
 	const say = (test) => frame.contentWindow.postMessage({ test }, "*");
 	const clip = () => new Promise((resolve) => {
 		const heard = (e) => { if (e.data.test === "state") { removeEventListener("message", heard); resolve(e.data); } };

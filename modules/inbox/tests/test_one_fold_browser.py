@@ -25,7 +25,7 @@ FOLD_PROBE = """(async () => {
   const main = document.querySelector("main"), form = main.querySelector('form[action*="/answer"]');
   const before = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
   const frame = main.querySelector(".frame iframe");
-  for (let i = 0; i < 40 && frame && frame.getBoundingClientRect().height === 0; i++) await new Promise((r) => setTimeout(r, 100));
+  if (frame) await until(() => frame.getBoundingClientRect().height > 0);
   const folds = [...main.querySelectorAll("details")], fold = folds[0];
   const wasOpen = fold.open;
   const text = main.innerText;
@@ -38,7 +38,7 @@ FOLD_PROBE = """(async () => {
   };
   fold.open = true;
   const imgs = [...main.querySelectorAll("img")].filter((im) => !im.closest("dialog"));
-  for (let i = 0; i < 50 && !imgs.every((im) => im.complete && im.naturalWidth); i++) await new Promise((r) => setTimeout(r, 100));
+  await until(() => imgs.every((im) => im.complete && im.naturalWidth));
   out.images = imgs.map((im) => new URL(im.src).pathname.split("/").pop());
   out.lists = main.querySelectorAll(".gallery, .attachments, .unplaced").length;
   const width = (el) => { const s = getComputedStyle(el), r = el.getBoundingClientRect(); return { max: s.maxWidth, width: r.width }; };

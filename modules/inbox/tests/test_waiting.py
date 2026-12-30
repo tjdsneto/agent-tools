@@ -31,9 +31,9 @@ def test_answer_wakes_the_waiter_and_marks_delivered(conn):
     e = make_ask(conn)
     t = later(0.3, lambda c: store.answer(c, e["id"], "b", via="web"))
     started = time.monotonic()
-    ev = waiting.wait_for(e["id"], timeout=10, poll=30)
+    ev = waiting.wait_for(e["id"], timeout=PATIENCE, poll=PATIENCE)
     t.join()
-    assert time.monotonic() - started < 3, "woke by NOTIFY, not by the 30s poll"
+    assert time.monotonic() - started < PATIENCE / 2, "woke by NOTIFY, not by the poll"
     assert ev["event"] == "answer" and ev["value"] == "b" and ev["via"] == "web"
     got = store.get_entry(conn, e["id"])
     assert got["state"] == "delivered"
@@ -43,17 +43,17 @@ def test_answer_wakes_the_waiter_and_marks_delivered(conn):
 def test_answer_before_wait_returns_immediately(conn):
     e = make_ask(conn)
     store.answer(conn, e["id"], "a", via="cli")
-    assert waiting.wait_for(e["id"], timeout=5)["value"] == "a"
+    assert waiting.wait_for(e["id"], timeout=PATIENCE)["value"] == "a"
 
 
 def test_followup_returns_with_seq_then_wait_after_it(conn):
     e = make_ask(conn)
     t = later(0.2, lambda c: store.add_followup(c, e["id"], "why not C?", via="telegram"))
-    ev = waiting.wait_for(e["id"], timeout=10, poll=30)
+    ev = waiting.wait_for(e["id"], timeout=PATIENCE, poll=PATIENCE)
     t.join()
     assert ev["event"] == "followup" and ev["text"] == "why not C?"
     t = later(0.2, lambda c: store.answer(c, e["id"], "a", via="web"))
-    ev2 = waiting.wait_for(e["id"], after=ev["seq"], timeout=10, poll=30)
+    ev2 = waiting.wait_for(e["id"], after=ev["seq"], timeout=PATIENCE, poll=PATIENCE)
     t.join()
     assert ev2["event"] == "answer"
 
@@ -69,7 +69,7 @@ def test_timeout_switches_to_resume(conn):
 def test_withdrawn_entry_returns_its_state(conn):
     e = make_ask(conn)
     store.withdraw(conn, e["id"])
-    assert waiting.wait_for(e["id"], timeout=5)["event"] == "withdrawn"
+    assert waiting.wait_for(e["id"], timeout=PATIENCE)["event"] == "withdrawn"
 
 
 def test_waiter_pid_set_while_blocking(conn):

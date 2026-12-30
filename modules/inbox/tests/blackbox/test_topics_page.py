@@ -4,6 +4,7 @@ import re
 import urllib.request
 from datetime import datetime, timezone
 
+from limits import PATIENCE
 from topic_tree_helpers import nesting
 
 S1 = ["--type", "claude", "--session-id", "s1"]
@@ -12,7 +13,7 @@ CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "
 
 
 def page(base, path="/topics"):
-    with urllib.request.urlopen(base + path, timeout=10) as resp:
+    with urllib.request.urlopen(base + path, timeout=PATIENCE) as resp:
         assert resp.status == 200
         return resp.read().decode()
 

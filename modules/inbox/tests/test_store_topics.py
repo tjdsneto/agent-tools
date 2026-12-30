@@ -7,6 +7,7 @@ import pytest
 from agent_inbox import serve, store, topics
 from agent_inbox.errors import ValidationError
 from agent_inbox.validate import validate_request
+from limits import PATIENCE
 
 CHOICE = {"type": "choice", "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}
 PATH = [{"id": "tp-root", "title": "Ship it", "kind": "intent"}, {"id": "tp-plan", "title": "Plan", "kind": "topic"}]
@@ -114,7 +115,7 @@ def test_expiry_notes_closed(conn, fake_registry):
 def blocking_notes(fake_registry):
     """Every topic-note hangs until the returned gate opens, like a registry stuck at its timeout."""
     gate = threading.Event()
-    fake_registry.replies["topic-note"] = lambda *args: gate.wait(10)
+    fake_registry.replies["topic-note"] = lambda *args: gate.wait(PATIENCE)
     return gate
 
 
@@ -124,7 +125,7 @@ def test_an_expiry_pass_does_not_wait_on_the_registry_per_entry(conn, fake_regis
     gate = blocking_notes(fake_registry)
     started = time.monotonic()
     assert serve.expire_due(conn) == 3
-    assert time.monotonic() - started < 2 and not gate.is_set()
+    assert time.monotonic() - started < PATIENCE / 2 and not gate.is_set()
     gate.set()
     topics.drain()
     assert sorted(n[2] for n in fake_registry.notes() if n[0] == "closed") == sorted(f"--entry={i}" for i in ids)

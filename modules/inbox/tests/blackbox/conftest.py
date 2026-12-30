@@ -14,6 +14,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from limits import PATIENCE
 
 INBOX = Path(__file__).resolve().parents[2]
 REPO = INBOX.parents[1]
@@ -32,7 +33,7 @@ class Box:
     def data(self) -> Path:
         return self.root / "registry"
 
-    def agt(self, *args, stdin=None, env=None, timeout=60):
+    def agt(self, *args, stdin=None, env=None, timeout=PATIENCE):
         return subprocess.run(
             [str(AGT), *args], input=stdin, env=env or self.env, capture_output=True, text=True, timeout=timeout,
         )
@@ -104,10 +105,10 @@ def web(box):
         env=env, stdout=log, stderr=subprocess.STDOUT,
     )
     base = f"http://127.0.0.1:{port}"
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + PATIENCE
     while True:
         try:
-            urllib.request.urlopen(base + "/", timeout=2).close()
+            urllib.request.urlopen(base + "/", timeout=PATIENCE).close()
             break
         except OSError:
             if proc.poll() is not None or time.monotonic() > deadline:

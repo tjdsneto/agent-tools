@@ -223,7 +223,7 @@ def test_create_during_apply_waits_then_gets_new_id(conn, tmp_path, monkeypatch)
 
     def slow_backup(c):
         entered.set()
-        assert release.wait(10)
+        assert release.wait(PATIENCE)
         return Path("/tmp/agent-inbox-0167-fake-backup.sql")
 
     monkeypatch.setattr(migrate_ids, "backup", slow_backup)
@@ -238,7 +238,7 @@ def test_create_during_apply_waits_then_gets_new_id(conn, tmp_path, monkeypatch)
 
     worker = threading.Thread(target=run)
     worker.start()
-    assert entered.wait(10)
+    assert entered.wait(PATIENCE)
     created = {}
 
     def create():
@@ -257,8 +257,8 @@ def test_create_during_apply_waits_then_gets_new_id(conn, tmp_path, monkeypatch)
     assert creator.is_alive()
     assert "entry" not in created
     release.set()
-    worker.join(15)
-    creator.join(15)
+    worker.join(PATIENCE)
+    creator.join(PATIENCE)
     assert not worker.is_alive() and not creator.is_alive()
     assert applied["result"]["renumbered"] == 4
     assert created["entry"]["id"] == "at-q4"
