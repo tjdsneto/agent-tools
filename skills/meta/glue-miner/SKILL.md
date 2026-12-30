@@ -1,6 +1,6 @@
 ---
 name: glue-miner
-description: Mine Claude Code, Cursor, and Codex session transcripts for recurring glue code (inline python3 -c / heredoc scripts, scratch scripts, long jq/awk), commands that fail and get retried, and denials/hook errors — then judge which recurring groups deserve a new tool, a better existing tool, or a fixed instruction, and route each to an issue, the tray, or an app backlog. Use when Tiago says "mine my sessions", "what glue keeps getting written", "find tool opportunities", "glue report", "/glue-miner", or when Karen's plan mode finds an unreviewed weekly report.
+description: Mine Claude Code, Cursor, and Codex session transcripts for recurring glue code (inline python3 -c / heredoc scripts, scratch scripts, long jq/awk), commands that fail and get retried, and denials/hook errors — then judge which recurring groups deserve a new tool, a better existing tool, or a fixed instruction, and route each to an issue, the tray, or an app backlog. Use when Tiago says "mine my sessions", "what glue keeps getting written", "find tool opportunities", "glue report", "/glue-miner".
 user-invocable: true
 argument-hint: "[scan [--days N] | review [report-path]]"
 ---

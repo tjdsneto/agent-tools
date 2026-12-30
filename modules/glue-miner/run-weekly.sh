@@ -1,7 +1,7 @@
 #!/bin/bash
 # Scheduled by launchd/com.tjdsneto.glue-miner.plist (Mondays 07:30 local, plus RunAtLoad so a
 # missed Monday catches up on the next login/wake). Writes reports/<ISO-week>.md once per week;
-# the judgment pass happens later, interactively, via the glue-miner skill (Karen's plan mode).
+# the judgment pass happens later, by the tool-scout agent (Mondays 09:00).
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
