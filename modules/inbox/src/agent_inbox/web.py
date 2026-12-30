@@ -3915,17 +3915,17 @@ class InboxHandler(BaseHTTPRequestHandler):
 
     def _route(self, method: str) -> None:
         if not _authorized(self):
-            self._bytes(403, b"tailnet login required", "text/plain; charset=utf-8")
+            self._fail(403, "tailnet login required")
             return
         if not _same_site(self):
-            self._bytes(403, b"cross-site request refused", "text/plain; charset=utf-8")
+            self._fail(403, "cross-site request refused")
             return
         try:
             self._dispatch(method)
         except NotFoundError as exc:
-            self._bytes(404, _esc(exc).encode(), "text/plain; charset=utf-8")
+            self._fail(404, str(exc))
         except StoreError:
-            self._bytes(503, b"store unreachable", "text/plain; charset=utf-8")
+            self._fail(503, "store unreachable")
 
     def _dispatch(self, method: str) -> None:
         parsed = urlparse(self.path)
@@ -3942,7 +3942,10 @@ class InboxHandler(BaseHTTPRequestHandler):
                     "<p>Updating inbox entry ids.</p>\n",
                 )
                 return
-            self._bytes(503, b"inbox is updating entry ids", "text/plain; charset=utf-8")
+            self._fail(503, "inbox is updating entry ids")
+            return
+        if path.startswith("/api/"):
+            self._api(method, path, qs)
             return
         if method == "GET" and path in _ICONS:
             filename, content_type = _ICONS[path]
@@ -4028,6 +4031,21 @@ class InboxHandler(BaseHTTPRequestHandler):
             self._batch(qs)
             return
         self._bytes(404, b"not found", "text/plain; charset=utf-8")
+
+    def _api(self, method: str, path: str, qs: dict) -> None:
+        """The read-only JSON of the feed and of one entry (api.py). GET only, and no CORS header:
+        another origin's page can send the request and never read the answer."""
+        from agent_inbox import api
+        if method != "GET":
+            self._json(405, {"error": "read only"}, {"Allow": "GET"})
+            return
+        match = re.fullmatch(r"/api/e/([^/]+)", path)
+        if path == "/api/feed":
+            self._json(200, api.feed(qs, self.headers.get("Cookie")))
+        elif match:
+            self._json(200, api.entry(unquote(match.group(1)), self.headers.get("Host")))
+        else:
+            self._fail(404, "not found")
 
     def _artifact_text(self, entry_id: str, name: str) -> None:
         """Bounded UTF-8 text from the entry's stored artifacts only; never reads disk."""
@@ -4316,6 +4334,25 @@ class InboxHandler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", one)
         self.end_headers()
         self.wfile.write(payload)
+
+    def _fail(self, status: int, message: str) -> None:
+        """Why the request was refused: JSON on the JSON routes, plain text everywhere else."""
+        if urlparse(self.path).path.startswith("/api/"):
+            self._json(status, {"error": message})
+        else:
+            self._bytes(status, _esc(message).encode(), "text/plain; charset=utf-8")
+
+    def _json(self, status: int, payload: dict, headers: dict[str, str] | None = None) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
 
     def _html(self, status: int, page: str, cookie: str | list[str] | None = None) -> None:
         self._bytes(status, page.encode(), "text/html; charset=utf-8", cookie)
