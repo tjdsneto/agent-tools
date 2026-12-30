@@ -1,9 +1,8 @@
 import { useId } from 'react'
-import { BlockedIcon } from '../icons'
 import { Avatar, type Project } from './Avatar'
-import { Chip } from './Chip'
 import { CopyId } from './CopyId'
 import { SessionChip, type Session } from './SessionChip'
+import { StateChip } from './StateChip'
 import styles from './FeedRow.module.css'
 
 export type FeedRowProps = {
@@ -60,7 +59,7 @@ export function FeedRow({
 	const dead = trouble?.is === 'unanswerable'
 	// A suggestion for a question nobody can answer only invites a click.
 	const said = answer ? { by: 'You', text: answer } : suggested && !dead ? { by: 'Suggested', text: suggested } : null
-	const stands = urgent || trouble || said
+	const stands = urgent || (trouble && !dead) || said
 
 	return (
 		<li className={styles.row} data-current={current || undefined} data-selected={selected || undefined} data-dead={dead || undefined}>
@@ -79,6 +78,7 @@ export function FeedRow({
 								<span className="sr-only">Unread: </span>
 							</>
 						)}
+						{dead && <span className="sr-only">Can’t be answered: </span>}
 						{title}
 					</a>
 				</div>
@@ -87,22 +87,8 @@ export function FeedRow({
 				</time>
 				{stands && (
 					<div className={styles.stands}>
-						{urgent && <Chip tone="red">Urgent</Chip>}
-						{trouble?.is === 'held' && (
-							<Chip tone="amber" dot>
-								{trouble.until ? `Held until ~${trouble.until}` : 'Held'}
-							</Chip>
-						)}
-						{trouble?.is === 'not-delivered' && (
-							<Chip tone="red" dot>
-								Not delivered
-							</Chip>
-						)}
-						{dead && (
-							<Chip tone="grey" icon={<BlockedIcon />}>
-								Can’t be answered
-							</Chip>
-						)}
+						{urgent && <StateChip is="urgent" />}
+						{trouble && trouble.is !== 'unanswerable' && <StateChip {...trouble} />}
 						{said && (
 							<span className={styles.said} title={said.text}>
 								{said.by}: <b>{said.text}</b>

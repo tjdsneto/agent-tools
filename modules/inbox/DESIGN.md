@@ -648,11 +648,18 @@ Everything above describes the live pages. The components in `web/` follow it, e
 - **A row's parts keep one order:** the title and the date; where it stands (a chip, then "Suggested: …" or "You: …"); where it came from (project and who asked, session chip, id). A part with nothing to say is left out, and the others keep their order. The second line is as tall with words as with a chip, so rows whose titles take the same lines are the same height.
 - **On a phone** (a row up to 480px wide) the title takes the whole width and the date goes down to the last line, in the place of who asked. Up to 380px the project takes a line of its own, so its name is not cut.
 - **Session chip:** 24px tall, two icons: a person when someone was in the chat or a clock on autopilot, then the harness's mark. The words are its accessible name and its tooltip. It opens the session in the Agent Registry. A script has no session, so its chip is not a link.
-- **Can't be answered:** the row steps back (regular grey title, grey avatar) and carries a grey chip with a "no entry" icon in place of the suggestion.
+- **Can't be answered:** the row steps back: regular grey title, grey avatar, no suggestion. It has no chip (Tiago, 2026-12-30, once he had seen it with one); a screen reader hears "Can't be answered" before the title.
 - **Kind badge:** only in a list that mixes questions and reports. A speech bubble for a question, a page for a report.
 - **The open row** has a 3px blue bar on its left edge as well as the grey.
 - **Recommended** is a blue tint-and-ink tag right after the option's words.
 - **Comment** has a visible label, and says when it is optional. Its field's edge is dark enough to see (3:1); Field Stroke is not.
+- **A question answered in words** has one field, the answer. It has no comment under it: a second field asks him to split what he has to say.
+- **Approve and Revise** are side by side at every width, Approve in Action Blue. The comment comes first, because Revise needs it.
+- **What is missing** is said in red right under the field that needs it, and the focus goes to that field.
+- **While an answer is on its way,** the button he pressed says so and nothing can be changed. When it does not get there, a red notice over the button says why, and what he picked and typed stays.
+- **The answered card** says the answer in the words of the options (what he wrote, when it was Other), then where it is: one tick when the Inbox has it, two green ticks when the session has it, an amber chip when the session holds it, a red one when it was not delivered. For the last two it says what to do, and the buttons are inside the card.
+- **Send again** gives the same answer to the session once more. It is the first action of an answer that was not delivered, with Dismiss next to it.
+- **A question that can't be answered any more** has a grey panel in the place of the form, with Dismiss inside. It is not red: nothing failed, and there is nothing to fix.
 
 ## Do's and Don'ts
 

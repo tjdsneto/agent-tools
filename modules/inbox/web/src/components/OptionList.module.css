@@ -1,0 +1,63 @@
+.option {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	min-height: 52px;
+	padding: 14px 0;
+	border-bottom: 1px solid var(--line);
+	cursor: pointer;
+}
+
+.option:last-child {
+	border-bottom: 0;
+}
+
+.option input {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	margin: 2px 0;
+	accent-color: var(--accent);
+	cursor: inherit;
+	/* The send bar floats over the foot of a phone's screen. */
+	scroll-margin-bottom: 96px;
+}
+
+.option:has(:disabled) {
+	color: var(--mute);
+	cursor: not-allowed;
+}
+
+.words {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* The tag follows the option's own words, and drops under them when they fill the line. */
+.label {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+}
+
+.label em {
+	display: inline-flex;
+	align-items: center;
+	height: 24px;
+	padding: 0 10px;
+	border-radius: 12px;
+	background: var(--blue-t);
+	color: var(--blue-i);
+	font-size: var(--text-label);
+	font-style: normal;
+	font-weight: 600;
+}
+
+.words small {
+	display: block;
+	margin-top: 2px;
+	color: var(--mute);
+	font-size: var(--text-meta);
+}

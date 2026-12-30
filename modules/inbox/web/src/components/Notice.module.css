@@ -1,0 +1,16 @@
+.notice {
+	margin: 0;
+	padding: 12px 14px;
+	border-radius: var(--radius-panel);
+	overflow-wrap: anywhere;
+}
+
+.amber {
+	background: var(--amber-t);
+	color: var(--amber-i);
+}
+
+.red {
+	background: var(--red-t);
+	color: var(--red-i);
+}

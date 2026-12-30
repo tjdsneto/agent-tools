@@ -48,7 +48,8 @@ export const NotDelivered: Story = { args: { ...queueOrder, onSelectedChange: fn
 export const CannotBeAnswered: Story = {
 	render: () => <List rows={[followUps, paperSupplier, outOfPrint]} />,
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText('Can’t be answered')).toBeVisible()
+		// Seen, it is grey and has no suggestion. Heard, it says so.
+		await expect(canvas.getByRole('link', { name: `Can’t be answered: ${paperSupplier.title}` })).toBeVisible()
 		await expect(canvas.queryByText('Northern Mills')).toBeNull()
 	},
 }
@@ -154,7 +155,7 @@ export const PhoneWidths: Story = {
 	},
 }
 
-// Rows whose titles take the same lines are as tall as each other, whatever they carry.
+// Rows whose titles take the same lines are as tall as each other, whatever the second line carries.
 export const SameHeight: Story = {
 	render: () => (
 		<List
@@ -163,7 +164,6 @@ export const SameHeight: Story = {
 				{ ...outOfPrint, urgent: true },
 				{ ...followUps, trouble: { is: 'held', until: '14:30' } },
 				{ ...outOfPrint, id: 'bk-q21', suggested: undefined, answer: 'Show them, marked', trouble: { is: 'not-delivered' } },
-				{ ...followUps, id: 'bk-q15', trouble: { is: 'unanswerable' } },
 			]}
 		/>
 	),

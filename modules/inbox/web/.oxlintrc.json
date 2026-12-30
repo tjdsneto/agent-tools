@@ -4,5 +4,35 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/components/**"],
+      "excludeFiles": ["**/*.stories.tsx", "**/*.test.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["*", "!react", "!./*", "!../icons"],
+                "message": "A component gets plain values and says what the person did. The page brings the data, the address and the store."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          { "name": "fetch", "message": "The page talks to the Inbox. A component says what the person did." },
+          { "name": "XMLHttpRequest", "message": "The page talks to the Inbox. A component says what the person did." },
+          { "name": "EventSource", "message": "The page listens to the Inbox and hands the news down." },
+          { "name": "WebSocket", "message": "The page listens to the Inbox and hands the news down." },
+          { "name": "location", "message": "The page reads the address. A link comes in ready." },
+          { "name": "history", "message": "The page changes the address. A component says what the person did." },
+          { "name": "localStorage", "message": "The page keeps what has to last." },
+          { "name": "sessionStorage", "message": "The page keeps what has to last." }
+        ]
+      }
+    }
+  ]
 }

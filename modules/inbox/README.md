@@ -183,7 +183,7 @@ The new pages are being built in React in `web/`. No page there is served yet: t
 
 `npm test` opens each story at 390 and 1280 px, light and dark. It fails, naming the story, when one throws, when its own check fails, when axe finds an accessibility problem, or when the page scrolls sideways. It needs the Chromium of the Playwright version in `package.json` (`npx playwright install chromium` when it is missing).
 
-**A component** gets plain values and says what the person did (`onAnswer`, `onSelectedChange`). It does not fetch, and does not know the store or the address. It lives in `web/src/components/`, with its stories beside it, one for each state it can be in and for the hard cases: a very long text, nothing, many. Colours and sizes come from `web/src/theme.css` by name. Where the look differs from the live pages is in `DESIGN.md`, under "The React version".
+**A component** gets plain values and says what the person did (`onAnswer`, `onSelectedChange`). It does not fetch, and does not know the store or the address: `npm run lint` fails, naming the component, when it imports anything but React, another component or an icon, or uses `fetch`, the address or the browser's storage. It lives in `web/src/components/`, with its stories beside it, one for each state it can be in and for the hard cases: a very long text, nothing, many. Colours and sizes come from `web/src/theme.css` by name. Where the look differs from the live pages is in `DESIGN.md`, under "The React version".
 
 **Every entry in a story is made up.** This repository is public. No real question, answer, title or session id goes into it.
 

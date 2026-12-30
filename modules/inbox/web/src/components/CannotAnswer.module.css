@@ -1,0 +1,43 @@
+.panel {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 16px;
+	padding: 14px 16px;
+	border-radius: var(--radius-panel);
+	background: var(--surf);
+}
+
+/* Beside the button when both fit, above it on a phone. */
+.words {
+	flex: 1 1 320px;
+}
+
+.words h2 {
+	margin: 0;
+	font-size: var(--text-body);
+	font-weight: 600;
+	text-wrap: balance;
+}
+
+.words p {
+	margin: 2px 0 0;
+	color: var(--mute);
+}
+
+.panel > p {
+	flex: 1 0 100%;
+}
+
+/* An error comes over the button, as in the form. Where the button is on the right it goes under both. */
+@media (min-width: 760px) {
+	.panel > p {
+		order: 1;
+	}
+}
+
+@media (max-width: 759px) {
+	.panel > button {
+		flex: 1 0 100%;
+	}
+}

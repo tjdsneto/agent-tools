@@ -1,0 +1,120 @@
+.form,
+.form fieldset {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
+}
+
+.form fieldset {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.form legend {
+	padding: 0;
+	font-size: var(--text-heading);
+	font-weight: 650;
+	line-height: 1.35;
+}
+
+.form fieldset:disabled {
+	cursor: not-allowed;
+}
+
+.form fieldset:disabled legend,
+.form fieldset:disabled .words label {
+	color: var(--mute);
+}
+
+.words {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px 8px;
+}
+
+.words label {
+	font-weight: 600;
+}
+
+/* The options bring their own room under the heading. */
+legend + .words {
+	margin-top: 10px;
+}
+
+.hint {
+	color: var(--mute);
+	font-size: var(--text-meta);
+}
+
+.field {
+	flex: 1 0 100%;
+	width: 100%;
+	min-height: 48px;
+	padding: 12px 14px;
+	border: 1px solid light-dark(#868d99, #6b7280);
+	border-radius: var(--radius-control);
+	background: var(--bg);
+	color: var(--ink);
+	font: inherit;
+	scroll-margin-bottom: 96px;
+}
+
+textarea.field {
+	min-height: 72px;
+	max-height: 60vh;
+	resize: vertical;
+	field-sizing: content;
+}
+
+/* The answer itself gets more room than a comment. */
+legend + .words textarea.field[aria-required] {
+	min-height: 112px;
+}
+
+.field:focus-visible {
+	border-color: var(--link);
+	outline-offset: -1px;
+}
+
+.field[aria-invalid] {
+	border-color: var(--red-d);
+}
+
+.field:disabled {
+	background: var(--surf);
+	cursor: not-allowed;
+}
+
+.error {
+	flex-basis: 100%;
+	margin: 0;
+	color: var(--red-i);
+	font-size: var(--text-meta);
+	font-weight: 600;
+	scroll-margin-bottom: 96px;
+}
+
+.send {
+	display: flex;
+	gap: 8px;
+}
+
+.send button {
+	flex: 1;
+	min-height: 50px;
+}
+
+/* On a phone the buttons stay in reach while the options scroll. */
+@media (max-width: 759px) {
+	.send {
+		position: sticky;
+		bottom: 0;
+		margin: 0 calc(-1 * var(--gutter));
+		padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom));
+		border-top: 1px solid var(--line);
+		background: var(--bg);
+	}
+}
