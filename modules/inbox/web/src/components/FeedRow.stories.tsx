@@ -1,0 +1,156 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { useState } from 'react'
+import { expect, fn, userEvent, within } from 'storybook/test'
+import { followUps, importReport, nightlyImport, outOfPrint, paperSupplier, queueOrder, stationNames, toAnswer } from '../stories/madeUp'
+import { FeedRow, type FeedRowProps } from './FeedRow'
+
+const meta = {
+	component: FeedRow,
+	args: { ...nightlyImport, onSelectedChange: fn() },
+	decorators: [
+		(Story) => (
+			<ul style={{ margin: '0 calc(-1 * var(--gutter))', padding: 0 }}>
+				<Story />
+			</ul>
+		),
+	],
+} satisfies Meta<typeof FeedRow>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+function List({ rows }: { rows: FeedRowProps[] }) {
+	const [picked, setPicked] = useState<string[]>([])
+	return rows.map((row) => (
+		<FeedRow
+			key={row.id}
+			{...row}
+			selected={picked.includes(row.id)}
+			onSelectedChange={(on) => setPicked((ids) => (on ? [...ids, row.id] : ids.filter((id) => id !== row.id)))}
+		/>
+	))
+}
+
+export const Open: Story = {}
+
+// To answer: every row is a question, so no row says so.
+export const ToAnswer: Story = { render: () => <List rows={toAnswer} /> }
+
+export const NothingSuggested: Story = { args: { ...stationNames, onSelectedChange: fn() } }
+
+export const Urgent: Story = { args: { urgent: true } }
+
+export const Held: Story = { args: { trouble: { is: 'held', until: '14:30' } } }
+
+export const NotDelivered: Story = { args: { ...queueOrder, onSelectedChange: fn() } }
+
+// Between two that can be answered, to see how far it stands back.
+export const CannotBeAnswered: Story = {
+	render: () => <List rows={[followUps, paperSupplier, outOfPrint]} />,
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText('Can’t be answered')).toBeVisible()
+		await expect(canvas.queryByText('Northern Mills')).toBeNull()
+	},
+}
+
+export const Answered: Story = { args: { suggested: undefined, answer: 'Skip the rows it already has' } }
+
+export const OpenedBesideTheList: Story = {
+	render: () => <List rows={[outOfPrint, { ...nightlyImport, current: true }, followUps]} />,
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole('link', { current: 'page' })).toHaveTextContent(nightlyImport.title)
+	},
+}
+
+export const Selected: Story = { args: { selected: true } }
+
+export const UnreadReport: Story = { args: { ...importReport, onSelectedChange: fn() } }
+
+export const ReadReport: Story = { args: { ...importReport, unread: false, onSelectedChange: fn() } }
+
+// Done holds both kinds, so each row says which it is.
+export const Mixed: Story = {
+	render: () => (
+		<List
+			rows={[
+				{ ...importReport, unread: false, mixed: true },
+				{ ...outOfPrint, suggested: undefined, answer: 'Show them, marked', mixed: true },
+				{ ...paperSupplier, mixed: true },
+			]}
+		/>
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getAllByRole('img', { name: 'Question' })).toHaveLength(2)
+		await expect(canvas.getByRole('img', { name: 'Report' })).toBeVisible()
+	},
+}
+
+export const NotPickable: Story = { args: { onSelectedChange: undefined } }
+
+export const LongWords: Story = {
+	args: {
+		urgent: true,
+		trouble: { is: 'held', until: '14:30' },
+		title: 'Should the cooperative-weather-station-registration-confirmation-message keep the old wording for the stations that joined before the move, or change for everyone at once?',
+		project: { name: 'cooperative-weather-station-network', initials: 'Co' },
+		asker: 'catalogue-and-translations-reviewer on 1140',
+		suggested: 'Change it for everyone at once, and tell the older stations by e-mail a week before it happens',
+		when: 'Nov 22, 2025',
+	},
+}
+
+export const Emoji: Story = { args: { project: { name: 'weather-app', initials: 'W', emoji: '⛅' } } }
+
+// Tab goes through the parts in the order they are read, and each does one thing.
+export const Keyboard: Story = {
+	play: async ({ canvas, args }) => {
+		await userEvent.tab()
+		await expect(canvas.getByRole('checkbox', { name: 'Select wx-q31' })).toHaveFocus()
+		await userEvent.keyboard(' ')
+		await expect(args.onSelectedChange).toHaveBeenCalledWith(true)
+		await userEvent.tab()
+		await expect(canvas.getByRole('link', { name: nightlyImport.title })).toHaveFocus()
+		await userEvent.tab()
+		await expect(canvas.getByRole('link', { name: 'Autopilot, Claude Code: open the session in the Agent Registry' })).toHaveFocus()
+		await userEvent.tab()
+		await expect(canvas.getByRole('button', { name: 'Copy wx-q31' })).toHaveFocus()
+	},
+}
+
+// The link covers the row, except where something else can be pressed.
+export const WhatAPressReaches: Story = {
+	play: async ({ canvas, canvasElement }) => {
+		const reached = (element: Element) => {
+			const box = element.getBoundingClientRect()
+			return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+		}
+		const title = canvas.getByRole('link', { name: nightlyImport.title })
+		await expect(reached(canvas.getByText('Dec 14'))).toBe(title)
+		await expect(reached(canvas.getByText(/Suggested/))).toBe(title)
+		await expect(reached(canvas.getByText(/weather-app/))).toBe(title)
+		const controls = within(canvasElement)
+		for (const control of [controls.getByRole('checkbox'), controls.getByRole('button'), controls.getByRole('link', { name: /Registry/ })]) {
+			const hit = reached(control)
+			await expect(control === hit || control.contains(hit)).toBe(true)
+		}
+	},
+}
+
+// Rows whose titles take the same lines are as tall as each other, whatever they carry.
+export const SameHeight: Story = {
+	render: () => (
+		<List
+			rows={[
+				nightlyImport,
+				{ ...outOfPrint, urgent: true },
+				{ ...followUps, trouble: { is: 'held', until: '14:30' } },
+				{ ...outOfPrint, id: 'bk-q21', suggested: undefined, answer: 'Show them, marked', trouble: { is: 'not-delivered' } },
+				{ ...followUps, id: 'bk-q15', trouble: { is: 'unanswerable' } },
+			]}
+		/>
+	),
+	play: async ({ canvas }) => {
+		const heights = canvas.getAllByRole('listitem').map((row) => row.getBoundingClientRect().height)
+		await expect(new Set(heights).size, `heights: ${heights.join(', ')}`).toBe(1)
+	},
+}

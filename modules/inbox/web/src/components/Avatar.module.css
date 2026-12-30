@@ -1,0 +1,53 @@
+.avatar {
+	position: relative;
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	background: var(--grey-t);
+	color: var(--grey-i);
+	font-size: 16px;
+	font-weight: 650;
+	line-height: 1;
+}
+
+.avatar img {
+	width: 100%;
+	height: 100%;
+	border-radius: 50%;
+	object-fit: cover;
+}
+
+.faded {
+	box-shadow: inset 0 0 0 1px var(--field);
+}
+
+.faded img {
+	filter: grayscale(1);
+	opacity: 0.55;
+}
+
+/* The ring takes the colour of the row behind it. */
+.kind {
+	position: absolute;
+	right: -4px;
+	bottom: -4px;
+	display: grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px var(--row, var(--bg));
+	color: #ffffff;
+	font-size: 12px;
+}
+
+.question {
+	background: var(--accent);
+}
+
+.report {
+	background: light-dark(#4b5563, #6b7280);
+}

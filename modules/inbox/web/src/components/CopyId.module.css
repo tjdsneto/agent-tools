@@ -1,0 +1,41 @@
+.copy {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 5px;
+	height: 26px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--mute);
+	font: 13px / 1.2 var(--mono);
+	cursor: pointer;
+}
+
+/* The target is 44 px tall; the button is not. */
+.copy::after {
+	content: '';
+	position: absolute;
+	inset: -9px 0;
+}
+
+.copy:hover {
+	background: rgb(127 127 127 / 0.14);
+	color: var(--ink);
+}
+
+.id {
+	white-space: nowrap;
+}
+
+.icon,
+.done {
+	display: inline-flex;
+	font-size: 14px;
+}
+
+.done {
+	color: var(--green-i);
+}

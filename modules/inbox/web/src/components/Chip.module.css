@@ -1,0 +1,60 @@
+.chip {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	padding: 0 10px;
+	border-radius: var(--radius-chip);
+	font-size: var(--text-label);
+	font-weight: 600;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.dot {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+/* The grey tint is also the fill of a row under the pointer, so it keeps an edge. */
+.grey {
+	background: var(--grey-t);
+	color: var(--grey-i);
+	box-shadow: inset 0 0 0 1px var(--field);
+}
+
+.blue {
+	background: var(--blue-t);
+	color: var(--blue-i);
+}
+
+.green {
+	background: var(--green-t);
+	color: var(--green-i);
+}
+
+.green .dot {
+	background: var(--green-d);
+}
+
+.amber {
+	background: var(--amber-t);
+	color: var(--amber-i);
+}
+
+.amber .dot {
+	background: var(--amber-d);
+}
+
+.red {
+	background: var(--red-t);
+	color: var(--red-i);
+}
+
+.red .dot {
+	background: var(--red-d);
+}

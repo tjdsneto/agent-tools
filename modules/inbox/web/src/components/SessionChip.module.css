@@ -1,0 +1,28 @@
+.chip {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	height: 24px;
+	padding: 0 8px;
+	border: 1px solid var(--field);
+	border-radius: 12px;
+	background: var(--bg);
+	color: var(--grey-i);
+	font-size: 14px;
+	line-height: 1;
+	text-decoration: none;
+}
+
+/* The target is 44 px tall; the chip is not. */
+.link::after {
+	content: '';
+	position: absolute;
+	inset: -11px -5px;
+}
+
+.link:hover {
+	border-color: var(--link);
+	color: var(--link);
+}

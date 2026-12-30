@@ -1,0 +1,220 @@
+.row {
+	--row: var(--bg);
+	position: relative;
+	display: flex;
+	list-style: none;
+	border-bottom: 1px solid var(--line);
+	background: var(--row);
+	container-type: inline-size;
+}
+
+.row:hover {
+	--row: var(--surf);
+}
+
+.row[data-selected] {
+	--row: color-mix(in srgb, var(--accent) 9%, var(--bg));
+}
+
+/* The open entry keeps its grey under the pointer and while it is picked. */
+.row[data-current] {
+	--row: var(--line);
+}
+
+.row[data-current]::before {
+	content: '';
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 3px;
+	background: var(--link);
+}
+
+.pick {
+	position: relative;
+	z-index: 1;
+	display: grid;
+	flex: none;
+	place-items: center;
+	align-self: start;
+	width: 44px;
+	height: 44px;
+	margin-top: 10px;
+	padding-left: 8px;
+	cursor: pointer;
+}
+
+.pick input {
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--accent);
+	cursor: inherit;
+}
+
+.body {
+	flex: 1;
+	min-width: 0;
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr) auto;
+	grid-template-areas:
+		'avatar title when'
+		'avatar stands stands'
+		'avatar origin origin';
+	column-gap: 12px;
+	padding: 12px 16px 8px 4px;
+}
+
+.body:first-child {
+	padding-left: 16px;
+}
+
+.body > :first-child {
+	grid-area: avatar;
+	align-self: start;
+}
+
+.title {
+	grid-area: title;
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	font-weight: 600;
+	line-height: 22px;
+	overflow-wrap: anywhere;
+}
+
+.title a {
+	color: inherit;
+	text-decoration: none;
+}
+
+/* The whole row opens the entry. What can be pressed on its own sits above this. */
+.title a::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+}
+
+.title a:focus-visible {
+	outline: none;
+}
+
+.title a:focus-visible::after {
+	outline: 2px solid var(--link);
+	outline-offset: -2px;
+}
+
+.unread {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin: 0 8px 2px 0;
+	border-radius: 50%;
+	background: var(--link);
+}
+
+.when {
+	grid-area: when;
+	color: var(--mute);
+	font-size: var(--text-label);
+	font-variant-numeric: tabular-nums;
+	line-height: 22px;
+	white-space: nowrap;
+}
+
+/* As tall with words as with a chip, so rows keep one height. */
+.stands {
+	grid-area: stands;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	height: 26px;
+	margin-top: 4px;
+}
+
+.said {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--mute);
+	font-size: var(--text-meta);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.said b {
+	color: var(--ink);
+	font-weight: 400;
+}
+
+.origin {
+	grid-area: origin;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	min-height: 26px;
+	margin-top: 4px;
+	color: var(--mute);
+	font-size: var(--text-label);
+}
+
+.asker {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.origin > :not(.asker) {
+	z-index: 1;
+}
+
+/* Nothing to do here any more: the row steps back, and its chip says why. */
+.row[data-dead] .title {
+	color: var(--mute);
+	font-weight: 400;
+}
+
+/* On a phone the title takes the whole width, so it is read to its end: the date goes down to the
+   last line, in the room of who asked, which the entry's own page says. */
+@container (max-width: 420px) {
+	.body {
+		grid-template-areas:
+			'avatar title title'
+			'avatar stands stands'
+			'avatar origin when';
+	}
+
+	.when {
+		align-self: end;
+		line-height: 26px;
+	}
+
+	.who {
+		display: none;
+	}
+
+	/* The id's button has its own room on both sides. */
+	.origin {
+		gap: 4px;
+		margin-right: -6px;
+	}
+}
+
+/* On the narrowest ones the project takes a line of its own. */
+@container (max-width: 340px) {
+	.origin {
+		flex-wrap: wrap;
+		row-gap: 2px;
+	}
+
+	.asker {
+		flex-basis: 100%;
+	}
+
+	.stands {
+		gap: 4px;
+	}
+}
