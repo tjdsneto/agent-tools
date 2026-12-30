@@ -270,7 +270,7 @@ def _shell(body: str) -> dict:
         "title": re.search(r'<h1 class="title">(.*?)</h1>', body, re.S).group(1),
         "pane": '<nav class="pane" id="inbox-pane"' in body,
         "current": re.findall(r'<nav class="etabs" aria-label="Entry views">.*?</nav>', body, re.S),
-        "body": re.search(r"<body([^>]*)>", body).group(1),
+        "body": re.search(r'<body( class="[^"]*")', body).group(1),
     }
 
 

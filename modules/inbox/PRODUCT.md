@@ -25,7 +25,7 @@ It is not a chat and not a task manager. Every entry is either an ask (a typed q
 - Answer controls: choice (one of the asker's options, one may be recommended; the page adds Other, a comment is required to send it, and a comment with no option selected is that same reply), multi (several), text (short or long), approve (approve or revise with a reason).
 - Entry states: open, answered, delivered, undelivered, expired, withdrawn, superseded for asks; unread, read, archived for posts.
 - Reachability per open ask: live, resumable, held (with the time it becomes answerable), unreachable. A held or unreachable ask cannot be answered yet; unreachable offers Dismiss as its only action (withdraws the question).
-- The page reloads itself whenever any entry changes (server-sent events).
+- The feed reloads itself whenever any entry changes (server-sent events that name the entry). An entry page reloads itself only when its own entry changes, and offers the reload instead once he has typed, played a clip or used the frame; another entry's change refreshes its list in place.
 - Served from the Mac on 127.0.0.1 and over Tailscale HTTPS to his devices only.
 
 ## Capabilities and Constraints

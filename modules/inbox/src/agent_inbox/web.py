@@ -845,17 +845,21 @@ dialog.viewer.is-image {{ width: min(1400px, calc(100vw - 24px)); max-height: ca
 <body{body}>
 """
 
-# A reload on every store change used to wipe a half-typed answer. Once the
-# visitor has touched a field the page offers the reload instead of forcing it.
+# A reload on every store change used to wipe a half-typed answer, and to start a paused video again.
+# An entry page reloads only for its own entry's change, and once the visitor has touched a field, played
+# something or used the frame it offers that reload instead of forcing it. Another entry's change only
+# refreshes, in place, what the page shows of the others.
 # Opening an unread post marks it read, which is a store change: the page being
 # left must stop listening first, or its reload cancels the navigation.
 _SCRIPT = """<p id="stale" role="status" hidden>This page changed. <a href="">Reload</a></p>
 <span id="copy-status" class="sr-only" role="status"></span>
 <script>
 const es = new EventSource("/events");
-let open = false, dirty = false, leaving = false;
+let open = false, dirty = false, leaving = false, frameUsed = false;
 document.documentElement.classList.add("js");
 document.addEventListener("input", () => { dirty = true; });
+// A clip in the text, played or moved: a reload would put it back at its start. Media events do not bubble.
+["play", "seeking"].forEach((type) => document.addEventListener(type, () => { dirty = true; }, true));
 // Toggling a Topics branch or Runs group counts as touching the page: a reload would fold it back.
 // A click, not the toggle event: the browser fires toggle for every open branch on load. Enter and Space click too.
 document.addEventListener("click", (e) => { if (e.target.closest(".tree summary, .activity-group summary")) dirty = true; });
@@ -1060,13 +1064,15 @@ if (viewerDialog) {
     openArtifact(link.dataset.artifact, link.getAttribute("href"), Number.isFinite(size) ? size : NaN);
   });
 }
+// The posts that leave the page for the next entry, or come back to this one.
+const ENTRY_POST = /\\/e\\/[^/?]+\\/(answer|followup|dismiss|review|improve)/;
 document.querySelectorAll("form").forEach((form) => {
   form.addEventListener("submit", (e) => {
     const btn = e.submitter;
     // A button that withdraws a live question asks first; a no stops the post.
     if (btn && btn.dataset.confirm && !confirm(btn.dataset.confirm)) { e.preventDefault(); return; }
     const action = (btn && btn.getAttribute("formaction")) || form.getAttribute("action") || "";
-    if (!/\\/e\\/[^/?]+\\/(answer|followup|dismiss|review|improve)/.test(action)) return;
+    if (!ENTRY_POST.test(action)) return;
     if (form.dataset.sending) { e.preventDefault(); return; }
     form.dataset.sending = "1";
     leaving = true;
@@ -1206,14 +1212,21 @@ function reloadFrame(src) {
   watchFrame();
 }
 watchFrame();
+async function fetchPage() {
+  try {
+    const res = await fetch(location.href);
+    return res.ok ? new DOMParser().parseFromString(await res.text(), "text/html") : null;
+  } catch (e) { return null; }
+}
 // A touched page keeps its fields, but the agent's picture and the conversation still catch up:
-// a newer picture has a new src, swapped into the same frame.
+// a newer picture has a new src, swapped into the same frame. A frame he has used keeps its page, or a
+// video he paused would start again: the toast offers the newer one.
 async function catchUp() {
   if (!frame && !document.querySelector(".thread")) return;
-  let page;
-  try { page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html"); } catch (e) { return; }
+  const page = await fetchPage();
+  if (!page) return;
   const src = page.querySelector(".frame iframe");
-  if (frame && src && src.getAttribute("src") !== frame.getAttribute("src")) {
+  if (frame && !frameUsed && src && src.getAttribute("src") !== frame.getAttribute("src")) {
     if (src.dataset.images) frame.dataset.images = src.dataset.images;
     const fail = src.parentElement.querySelector(".frame-fail");
     if (fail && frameFail) frameFail.innerHTML = fail.innerHTML;
@@ -1225,7 +1238,51 @@ async function catchUp() {
   // A first reply goes where the server puts the thread: after the form.
   else if (next && form) form.after(next);
 }
+// What an entry page shows of the other entries, and where a part it did not have yet goes.
+const AROUND = {
+  ".bar .tabs": null,
+  ".bar a.step": null,
+  "#inbox-pane .list": null,
+  "main .notice.blocker": (el) => { const form = document.querySelector('form[action*="/answer"]'); if (form) form.before(el); },
+  "main .ontopic": (el) => document.querySelector("main").append(el),
+};
+// Another entry changed: refresh those parts, one fetch at a time, so a burst of changes is one or two.
+let aroundBusy = false, aroundAgain = false;
+async function catchUpAround() {
+  aroundAgain = true;
+  if (aroundBusy) return;
+  aroundBusy = true;
+  while (aroundAgain && !leaving) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    aroundAgain = false;
+    const page = await fetchPage();
+    if (!page || leaving) continue;
+    // Read before the swap below takes Next out of the fetched page.
+    const step = page.querySelector(".bar a.step[rel=next]");
+    const nextId = step && decodeURIComponent(new URL(step.getAttribute("href"), location.href).pathname.split("/")[2]);
+    for (const [part, place] of Object.entries(AROUND)) {
+      const now = document.querySelector(part), next = page.querySelector(part);
+      // The row the keyboard is on stays until it moves on.
+      if (now && now.contains(document.activeElement)) continue;
+      if (now && next) now.replaceWith(next);
+      else if (now) now.remove();
+      else if (next && place) place(next);
+    }
+    // The forms carry the entry an answer goes on to: the one Next shows.
+    document.querySelectorAll("form[action], [formaction]").forEach((el) => {
+      const attr = el.hasAttribute("formaction") ? "formaction" : "action", to = new URL(el.getAttribute(attr), location.href);
+      if (!ENTRY_POST.test(to.pathname)) return;
+      if (nextId) to.searchParams.set("next", nextId);
+      else to.searchParams.delete("next");
+      el.setAttribute(attr, to.pathname + to.search);
+    });
+  }
+  aroundBusy = false;
+}
 if (frame) {
+  // The frame says when it is used. A press inside a hosted player in it is heard by neither page, but it
+  // takes the focus from this one.
+  addEventListener("blur", () => { if (document.activeElement === frame) frameUsed = true; });
   // The picture shows a new screen: open it at its top, under the header. The framed page cannot do this
   // itself in iPhone Safari, which ignores its scrollIntoView(). The new screen's height arrives just after
   // the message, and a page too short to scroll that far a moment ago may now reach, so that height scrolls
@@ -1247,6 +1304,10 @@ if (frame) {
     if (e.data.inbox === "top") {
       topAsked = performance.now();
       toTop();
+      return;
+    }
+    if (e.data.inbox === "used") {
+      frameUsed = true;
       return;
     }
     // Only an image this entry has: the page builds the address itself, never from the frame's message.
@@ -1275,10 +1336,14 @@ if (frame) {
 }
 // A diff under review is never reloaded under its reader: the Changes tab always offers the reload.
 const reading = document.body.classList.contains("chg-tab");
-es.onmessage = () => {
+// The entry this page shows; none on the feed, which lists them all and reloads for any.
+const entryId = document.body.dataset.entry;
+es.onmessage = (e) => {
   if (leaving) return;
   if (!open) { open = true; return; }
-  if (dirty || reading || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open], .entry-fold[open]")) {
+  // A change names its entry. "refresh" is the stream starting again: what changed meanwhile is not known.
+  if (entryId && e.data && e.data !== "refresh" && e.data !== entryId) { catchUpAround(); return; }
+  if (dirty || frameUsed || reading || (filt && filt.open) || (more && more.open) || (impMenu && !impMenu.hidden) || document.querySelector("dialog[open], .entry-fold[open]")) {
     document.getElementById("stale").hidden = false;
     catchUp();
     return;
@@ -3234,6 +3299,7 @@ def _entry_page(
     if tab == "changes":
         # The Changes tab gives the diff the width: the list starts hidden (the pane script keeps that per tab).
         body = ' class="entry split chg-tab pane-collapsed"' if sidebar is not None else ' class="entry chg-tab"'
+    body += f' data-entry="{eid}"'
     base = f"/e/{quote(entry['id'])}"
     delivery = entry.get("delivery") or {}
     # Unreachable and undelivered questions get a full-width Dismiss below; everything else still in the feed
@@ -4043,6 +4109,7 @@ class InboxHandler(BaseHTTPRequestHandler):
         self._redirect("/" + _vq(view))
 
     def _events(self) -> None:
+        """One message when the stream is up ("refresh"), then the id of each entry that changes."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -4054,8 +4121,9 @@ class InboxHandler(BaseHTTPRequestHandler):
             self.wfile.write(b"data: refresh\n\n")
             self.wfile.flush()
             while True:
-                for _note in conn.notifies(timeout=25, stop_after=1):
-                    self.wfile.write(b"data: refresh\n\n")
+                for note in conn.notifies(timeout=25, stop_after=1):
+                    # The id lets an entry page tell its own change from another entry's.
+                    self.wfile.write(f"data: {json.loads(note.payload)['id']}\n\n".encode())
                     self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
