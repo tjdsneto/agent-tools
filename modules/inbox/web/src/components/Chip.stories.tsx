@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { BlockedIcon } from '../icons'
 import { Chip } from './Chip'
 
 const meta = {
@@ -26,9 +25,7 @@ export const EveryTone: Story = {
 				Delivered
 			</Chip>
 			<Chip tone="blue">Unread</Chip>
-			<Chip tone="grey" icon={<BlockedIcon />}>
-				Can’t be answered
-			</Chip>
+			<Chip tone="grey">Expired</Chip>
 		</div>
 	),
 }

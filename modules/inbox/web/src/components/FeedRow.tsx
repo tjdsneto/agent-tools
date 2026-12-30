@@ -1,8 +1,8 @@
 import { useId } from 'react'
 import { Avatar, type Project } from './Avatar'
-import { Chip } from './Chip'
 import { CopyId } from './CopyId'
 import { SessionChip, type Session } from './SessionChip'
+import { StateChip } from './StateChip'
 import styles from './FeedRow.module.css'
 
 export type FeedRowProps = {
@@ -87,17 +87,8 @@ export function FeedRow({
 				</time>
 				{stands && (
 					<div className={styles.stands}>
-						{urgent && <Chip tone="red">Urgent</Chip>}
-						{trouble?.is === 'held' && (
-							<Chip tone="amber" dot>
-								{trouble.until ? `Held until ~${trouble.until}` : 'Held'}
-							</Chip>
-						)}
-						{trouble?.is === 'not-delivered' && (
-							<Chip tone="red" dot>
-								Not delivered
-							</Chip>
-						)}
+						{urgent && <StateChip is="urgent" />}
+						{trouble && trouble.is !== 'unanswerable' && <StateChip {...trouble} />}
 						{said && (
 							<span className={styles.said} title={said.text}>
 								{said.by}: <b>{said.text}</b>
