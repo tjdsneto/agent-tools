@@ -4,21 +4,16 @@
 //
 // Prints one JSON line keyed by width: { vw, vh, docW, bar, toolbar, controls, firstRow }.
 // With SHOTS set to a directory, also saves toolbar-<width>.png and toolbar-dark-<width>.png there.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
 
 const [url, ...rest] = process.argv.slice(2);
 const widths = (rest.length ? rest : ["390", "1280"]).map(Number);
-const { chrome, profile, exited, cleanup } = spawnThrowawayChrome({ prefix: "toolbar-", timeoutMs: 80000 });
+const { chrome, debuggingPort, exited, cleanup } = spawnThrowawayChrome({ prefix: "toolbar-" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 300 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));

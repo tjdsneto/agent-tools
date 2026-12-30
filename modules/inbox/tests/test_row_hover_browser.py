@@ -13,6 +13,7 @@ import pytest
 
 from agent_inbox import reach, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "row-hover.mjs"
@@ -65,7 +66,7 @@ def test_full_item_hover_and_pane_current_highlight(conn, monkeypatch):
         base = f"http://127.0.0.1:{server.server_address[1]}"
         out = subprocess.check_output(
             ["node", str(DRIVER), f"{base}/", f"{base}/e/{with_pill['id']}"],
-            text=True, env={**os.environ, "CHROME": CHROME}, timeout=90,
+            text=True, env={**os.environ, "CHROME": CHROME}, timeout=BROWSER,
         )
     finally:
         server.shutdown()

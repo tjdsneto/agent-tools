@@ -6,25 +6,13 @@
 // the new side and saves "new side", reloads, follows the file tree, closes it and reloads. Then opens
 // ?view=unified, and the split page again at 390px, where the unified table shows.
 // Prints what the page showed at each step as JSON.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
+import { spawnThrowawayChrome, until } from "./throwaway-chrome.mjs";
 
 const url = process.argv[2];
-const { profile, cleanup } = spawnThrowawayChrome({ prefix: "change-split-", timeoutMs: 40000 });
+const { debuggingPort, cleanup } = spawnThrowawayChrome({ prefix: "change-split-" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 150 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
-if (!port) {
-	cleanup();
-	console.error("Chrome never opened its debugging port");
-	process.exit(2);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));
@@ -92,7 +80,7 @@ async function comment(side, line, text) {
 		`(() => { const t = document.querySelector('tr.cbox textarea'); t.value = ${JSON.stringify(text)};`
 		+ " document.querySelector('tr.cbox [data-save]').click(); })()",
 	);
-	for (let i = 0; i < 50 && (await listed()).length === before; i++) await sleep(100);
+	await until(listed, (comments) => comments.length !== before);
 	return { at, selected };
 }
 const marked = () => evaluate(

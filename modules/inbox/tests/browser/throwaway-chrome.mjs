@@ -4,20 +4,39 @@
 // outlive this Node process. Without that, an aborted test leaves orphans
 // reparented to PID 1 (bridge-*/tabs-* profiles under $TMPDIR).
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
+// The limits are long because the test machine often runs several agents at once. They cost nothing when
+// all goes well: only what never comes takes this long to fail. BROWSER in ../limits.py is longer than the
+// first two together.
+const START_LIMIT_MS = 60000; // for Chrome to start
+const WORK_LIMIT_MS = 150000; // for the driver to finish after that
+const WAIT_LIMIT_MS = 30000; // for one thing to show on the page
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Asks look() until done(answer), and gives the last answer: what the page had when it was ready, or when time was up. */
+export async function until(look, done = Boolean) {
+	const end = Date.now() + WAIT_LIMIT_MS;
+	let seen = await look();
+	while (!done(seen) && Date.now() < end) {
+		await sleep(100);
+		seen = await look();
+	}
+	return seen;
+}
+
 /**
  * @param {object} opts
  * @param {string} opts.prefix  mkdtemp prefix, e.g. "bridge-"
  * @param {string[]} [opts.extraArgs]  flags inserted before about:blank
- * @param {number} [opts.timeoutMs]  hard-kill + exit(2) after this many ms
- * @param {() => void} [opts.onTimeout]  runs just before cleanup on timeout
+ * @param {() => void} [opts.onTimeout]  runs just before cleanup when the driver takes too long
  */
-export function spawnThrowawayChrome({ prefix, extraArgs = [], timeoutMs, onTimeout } = {}) {
+export function spawnThrowawayChrome({ prefix, extraArgs = [], onTimeout } = {}) {
 	if (!prefix) throw new Error("spawnThrowawayChrome: prefix is required");
 
 	const profile = mkdtempSync(join(tmpdir(), prefix));
@@ -55,17 +74,32 @@ export function spawnThrowawayChrome({ prefix, extraArgs = [], timeoutMs, onTime
 		}
 	};
 
-	if (timeoutMs) {
-		killer = setTimeout(() => {
-			try {
-				onTimeout?.();
-			} catch {
-				/* ignore */
+	/** Chrome's debugging port, once Chrome has started. Every driver waits here, and its time to work counts from here. */
+	const debuggingPort = async () => {
+		const file = join(profile, "DevToolsActivePort");
+		const end = Date.now() + START_LIMIT_MS;
+		while (Date.now() < end && chrome.exitCode === null) {
+			const port = existsSync(file) && readFileSync(file, "utf8").split("\n")[0].trim();
+			if (port) {
+				killer = setTimeout(stop, WORK_LIMIT_MS);
+				return port;
 			}
-			cleanup();
-			process.exit(2);
-		}, timeoutMs);
-	}
+			await sleep(100);
+		}
+		console.error("Chrome never opened its debugging port");
+		cleanup();
+		process.exit(2);
+	};
+
+	const stop = () => {
+		try {
+			onTimeout?.();
+		} catch {
+			/* ignore */
+		}
+		cleanup();
+		process.exit(2);
+	};
 
 	const onSignal = () => {
 		cleanup();
@@ -79,5 +113,5 @@ export function spawnThrowawayChrome({ prefix, extraArgs = [], timeoutMs, onTime
 
 	const exited = new Promise((resolve) => chrome.on("exit", resolve));
 
-	return { chrome, profile, exited, cleanup, CHROME };
+	return { chrome, exited, cleanup, debuggingPort, CHROME };
 }

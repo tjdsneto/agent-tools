@@ -13,6 +13,7 @@ import pytest
 
 from agent_inbox import reach, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "copy-id.mjs"
@@ -62,7 +63,7 @@ def test_copy_id_layout_navigation_isolation_and_http_fallback(conn, monkeypatch
         base = f"http://127.0.0.1:{server.server_address[1]}"
         out = subprocess.check_output(
             ["node", str(DRIVER), f"{base}/", f"{base}/e/{primary['id']}"],
-            text=True, env={**os.environ, "CHROME": CHROME}, timeout=90,
+            text=True, env={**os.environ, "CHROME": CHROME}, timeout=BROWSER,
         )
     finally:
         server.shutdown()

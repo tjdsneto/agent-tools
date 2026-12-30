@@ -16,6 +16,7 @@ import pytest
 
 from agent_inbox import artifacts, frame, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "unplaced.mjs"
@@ -68,7 +69,7 @@ def test_files_nothing_places_show_open_and_a_blocked_frame_links_its_own(conn, 
     try:
         out = subprocess.check_output(
             ["node", str(DRIVER), f"{ui_origin}/e/{e['id']}", f"*/h/{e['id']}?v=*"],
-            text=True, timeout=60, env={**os.environ, "CHROME": CHROME},
+            text=True, timeout=BROWSER, env={**os.environ, "CHROME": CHROME},
         )
     finally:
         for server in (ui, pic):

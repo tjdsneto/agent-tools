@@ -4,25 +4,13 @@
 //   node images.mjs <entry-url> - fail             the frame host is down: the page says so
 //
 // Prints one JSON line.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
+import { spawnThrowawayChrome, until } from "./throwaway-chrome.mjs";
 
 const [url, frameUrl, mode] = process.argv.slice(2);
-const { chrome, profile, cleanup } = spawnThrowawayChrome({ prefix: "images-", timeoutMs: 50000 });
+const { chrome, debuggingPort, cleanup } = spawnThrowawayChrome({ prefix: "images-" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 150 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
-if (!port) {
-	cleanup();
-	console.error("Chrome never opened its debugging port");
-	process.exit(2);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));
@@ -53,16 +41,12 @@ const navigate = async (to) => {
 const viewport = (width) => send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
 const frameHeight = () => evaluate("Math.round(document.querySelector('.frame iframe').getBoundingClientRect().height)");
 // Waits until the frame's height stops changing, then returns it.
-const settled = async () => {
-	let last = -1;
-	for (let i = 0; i < 40; i++) {
-		await sleep(150);
-		const h = await frameHeight();
-		if (h > 0 && h === last) return h;
-		last = h;
-	}
-	return last;
-};
+const settled = () => until(async () => {
+	const before = await frameHeight();
+	await sleep(150);
+	const after = await frameHeight();
+	return after > 0 && after === before ? after : 0;
+});
 const failShown = () => evaluate("(() => { const p = document.querySelector('.frame-fail'); return p ? !p.hidden && p.getBoundingClientRect().height > 0 : null; })()");
 
 await send("Page.enable");
@@ -104,19 +88,14 @@ if (mode === "fail") {
 	for (const type of ["mousePressed", "mouseReleased"]) {
 		await send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
 	}
-	let viewer = {};
-	for (let i = 0; i < 30; i++) {
-		await sleep(100);
-		viewer = await evaluate(
-			"(() => { const d = document.querySelector('dialog.viewer'); const img = d.querySelector('.viewer-pic img');"
-			+ " const body = d.querySelector('.viewer-body'); const r = d.getBoundingClientRect();"
-			+ " return { open: d.open, image: d.classList.contains('is-image'), name: d.querySelector('.viewer-name').textContent,"
-			+ " src: img.getAttribute('src') || '', natural: img.naturalWidth, shown: Math.round(img.getBoundingClientRect().width),"
-			+ " scrolls: body.scrollWidth > body.clientWidth, left: r.left, right: r.right, textHidden: d.querySelector('.viewer-text').hidden,"
-			+ " openHref: d.querySelector('.viewer-open').getAttribute('href') }; })()",
-		);
-		if (viewer.open && viewer.natural) break;
-	}
+	const viewer = await until(() => evaluate(
+		"(() => { const d = document.querySelector('dialog.viewer'); const img = d.querySelector('.viewer-pic img');"
+		+ " const body = d.querySelector('.viewer-body'); const r = d.getBoundingClientRect();"
+		+ " return { open: d.open, image: d.classList.contains('is-image'), name: d.querySelector('.viewer-name').textContent,"
+		+ " src: img.getAttribute('src') || '', natural: img.naturalWidth, shown: Math.round(img.getBoundingClientRect().width),"
+		+ " scrolls: body.scrollWidth > body.clientWidth, left: r.left, right: r.right, textHidden: d.querySelector('.viewer-text').hidden,"
+		+ " openHref: d.querySelector('.viewer-open').getAttribute('href') }; })()",
+	), (seen) => seen.open && seen.natural);
 	out.viewer = viewer;
 	// A tap on the image fits it to the window.
 	await evaluate("document.querySelector('.viewer-pic img').click()");
@@ -130,16 +109,11 @@ if (mode === "fail") {
 	await viewport(1280);
 	await sleep(200);
 	await evaluate("document.querySelector('.unplaced a[data-image]').click()");
-	let desktop = {};
-	for (let i = 0; i < 30; i++) {
-		await sleep(100);
-		desktop = await evaluate(
-			"(() => { const d = document.querySelector('dialog.viewer'); const img = d.querySelector('.viewer-pic img');"
-			+ " return { open: d.open, natural: img.naturalWidth, fit: d.querySelector('.viewer-pic').classList.contains('fit'),"
-			+ " shown: Math.round(img.getBoundingClientRect().width), info: d.querySelector('.viewer-info').textContent }; })()",
-		);
-		if (desktop.open && desktop.natural) break;
-	}
+	const desktop = await until(() => evaluate(
+		"(() => { const d = document.querySelector('dialog.viewer'); const img = d.querySelector('.viewer-pic img');"
+		+ " return { open: d.open, natural: img.naturalWidth, fit: d.querySelector('.viewer-pic').classList.contains('fit'),"
+		+ " shown: Math.round(img.getBoundingClientRect().width), info: d.querySelector('.viewer-info').textContent }; })()",
+	), (seen) => seen.open && seen.natural);
 	out.desktop = desktop;
 	out.pageErrors = errors.splice(0);
 }

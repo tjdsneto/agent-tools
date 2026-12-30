@@ -12,6 +12,7 @@ import pytest
 
 from agent_inbox import artifacts, frame, store, web
 from agent_inbox.validate import validate_request
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "viewer.mjs"
@@ -52,7 +53,7 @@ def test_phone_viewer_opens_and_closes_text_without_navigation(conn, monkeypatch
     try:
         out = subprocess.check_output(
             ["node", str(DRIVER), f"{ui_origin}/e/{e['id']}"],
-            text=True, timeout=45, env={**os.environ, "CHROME": CHROME},
+            text=True, timeout=BROWSER, env={**os.environ, "CHROME": CHROME},
         )
         data = json.loads(out)
         assert data["initialWidth"] == {"w": 390, "sw": 390}

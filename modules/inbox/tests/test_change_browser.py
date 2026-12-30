@@ -13,6 +13,7 @@ import pytest
 from agent_inbox import store, web
 from agent_inbox.validate import validate_request
 from change_fixture import make_change
+from limits import BROWSER
 
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 DRIVER = Path(__file__).parent / "browser" / "change.mjs"
@@ -37,7 +38,7 @@ def test_line_comment_survives_a_reload_and_goes_with_request_changes(conn, monk
     try:
         out = subprocess.check_output(
             ["node", str(DRIVER), f"{origin}/e/{entry['id']}/change", str(width)],
-            text=True, timeout=45, env={**os.environ, "CHROME": CHROME},
+            text=True, timeout=BROWSER, env={**os.environ, "CHROME": CHROME},
         )
     finally:
         server.shutdown()
@@ -73,7 +74,7 @@ def test_comment_on_the_latest_commit_page_survives_a_reload(conn, monkeypatch, 
     try:
         out = subprocess.check_output(
             ["node", str(DRIVER), f"{origin}/e/{entry['id']}/change?commit={fx.c2}", "390", "1", "1"],
-            text=True, timeout=45, env={**os.environ, "CHROME": CHROME},
+            text=True, timeout=BROWSER, env={**os.environ, "CHROME": CHROME},
         )
     finally:
         server.shutdown()
@@ -107,7 +108,7 @@ def test_comments_on_both_sides_of_the_split_view_show_in_both_views(conn, monke
     try:
         out = subprocess.check_output(
             ["node", str(SPLIT_DRIVER), f"{origin}/e/{entry['id']}/change"],
-            text=True, timeout=60, env={**os.environ, "CHROME": CHROME},
+            text=True, timeout=BROWSER, env={**os.environ, "CHROME": CHROME},
         )
     finally:
         server.shutdown()

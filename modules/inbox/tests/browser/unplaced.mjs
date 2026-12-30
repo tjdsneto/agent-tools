@@ -6,25 +6,13 @@
 //
 // Prints one JSON line: the files the page itself draws (the ones nothing places) at 1280 and 390 px wide,
 // and what the page says about the frame that did not load.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
+import { spawnThrowawayChrome, until } from "./throwaway-chrome.mjs";
 
 const [url, blocked] = process.argv.slice(2);
-const { chrome, profile, cleanup } = spawnThrowawayChrome({ prefix: "unplaced-", timeoutMs: 50000 });
+const { chrome, debuggingPort, cleanup } = spawnThrowawayChrome({ prefix: "unplaced-" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 150 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
-if (!port) {
-	cleanup();
-	console.error("Chrome never opened its debugging port");
-	process.exit(2);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));
@@ -55,29 +43,33 @@ const evaluate = async (expression) =>
 	(await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.result.value;
 const viewport = (width) => send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
 
-// The files nothing places, once every picture has loaded and every clip has a frame to draw (or 8 s passed).
-const look = () => evaluate(`(async () => {
-	const g = document.querySelector("main .unplaced");
-	if (!g) return null;
-	const form = document.querySelector('form[action*="/answer"]');
-	const imgs = [...g.querySelectorAll("img")], vids = [...g.querySelectorAll("video")];
-	for (let i = 0; i < 80; i++) {
-		if (imgs.every((im) => im.complete && im.naturalWidth > 0) && vids.every((v) => v.readyState >= 2)) break;
-		await new Promise((r) => setTimeout(r, 100));
-	}
-	const box = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) }; };
-	const cards = [...g.querySelectorAll("figure")];
-	return {
-		names: cards.map((f) => f.querySelector("figcaption").textContent),
-		imgs: imgs.map((im) => ({ name: im.alt, natural: im.naturalWidth, shown: Math.round(im.getBoundingClientRect().width) })),
-		vids: vids.map((v) => ({ readyState: v.readyState, error: v.error && v.error.code, width: Math.round(v.getBoundingClientRect().width) })),
-		cards: cards.map(box),
-		tops: [...new Set(cards.map((f) => Math.round(f.getBoundingClientRect().top)))].length,
-		viewport: innerWidth,
-		folded: !!g.closest("details"),
-		aboveAnswer: !!(g.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING),
-	};
+// Whether every picture nothing places has loaded and every such clip has a frame to draw.
+const drawn = () => evaluate(`(() => {
+	const all = (what, ready) => [...document.querySelectorAll("main .unplaced " + what)].every(ready);
+	return all("img", (im) => im.complete && im.naturalWidth > 0) && all("video", (v) => v.readyState >= 2);
 })()`);
+// The files nothing places, once they are drawn.
+const look = async () => {
+	await until(drawn);
+	return evaluate(`(() => {
+		const g = document.querySelector("main .unplaced");
+		if (!g) return null;
+		const form = document.querySelector('form[action*="/answer"]');
+		const imgs = [...g.querySelectorAll("img")], vids = [...g.querySelectorAll("video")];
+		const box = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) }; };
+		const cards = [...g.querySelectorAll("figure")];
+		return {
+			names: cards.map((f) => f.querySelector("figcaption").textContent),
+			imgs: imgs.map((im) => ({ name: im.alt, natural: im.naturalWidth, shown: Math.round(im.getBoundingClientRect().width) })),
+			vids: vids.map((v) => ({ readyState: v.readyState, error: v.error && v.error.code, width: Math.round(v.getBoundingClientRect().width) })),
+			cards: cards.map(box),
+			tops: [...new Set(cards.map((f) => Math.round(f.getBoundingClientRect().top)))].length,
+			viewport: innerWidth,
+			folded: !!g.closest("details"),
+			aboveAnswer: !!(g.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING),
+		};
+	})()`);
+};
 
 await send("Page.enable");
 await send("Runtime.enable");
@@ -93,14 +85,10 @@ const narrow = await look();
 const frameHeight = await evaluate("Math.round(document.querySelector('.frame iframe').getBoundingClientRect().height)");
 
 // The frame stays silent for 5 s before the page says so.
-let fail = null;
-for (let i = 0; i < 80 && !fail; i++) {
-	fail = await evaluate(`(() => {
-		const p = document.querySelector(".frame-fail");
-		return p.hidden ? null : { text: p.textContent, links: [...p.querySelectorAll("a")].map((a) => a.textContent) };
-	})()`);
-	if (!fail) await sleep(100);
-}
+const fail = await until(() => evaluate(`(() => {
+	const p = document.querySelector(".frame-fail");
+	return p.hidden ? null : { text: p.textContent, links: [...p.querySelectorAll("a")].map((a) => a.textContent) };
+})()`));
 
 console.log(JSON.stringify({ wide, narrow, frameHeight, fail, blocked: blockedSeen, pageErrors: errors }));
 ws.close();

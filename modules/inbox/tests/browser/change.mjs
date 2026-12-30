@@ -6,28 +6,16 @@
 // saves, reloads, and presses Request changes with no note. With a file index and a line, taps
 // that one line instead and stops after the reload, so a per-commit page can be checked.
 // Prints what the page showed at each step as JSON.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { spawnThrowawayChrome } from "./throwaway-chrome.mjs";
+import { spawnThrowawayChrome, until } from "./throwaway-chrome.mjs";
 
 const url = process.argv[2];
 const width = Number(process.argv[3] || 390);
 const fileIndex = process.argv[4] || "1";
 const onlyLine = process.argv[5] ? Number(process.argv[5]) : null;
-const { profile, cleanup } = spawnThrowawayChrome({ prefix: "change-", timeoutMs: 40000 });
+const { debuggingPort, cleanup } = spawnThrowawayChrome({ prefix: "change-" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let port;
-for (let i = 0; i < 150 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
-if (!port) {
-	cleanup();
-	console.error("Chrome never opened its debugging port");
-	process.exit(2);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));
@@ -75,11 +63,7 @@ await evaluate(
 	"(() => { const t = document.querySelector('tr.cbox textarea'); t.value = 'why this?';"
 	+ " document.querySelector('tr.cbox [data-save]').click(); })()",
 );
-let saved = [];
-for (let i = 0; i < 50 && !saved.length; i++) {
-	await sleep(100);
-	saved = await listed();
-}
+const saved = await until(listed, (comments) => comments.length);
 const card = await evaluate("document.querySelector('tr.cmt .cmt-at')?.textContent");
 const withCard = await fit();
 

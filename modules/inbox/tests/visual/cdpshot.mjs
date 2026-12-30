@@ -12,8 +12,8 @@
 // open a <details>). With THEN=<js expression>, PROBE leaves the page (posts a form, reloads), and THEN is
 // evaluated and printed on the page that loads next. NOSHOT=1 skips the PNG. Uses Node's built-in WebSocket (Node 22+), no deps.
 // Exit 0 on a good shot, 3 when the page doesn't match the viewport or scheme asked for.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { spawnThrowawayChrome } from "../browser/throwaway-chrome.mjs";
 
 const [out, url, w, h, scheme = "light"] = process.argv.slice(2);
@@ -26,10 +26,9 @@ const height = Number(h);
 const mobile = width < 600;
 
 // A throwaway profile, so headless Chrome never attaches to the browser you are using.
-const { chrome, profile, cleanup } = spawnThrowawayChrome({
+const { chrome, debuggingPort, cleanup } = spawnThrowawayChrome({
 	prefix: "cdpshot-",
 	extraArgs: ["--hide-scrollbars"],
-	timeoutMs: 40000,
 	onTimeout: () => console.error(`${basename(out)}: timed out`),
 });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -45,16 +44,7 @@ async function finish(code) {
 	process.exit(code);
 }
 
-let port;
-for (let i = 0; i < 100 && !port; i++) {
-	const file = join(profile, "DevToolsActivePort");
-	if (existsSync(file)) port = readFileSync(file, "utf8").split("\n")[0].trim();
-	else await sleep(100);
-}
-if (!port) {
-	console.error("Chrome never opened its debugging port");
-	await finish(2);
-}
+const port = await debuggingPort();
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((resolve) => ws.addEventListener("open", resolve));
