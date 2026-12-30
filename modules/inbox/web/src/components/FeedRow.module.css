@@ -171,7 +171,7 @@
 	z-index: 1;
 }
 
-/* Nothing to do here any more: the row steps back, and its chip says why. */
+/* Nothing to do here any more, so the row steps back. The entry's own page says why. */
 .row[data-dead] .title {
 	color: var(--mute);
 	font-weight: 400;
