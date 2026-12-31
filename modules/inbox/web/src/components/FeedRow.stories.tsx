@@ -172,3 +172,18 @@ export const SameHeight: Story = {
 		await expect(new Set(heights).size, `heights: ${heights.join(', ')}`).toBe(1)
 	},
 }
+
+// One answer goes to all of them, so they share a row, and each is a click away.
+export const SeveralOnOneBlocker: Story = {
+	args: {
+		together: [
+			{ id: 'wx-q31', task: '0140', title: nightlyImport.title, href: '#wx-q31' },
+			{ id: 'wx-q33', task: '0143', title: 'Load the three missing nights now?', href: '#wx-q33' },
+			{ id: 'wx-q36', task: '0151', title: 'Send the monthly report with a hole in it?', href: '#wx-q36' },
+		],
+	},
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText('3 questions')).toBeVisible()
+		await expect(canvas.getByRole('link', { name: '0143' })).toHaveAttribute('title', 'Load the three missing nights now?')
+	},
+}

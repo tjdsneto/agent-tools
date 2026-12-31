@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { Avatar, type Project } from './Avatar'
+import { Chip } from './Chip'
 import { CopyId } from './CopyId'
 import { SessionChip, type Session } from './SessionChip'
 import { StateChip } from './StateChip'
@@ -25,6 +26,9 @@ export type FeedRowProps = {
 	// What the person answered.
 	answer?: string
 	unread?: boolean
+	// The open questions that wait on the same thing as this one, itself first. One answer goes to all, so
+	// they share this row: the task each one holds up, and its page.
+	together?: { id: string; task: string; title: string; href: string }[]
 	// This entry is the one open beside the list.
 	current?: boolean
 	// The list holds questions and reports together, so each row says which it is.
@@ -50,6 +54,7 @@ export function FeedRow({
 	suggested,
 	answer,
 	unread,
+	together = [],
 	current,
 	mixed,
 	selected = false,
@@ -59,13 +64,14 @@ export function FeedRow({
 	const dead = trouble?.is === 'unanswerable'
 	// A suggestion for a question nobody can answer only invites a click.
 	const said = answer ? { by: 'You', text: answer } : suggested && !dead ? { by: 'Suggested', text: suggested } : null
-	const stands = urgent || (trouble && !dead) || said
+	const shared = together.length > 1
+	const stands = urgent || (trouble && !dead) || said || shared
 
 	return (
 		<li className={styles.row} data-current={current || undefined} data-selected={selected || undefined} data-dead={dead || undefined}>
 			{onSelectedChange && (
 				<label className={styles.pick}>
-					<input type="checkbox" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} aria-label={`Select ${id}`} aria-describedby={titleId} />
+					<input type="checkbox" checked={selected} onChange={(event) => onSelectedChange(event.target.checked)} aria-label={shared ? `Select the ${together.length} questions on this blocker` : `Select ${id}`} aria-describedby={titleId} />
 				</label>
 			)}
 			<div className={styles.body}>
@@ -89,12 +95,23 @@ export function FeedRow({
 					<div className={styles.stands}>
 						{urgent && <StateChip is="urgent" />}
 						{trouble && trouble.is !== 'unanswerable' && <StateChip {...trouble} />}
+						{shared && <Chip tone="grey">{together.length} questions</Chip>}
 						{said && (
 							<span className={styles.said} title={said.text}>
 								{said.by}: <b>{said.text}</b>
 							</span>
 						)}
 					</div>
+				)}
+				{shared && (
+					<p className={styles.blocks}>
+						Blocks{' '}
+						{together.map(({ id, task, title, href }) => (
+							<a key={id} href={href} title={title}>
+								{task}
+							</a>
+						))}
+					</p>
 				)}
 				<div className={styles.origin}>
 					<span className={styles.asker} title={asker ? `${project.name} · ${asker}` : project.name}>

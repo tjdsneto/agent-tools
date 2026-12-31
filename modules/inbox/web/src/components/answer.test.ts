@@ -59,3 +59,7 @@ test('an answer is shown in the words it was given in', () => {
 	// The asker changed the options after the answer.
 	expect(inWords(choice, { value: 'gone', comment: null })).toEqual({ lines: ['gone'], comment: null })
 })
+
+test('comments on lines of the diff say what to change, so no words are needed', () => {
+	expect(answerOf(approve, { picks: [], words: '' }, 'revise', true)).toEqual({ value: 'revise', comment: null })
+})

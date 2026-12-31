@@ -1,0 +1,21 @@
+.words {
+	margin: 0;
+}
+
+.tasks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 12px;
+	align-items: center;
+	margin: 0;
+	font-size: var(--text-meta);
+}
+
+.tasks a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 32px;
+	color: inherit;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
