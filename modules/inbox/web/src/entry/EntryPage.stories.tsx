@@ -294,6 +294,9 @@ export const Keys: Story = {
 		await userEvent.type(canvas.getByRole('textbox'), 'jkel')
 		await expect(args.onGo).not.toHaveBeenCalled()
 		canvas.getByRole('textbox').blur()
+		// A key he keeps down does not run through the entries.
+		await fireEvent.keyDown(document.body, { key: 'j', repeat: true })
+		await expect(args.onGo).not.toHaveBeenCalled()
 		const listed = Boolean(canvas.queryByRole('navigation', { name: 'Inbox entries' }))
 		await userEvent.keyboard('l')
 		await expect(Boolean(canvas.queryByRole('navigation', { name: 'Inbox entries' }))).toBe(!listed)
