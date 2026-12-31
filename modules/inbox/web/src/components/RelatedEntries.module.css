@@ -1,0 +1,67 @@
+.related {
+	padding-top: 16px;
+	border-top: 1px solid var(--line);
+}
+
+.related h2 {
+	margin: 0 0 4px;
+	font-size: 16px;
+	font-weight: 650;
+}
+
+.related ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.related li + li {
+	border-top: 1px solid var(--line);
+}
+
+.related a {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px 12px;
+	min-height: 48px;
+	padding: 8px 0;
+	color: inherit;
+	text-decoration: none;
+}
+
+.related b {
+	min-width: 0;
+	font-weight: 550;
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}
+
+.related a:hover b {
+	text-decoration: underline;
+}
+
+.end {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	color: var(--mute);
+	font-size: var(--text-label);
+	font-variant-numeric: tabular-nums;
+}
+
+.end svg {
+	width: 15px;
+	height: 14px;
+	margin-left: -2px;
+}
+
+/* A title needs the whole width on a phone. */
+@media (max-width: 599px) {
+	.related a {
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: center;
+	}
+}
