@@ -4,14 +4,19 @@ import type { EntryJson, SessionJson } from './json'
 import { answeredOf, askerOf, filtersOf, headerOf, narrowedBy, relatedOf, tabsOf, touched } from './shown'
 
 const links = linksFrom({ base: '/e/', id: 'wx-q31', view: {} })
-const session: SessionJson = { id: 's', engine: 'claude', attended: null, agent: null, item: null, script: null, state: 'live', url: 'http://board/s', title: 'Import fixes', project: null, last_seen: null }
+const session: SessionJson = { id: 's', engine: 'claude', attended: null, agent: null, item: null, script: null, run: null, state: 'live', url: 'http://board/s', title: 'Import fixes', project: null, last_seen: null }
 const entry = (more: Partial<EntryJson>) =>
 	({ id: 'wx-q31', kind: 'ask', state: 'open', priority: 'normal', title: 'Which?', created: {}, project: {}, session: null, control: null, answer: null, ...more }) as EntryJson
 
 describe('askerOf', () => {
 	it('names an agent and its task, or a script', () => {
-		expect(askerOf({ ...session, agent: 'shipper', item: '0140', attended: false })).toMatchObject({ name: 'shipper on 0140', session: { mode: 'autopilot' } })
+		expect(askerOf({ ...session, agent: 'shipper', item: '0140' }).name).toBe('shipper on 0140')
 		expect(askerOf({ ...session, script: 'nightly' }).name).toBe('nightly')
+	})
+
+	it('calls only a run the autopilot', () => {
+		const mode = (attended: boolean | null, run: string | null) => askerOf({ ...session, attended, run }).session?.mode
+		expect([mode(false, '20261231-shipper'), mode(false, null), mode(true, null), mode(null, null)]).toEqual(['autopilot', 'unattended', 'attended', undefined])
 	})
 
 	it('says nothing of a mode nobody knows, and puts the rest in the chip', () => {

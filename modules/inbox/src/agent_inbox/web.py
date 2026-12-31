@@ -2275,10 +2275,16 @@ def _mapped_project_name(project: str | None) -> str:
     return store.picker_label(key)
 
 
+def _script(asker: dict) -> str | None:
+    """The script that asked. The ana commands say `autopilot` whoever runs them, and someone's chat is not it."""
+    script = asker.get("script")
+    return None if script == "autopilot" and asker.get("attended") else script
+
+
 def _who(row: dict) -> str:
     asker = row.get("asker") or {}
     project = asker.get("project")
-    return _mapped_project_name(project) if project else (asker.get("script") or "")
+    return _mapped_project_name(project) if project else (_script(asker) or "")
 
 
 _ORIGIN_ICON = {
@@ -2298,7 +2304,7 @@ def _session_facts(entry: dict) -> dict | None:
         return None
     facts = {
         "id": sid, "engine": session.get("agent_type") or asker.get("engine"), "attended": asker.get("attended"),
-        "agent": asker.get("agent"), "item": asker.get("item"), "script": asker.get("script"),
+        "agent": asker.get("agent"), "item": asker.get("item"), "script": _script(asker), "run": asker.get("run"),
         "state": None, "url": None, "title": None, "project": None, "last_seen": None,
     }
     if not sid:

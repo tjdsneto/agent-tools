@@ -89,7 +89,7 @@ export const importReport: FeedRowProps = {
 	href: '#wx-r52',
 	project: weather,
 	asker: 'nightly-import',
-	session: { mode: 'autopilot' },
+	session: { mode: 'unattended' },
 	when: '06:02',
 	at: '2026-12-30T06:02:00-03:00',
 	unread: true,

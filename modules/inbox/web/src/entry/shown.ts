@@ -18,7 +18,11 @@ export function projectOf({ name, initials, emoji, picture }: ProjectJson): Proj
 	return { name, initials, emoji: emoji ?? undefined, picture: picture ?? undefined }
 }
 
-const modeOf = (attended: boolean | null) => (attended === null ? undefined : attended ? 'attended' : 'autopilot')
+function modeOf({ attended, run }: SessionJson): Session['mode'] {
+	if (attended === null) return undefined
+	if (attended) return 'attended'
+	return run ? 'autopilot' : 'unattended'
+}
 
 // Who asked, by the name it has in the project, and the chip that says how to reach it.
 export function askerOf(session: SessionJson | null, workingOn?: string | null): { name?: string; session?: Session } {
@@ -27,7 +31,7 @@ export function askerOf(session: SessionJson | null, workingOn?: string | null):
 	return {
 		name: agent ? (item ? `${agent} on ${item}` : agent) : (script ?? undefined),
 		session: {
-			mode: modeOf(session.attended),
+			mode: modeOf(session),
 			harness: session.engine ?? undefined,
 			href: session.url ?? undefined,
 			details: [title, workingOn && `Working on: ${workingOn}`, last_seen && `Last seen ${last_seen.ago}`].filter((line) => typeof line === 'string'),

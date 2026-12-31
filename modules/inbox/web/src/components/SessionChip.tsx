@@ -2,8 +2,9 @@ import { ClockIcon, HarnessIcon, PersonIcon } from '../icons'
 import styles from './SessionChip.module.css'
 
 export type Session = {
-	// Attended: someone was in the chat. Autopilot: nobody was. Left out when the Inbox does not know.
-	mode?: 'attended' | 'autopilot'
+	// Attended: someone was in the chat. Unattended: nobody was. Autopilot: nobody was, and the ana daemon
+	// started it. Left out when the Inbox does not know.
+	mode?: 'attended' | 'unattended' | 'autopilot'
 	// claude, codex, cursor…
 	harness?: string
 	// The session's page in the Agent Registry. A script has none.
@@ -14,6 +15,7 @@ export type Session = {
 
 const modes = {
 	attended: { word: 'Attended', Icon: PersonIcon },
+	unattended: { word: 'Unattended', Icon: ClockIcon },
 	autopilot: { word: 'Autopilot', Icon: ClockIcon },
 }
 

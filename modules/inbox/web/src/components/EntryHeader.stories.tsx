@@ -30,7 +30,16 @@ export const CannotBeAnswered: Story = { args: { action: undefined } }
 export const Withdrawn: Story = { args: { ended: 'Withdrawn', action: undefined } }
 
 export const FromAScript: Story = {
-	args: { id: 'wx-r52', title: 'The nightly import ran: 1,204 new readings, none skipped', asker: 'nightly-import', session: { mode: 'autopilot' }, when: '06:02', ago: '3 h ago' },
+	args: { id: 'wx-r52', title: 'The nightly import ran: 1,204 new readings, none skipped', asker: 'nightly-import', session: { mode: 'unattended' }, when: '06:02', ago: '3 h ago' },
+}
+
+// All that is known of who asked is that someone was in the chat.
+export const FromAChat: Story = {
+	args: { asker: undefined, session: { mode: 'attended' } },
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole('img', { name: 'Attended' })).toBeVisible()
+		await expect(canvas.queryByText(/autopilot/i)).toBeNull()
+	},
 }
 
 export const NobodyKnown: Story = { args: { asker: undefined, session: undefined } }
