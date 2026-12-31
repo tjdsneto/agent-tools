@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from markdown_it import MarkdownIt
 from psycopg.types.json import Jsonb
 
-from agent_inbox import artifacts, change_view, changes, db, grouping, improve, reach, store, topic_graph, topics
+from agent_inbox import artifacts, change_view, changes, db, grouping, improve, reach, store, topic_graph, topics, webapp
 from agent_inbox.constants import FRAME_PORT, HTTP_PORT, NOTIFY_CHANNEL
 from agent_inbox.errors import ConflictError, NotFoundError, StoreError, ValidationError
 from agent_inbox.frame import QueuedServer, bridged
@@ -3954,7 +3954,10 @@ class InboxHandler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/events":
             self._events()
             return
-        if method == "GET" and "project" in qs and (path == "/" or re.fullmatch(r"/e/[^/]+", path)):
+        if method == "GET" and path.startswith(webapp.ASSETS):
+            self._asset(path)
+            return
+        if method == "GET" and "project" in qs and (path == "/" or re.fullmatch(r"(/next)?/e/[^/]+", path)):
             # The picker, or a link that names a project: remember it, then show the page without it,
             # so a live reload or an old tab never puts back a project picked away since.
             _, cookie = _project_choice(qs, None)
@@ -4002,6 +4005,10 @@ class InboxHandler(BaseHTTPRequestHandler):
                 since_info = (new_n, _hour(since)) if (since and new_n > 0) else None
                 self._html(200, _topics_page(views, finished, counts=tab_counts(conn, project), since=since_info), cookie=cookie)
             return
+        match = re.fullmatch(r"/next/e/([^/]+)", path)
+        if method == "GET" and match:
+            self._app(match.group(1), qs)
+            return
         art = re.fullmatch(r"/e/([^/]+)/a/([^/]+)", path)
         if method == "GET" and art:
             self._artifact_text(unquote(art.group(1)), unquote(art.group(2)))
@@ -4018,6 +4025,10 @@ class InboxHandler(BaseHTTPRequestHandler):
         match = re.fullmatch(r"/e/([^/]+)/comments", path)
         if method == "POST" and match:
             self._comment(unquote(match.group(1)))
+            return
+        match = re.fullmatch(r"/e/([^/]+)/read", path)
+        if method == "POST" and match:
+            self._mark_read(unquote(match.group(1)))
             return
         match = re.fullmatch(r"/e/([^/]+)/rating", path)
         if method == "POST" and match:
@@ -4046,6 +4057,35 @@ class InboxHandler(BaseHTTPRequestHandler):
             self._json(200, api.entry(unquote(match.group(1)), self.headers.get("Host")))
         else:
             self._fail(404, "not found")
+
+    def _app(self, entry_id: str, qs: dict) -> None:
+        """The React page. It reads the entry from /api by the address it is at, so the page itself is the
+        same for every entry, and says there when the entry does not exist."""
+        page = webapp.page()
+        if page is None:
+            self._bytes(503, webapp.NOT_BUILT.format(entry=f"/e/{entry_id}").encode(), "text/plain; charset=utf-8")
+            return
+        _, sort = _sort_choice(qs, self.headers.get("Cookie"))
+        # Asked again each time: a new build has new file names, and an old page would ask for the old ones.
+        self._bytes(200, page, "text/html; charset=utf-8", sort, {"Cache-Control": "no-cache"})
+
+    def _asset(self, path: str) -> None:
+        found = webapp.asset(path)
+        if found is None:
+            self._bytes(404, b"not found", "text/plain; charset=utf-8")
+            return
+        # The name carries a hash of the content, so a file never changes under its name.
+        self._bytes(200, *found, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    def _mark_read(self, entry_id: str) -> None:
+        """Mark a report read, as opening /e/<id> does: the React page reads the entry from /api, which
+        changes nothing. Anything but a report he can still read is left as it is."""
+        self._form()
+        with db.connect() as conn:
+            entry = store.get_entry(conn, entry_id)
+            if entry["kind"] == "post" and entry["state"] == "unread" and entry.get("class") != "activity":
+                entry = store.mark_read(conn, entry["id"])
+        self._json(200, {"state": entry["state"]})
 
     def _artifact_text(self, entry_id: str, name: str) -> None:
         """Bounded UTF-8 text from the entry's stored artifacts only; never reads disk."""
@@ -4206,6 +4246,7 @@ class InboxHandler(BaseHTTPRequestHandler):
     ) -> None:
         form = self._form()
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
+        done: dict = {}
         try:
             with db.connect() as conn:
                 entry_id = store.canonical_id(conn, entry_id)
@@ -4237,11 +4278,16 @@ class InboxHandler(BaseHTTPRequestHandler):
                     kind = (form.get("clarify") or [""])[0]
                     text = clarify_text(kind, entry_id) if kind else (form.get("text") or [""])[0]
                     store.add_followup(conn, entry_id, text, via="web")
-        except ConflictError as exc:
-            self._show(entry_id, 409, str(exc), after, view)
+        except (ConflictError, ValidationError) as exc:
+            status = 409 if isinstance(exc, ConflictError) else 400
+            if self._wants_json():
+                self._json(status, {"error": str(exc)})
+            else:
+                self._show(entry_id, status, str(exc), after, view)
             return
-        except ValidationError as exc:
-            self._show(entry_id, 400, str(exc), after, view)
+        if self._wants_json():
+            # The React page stays where it is and works out where to go: it needs only what was done.
+            self._json(200, {"answered": done.get("answered", [])})
             return
         # Answer and dismiss walk on: the form already carried the next feed row (or none → Finish).
         # A follow-up leaves the question open, so stay on this entry.
@@ -4326,18 +4372,27 @@ class InboxHandler(BaseHTTPRequestHandler):
             for key, values in parse_qs(raw, keep_blank_values=True).items()
         }
 
-    def _bytes(self, status: int, payload: bytes, content_type: str, cookie: str | list[str] | None = None) -> None:
+    def _wants_json(self) -> bool:
+        """Asked by the React page, which reads the answer. A form post asks for a page."""
+        return self.headers.get("Accept") == "application/json"
+
+    def _bytes(
+        self, status: int, payload: bytes, content_type: str, cookie: str | list[str] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         for one in [cookie] if isinstance(cookie, str) else cookie or []:
             self.send_header("Set-Cookie", one)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(payload)
 
     def _fail(self, status: int, message: str) -> None:
-        """Why the request was refused: JSON on the JSON routes, plain text everywhere else."""
-        if urlparse(self.path).path.startswith("/api/"):
+        """Why the request was refused: JSON on the JSON routes and when JSON was asked for, plain text everywhere else."""
+        if self._wants_json() or urlparse(self.path).path.startswith("/api/"):
             self._json(status, {"error": message})
         else:
             self._bytes(status, _esc(message).encode(), "text/plain; charset=utf-8")
