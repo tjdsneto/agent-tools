@@ -34,19 +34,20 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 8px;
+	gap: 8px;
 }
 
 .tree code {
 	min-width: 0;
 }
 
-.tree a {
-	display: inline-flex;
-	align-items: center;
-	min-height: 32px;
-	font-size: var(--text-meta);
-	font-weight: 550;
+.open {
+	composes: button from './Button.module.css';
+}
+
+.tree .open {
+	color: var(--ink);
+	text-decoration: none;
 }
 
 .size {

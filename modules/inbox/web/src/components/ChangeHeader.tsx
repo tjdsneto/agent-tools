@@ -38,7 +38,13 @@ export function ChangeHeader({ item, branch, target, worktree, size, gone }: Cha
 			{worktree && (
 				<p className={styles.tree}>
 					<code>{worktree.path}</code>
-					{worktree.openUrl ? <a href={worktree.openUrl}>Open in {worktree.editor}</a> : <span>(removed)</span>}
+					{worktree.openUrl ? (
+						<a className={styles.open} href={worktree.openUrl}>
+							Open in {worktree.editor}
+						</a>
+					) : (
+						<span>(removed)</span>
+					)}
 				</p>
 			)}
 			{size && (
