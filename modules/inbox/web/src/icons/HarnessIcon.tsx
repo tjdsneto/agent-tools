@@ -1,11 +1,12 @@
 import { useId } from 'react'
 import styles from './HarnessIcon.module.css'
 
-// The logos of the programs an agent runs in. Their colours are the brands' own, the same in light and
-// in dark, so they are here and not in theme.css. A mark with no colour of its own takes the text's.
+// The logos of the programs an agent runs in. Their colours are the brands' own, so they are here and
+// not in theme.css, and are the same in light and in dark but for Hermes's blue, which is too dark to be
+// seen on a dark ground. A mark with no colour of its own takes the text's.
 // Codex is from LobeHub's icons (MIT, LICENSE-LobeHub.txt); Claude, Cursor and DeepSeek from Simple
 // Icons (CC0); Antigravity is traced from its app's icon. Hermes's own logo is a portrait, which is a
-// blur at this size, so it has the caduceus that its README and its terminal show.
+// blur at this size, so it has a wing drawn for it.
 const plain: Record<string, { fill: string; d: string } | undefined> = {
 	claude: {
 		fill: '#d97757',
@@ -56,33 +57,35 @@ function AntigravityLogo() {
 	)
 }
 
+// The arm and the longest feather in one sweep, the short feathers under it, and two more long ones.
 function HermesLogo() {
-	const id = useId()
-	const wing = 'M10.8 6.2C7.6 6.6 4 5.6.8 2.8c.3 2 1.2 3.4 2.4 4.4l-.9.1c.7 1.6 2 2.6 3.5 3.1l-.7.4c1.7 1.2 3.9 1 5.7-.2Z'
 	return (
-		<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true">
-			<linearGradient id={id} x1="12" x2="12" y1="2" y2="22" gradientUnits="userSpaceOnUse">
-				<stop stopColor="#dd9a00" />
-				<stop offset="1" stopColor="#b8690f" />
-			</linearGradient>
-			<g fill={`url(#${id})`}>
-				<path d={wing} />
-				<path d={wing} transform="matrix(-1 0 0 1 24 0)" />
-				<circle cx="12" cy="3.4" r="1.9" />
-			</g>
-			<path fill="none" stroke={`url(#${id})`} strokeWidth="2.1" strokeLinecap="round" d="M12 5v18M7.8 13.2c3-1.7 8.4-.6 8.4 1.6 0 2.5-8 2-8 4.5 0 1 1 1.6 2.2 1.9" />
+		<svg viewBox="0 0 24 24" width="1em" height="1em" className={styles.hermes} aria-hidden="true">
+			<path d="M22.6 1C20 4.6 15.8 6.3 11.2 8.2 5.8 10.4 2.2 12.3 1.7 16.2c1.5.9 1.9 2.7 1 4.5l-1.4.5.9 2.3C4.9 21.7 5.8 18.9 4.9 15.9c.6-2.6 3.6-4.2 7.3-5.4C18.2 8.9 23.3 6.8 22.6 1Z" />
+			<path d="M12.5 11.8C9 13 6.9 14.2 6.3 16c.6 2.2.2 4.1-.9 5.9 2.1-.3 3.4-1.2 3.8-2.4 1.4-.2 2.2-1 2.2-2.2 1.2-.7 1.7-1.7 1.4-2.9.6-.9.5-2-.3-2.6Z" />
+			<path d="M21.9 8.6c-.5 3.3-2.6 5.4-6 6-.5.1-1 .2-1.6.2.4-1 .4-2 0-3C17.2 11.3 19.7 10.4 21.9 8.6Z" />
+			<path d="M19.6 14.5c-1 2.7-3.4 4.2-6.8 4 .8-.6 1.2-1.4 1.3-2.3 2-.1 3.9-.6 5.5-1.7Z" />
 		</svg>
 	)
 }
 
-// A harness with no logo here shows its first letter.
+// For any harness with no logo here. Two stars are what most programs draw for AI.
+function AnyAI() {
+	return (
+		<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" data-generic aria-hidden="true">
+			<path d="M9.8 4.4C11.01 9.79 13.71 12.49 19.1 13.7 13.71 14.91 11.01 17.61 9.8 23 8.59 17.61 5.89 14.91 0.5 13.7 5.89 12.49 8.59 9.79 9.8 4.4Z" />
+			<path d="M19.4 0.8C19.95 3.24 21.16 4.45 23.6 5 21.16 5.55 19.95 6.76 19.4 9.2 18.85 6.76 17.64 5.55 15.2 5 17.64 4.45 18.85 3.24 19.4 0.8Z" />
+		</svg>
+	)
+}
+
 export function HarnessIcon({ harness }: { harness: string }) {
 	const name = harness.toLowerCase()
 	if (name === 'codex') return <CodexLogo />
 	if (name === 'agy') return <AntigravityLogo />
 	if (name === 'hermes') return <HermesLogo />
 	const logo = plain[name]
-	if (!logo) return <span className={styles.letter} data-letter={harness.charAt(0).toUpperCase()} aria-hidden="true" />
+	if (!logo) return <AnyAI />
 	return (
 		<svg viewBox="0 0 24 24" width="1em" height="1em" fill={logo.fill} aria-hidden="true">
 			<path d={logo.d} />

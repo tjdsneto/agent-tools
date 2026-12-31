@@ -30,45 +30,12 @@ export const Unattended: Story = {
 	},
 }
 
-// Each way of running has a drawing of its own, and each harness its logo. One with no logo has its letter.
-export const EveryKind: Story = {
-	render: () => (
-		<table style={{ borderSpacing: '4px 16px', margin: '0 -4px', textAlign: 'left' }}>
-			<thead>
-				<tr>
-					<th scope="col">Harness</th>
-					<th scope="col">Attended</th>
-					<th scope="col">Unattended</th>
-					<th scope="col">Autopilot</th>
-				</tr>
-			</thead>
-			<tbody>
-				{['claude', 'codex', 'cursor', 'agy', 'deepseek', 'hermes', 'another'].map((harness) => (
-					<tr key={harness}>
-						<th scope="row" style={{ fontWeight: 400 }}>
-							{harness}
-						</th>
-						<td>
-							<SessionChip mode="attended" harness={harness} href={href} />
-						</td>
-						<td>
-							<SessionChip mode="unattended" harness={harness} href={href} />
-						</td>
-						<td>
-							<SessionChip name="worker" mode="autopilot" harness={harness} href={href} />
-						</td>
-					</tr>
-				))}
-			</tbody>
-		</table>
-	),
-	play: async ({ canvasElement }) => {
-		const drawn = (column: number) => new Set([...canvasElement.querySelectorAll(`td:nth-child(${column}) a > svg`)].map((icon) => icon.innerHTML))
-		const drawings = [2, 3, 4].map(drawn)
-		await expect(drawings.map(({ size }) => size)).toEqual([1, 1, 1])
-		await expect(new Set(drawings.flatMap((set) => [...set])).size).toBe(3)
-		// The only letter is of the one with no logo.
-		await expect([...canvasElement.querySelectorAll('tr')].filter((row) => row.querySelector('[data-letter]')).map((row) => row.querySelector('th')?.textContent)).toEqual(['another'])
+// A harness with no logo has the drawing for any AI, and is named in the tooltip. Every harness is in Icons.
+export const AnotherHarness: Story = {
+	args: { name: 'worker', mode: 'autopilot', harness: 'another' },
+	play: async ({ canvas, canvasElement }) => {
+		await expect(canvas.getByRole('link', { name: 'worker, Autopilot, another: open the session in the Agent Registry' })).toBeVisible()
+		await expect(canvasElement.querySelector('[data-generic]')).toBeVisible()
 	},
 }
 

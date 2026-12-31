@@ -1,4 +1,5 @@
 import { HarnessIcon, NobodyIcon, PersonIcon, RobotIcon } from '../icons'
+import { harnessNames } from './harnessNames'
 import styles from './SessionChip.module.css'
 
 export type Session = {
@@ -21,8 +22,6 @@ const modes = {
 	autopilot: { word: 'Autopilot', Icon: RobotIcon },
 }
 
-const harnesses: Record<string, string> = { agy: 'Antigravity', claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', deepseek: 'DeepSeek', hermes: 'Hermes' }
-
 // Who asked: how it was running, its name, and what it runs in. The words for the icons are in the
 // chip's own name and its tooltip, and the rest is one click away.
 export function SessionChip({ name, mode, harness, href, details = [] }: Session) {
@@ -32,7 +31,7 @@ export function SessionChip({ name, mode, harness, href, details = [] }: Session
 		name,
 		// The autopilot itself can be the one that asked, and is named once.
 		word?.toLowerCase() !== name?.toLowerCase() && word,
-		harness && (harnesses[harness.toLowerCase()] ?? harness),
+		harness && (harnessNames[harness.toLowerCase()] ?? harness),
 	]
 		.filter(Boolean)
 		.join(', ')
