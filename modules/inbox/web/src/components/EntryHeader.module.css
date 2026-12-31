@@ -56,7 +56,7 @@
 	flex-wrap: wrap;
 }
 
-/* A long name gives way with the one who asked, and the session stays in sight. */
+/* A long name gives way, and the session's icons stay in sight. */
 .project {
 	min-width: 0;
 	overflow: hidden;
@@ -64,17 +64,13 @@
 	white-space: nowrap;
 }
 
-.asker {
+.chat {
 	min-width: 0;
 	overflow: hidden;
 	color: var(--ink);
 	font-weight: 600;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.asker::first-letter {
-	text-transform: uppercase;
 }
 
 .when {

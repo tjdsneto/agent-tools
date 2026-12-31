@@ -10,8 +10,9 @@ export type EntryHeaderProps = {
 	id: string
 	title: string
 	project: Project
-	// Who asked, in the project: "shipper on 0140", a script's name, or the session's own.
-	asker?: string
+	// What somebody's chat is called. An agent or a script has its name in the session chip.
+	chat?: string
+	// Who asked.
 	session?: Session
 	// When it came in: the short text, how long ago, and the exact time.
 	when: string
@@ -28,7 +29,7 @@ export type EntryHeaderProps = {
 }
 
 // The top of an entry: what it asks, then who asked and when, in one line. On a phone it takes two.
-export function EntryHeader({ id, title, project, asker, session, when, ago, at, priority, ended, action, heading }: EntryHeaderProps) {
+export function EntryHeader({ id, title, project, chat, session, when, ago, at, priority, ended, action, heading }: EntryHeaderProps) {
 	return (
 		<header className={styles.header}>
 			{/* The id is beside the heading and not in it, so the heading is read as what it asks. */}
@@ -44,9 +45,9 @@ export function EntryHeader({ id, title, project, asker, session, when, ago, at,
 					<span className={styles.project} title={project.name}>
 						{project.name}
 					</span>
-					{asker && (
-						<b className={styles.asker} title={asker}>
-							{asker}
+					{chat && (
+						<b className={styles.chat} title={chat}>
+							{chat}
 						</b>
 					)}
 					{session && <SessionChip {...session} />}

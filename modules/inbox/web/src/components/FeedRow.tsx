@@ -12,8 +12,9 @@ export type FeedRowProps = {
 	title: string
 	href: string
 	project: Project
-	// Who asked, in the project: "shipper on 0140", or a script's name.
-	asker?: string
+	// The item the agent that asked was on: "0140".
+	item?: string
+	// Who asked.
 	session?: Session
 	// When it came in: the short text the row shows, and the exact time.
 	when: string
@@ -45,7 +46,7 @@ export function FeedRow({
 	title,
 	href,
 	project,
-	asker,
+	item,
 	session,
 	when,
 	at,
@@ -114,9 +115,9 @@ export function FeedRow({
 					</p>
 				)}
 				<div className={styles.origin}>
-					<span className={styles.asker} title={asker ? `${project.name} · ${asker}` : project.name}>
+					<span className={styles.project} title={item ? `${project.name} · ${item}` : project.name}>
 						{project.name}
-						{asker && <span className={styles.who}> · {asker}</span>}
+						{item && <span className={styles.item}> · {item}</span>}
 					</span>
 					{session && <SessionChip {...session} />}
 					<CopyId id={id} />

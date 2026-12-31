@@ -129,7 +129,7 @@ def test_an_entry_says_who_asked_and_whether_an_answer_reaches_them(pairs):
         who = " · ".join(filter(None, (session["agent"], session["item"]))) or session["script"]
         said = [session["engine"], (session["id"] or "")[:8], who, (session["state"] or "").capitalize()]
         assert "".join(filter(None, said)) == _text(_part(origin, "</svg>", "</a>" if session["id"] else "</div>")), name
-        label = {True: "Interactive", False: "Unattended", None: "Attendance unknown"}[session["attended"]]
+        label = (session["mode"] or "Attendance unknown").capitalize()
         assert f'aria-label="{label}"' in origin, name
         if session["id"]:
             assert f'href="{html.escape(session["url"])}"' in origin, name

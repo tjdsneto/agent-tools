@@ -14,7 +14,7 @@ const weather = { name: 'weather-app', initials: 'W', picture: null, emoji: null
 const bookshop = { name: 'bookshop', initials: 'B', picture: null, emoji: null, colour: null }
 
 const session: SessionJson = {
-	id: 'made-up-1', engine: 'claude', attended: false, agent: 'shipper', item: '0140', script: null, run: '20261230-shipper', state: 'live',
+	id: 'made-up-1', engine: 'claude', mode: 'autopilot', agent: 'shipper', item: '0140', script: null, state: 'live',
 	url: 'http://127.0.0.1:8765/session/made-up-1', title: 'Nightly import fixes', project: 'weather-app', last_seen: today,
 }
 

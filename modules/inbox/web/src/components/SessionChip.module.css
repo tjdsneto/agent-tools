@@ -4,15 +4,50 @@
 	flex: none;
 	align-items: center;
 	gap: 6px;
+	max-width: 100%;
 	height: 24px;
 	padding: 0 8px;
 	border: 1px solid var(--field);
 	border-radius: 12px;
 	background: var(--bg);
 	color: var(--grey-i);
-	font-size: 14px;
+	font-size: var(--text-label);
 	line-height: 1;
 	text-decoration: none;
+}
+
+/* A long name gives way, down to its first letters. The icons do not. */
+.chip:has(.name) {
+	flex: 0 1 auto;
+	justify-content: center;
+	min-width: 48px;
+}
+
+.chip:has(.name):has(.harness) {
+	min-width: 84px;
+}
+
+.chip svg {
+	flex: none;
+	font-size: 14px;
+}
+
+.name {
+	min-width: 0;
+	overflow: hidden;
+	line-height: 22px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.harness {
+	display: flex;
+	flex: none;
+	color: var(--ink);
+}
+
+.chip .harness svg {
+	font-size: 15px;
 }
 
 /* The target is 44 px tall; the chip is not. */

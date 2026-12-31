@@ -193,12 +193,13 @@ def test_dismiss_is_in_the_bar_menu_and_e_presses_it(conn, app, size):
 
 
 @pytest.mark.parametrize("size", WIDTHS)
-def test_the_header_names_the_autopilot_only_for_its_runs(conn, app, size):
+def test_the_header_says_once_who_asked_and_how_it_was_running(conn, app, size):
     """The ana commands sign as `autopilot` from anyone's chat. Beside "Attended", that is impossible."""
     said = {}
     for name, script, asker in (
         ("chat", "autopilot", {"attended": True}),
         ("run", "autopilot", {"attended": False, "run": "r1"}),
+        ("agent", "autopilot", {"attended": False, "run": "r1", "agent": "shipper", "item": "0140"}),
         ("headless", "nightly", {"attended": False}),
     ):
         req = validate_request({"title": "The filters shipped", "summary": "Nothing to do."}, "post")
@@ -207,6 +208,9 @@ def test_the_header_names_the_autopilot_only_for_its_runs(conn, app, size):
             said[name] = page.run("""
                 const header = page.locator('main header').filter({ has: page.getByRole('heading', { level: 1 }) })
                 const chip = header.getByRole('img', { name: /attended|autopilot/i })
-                return [await chip.getAttribute('aria-label'), /autopilot|nightly/i.exec(await header.innerText())?.[0].toLowerCase() ?? null]
+                return [await chip.getAttribute('aria-label'), (await header.innerText()).match(/autopilot|nightly|shipper/gi)]
             """)
-    assert said == {"chat": ["Attended", None], "run": ["Autopilot", "autopilot"], "headless": ["Unattended", "nightly"]}
+    assert said == {
+        "chat": ["Attended", None], "run": ["autopilot", ["autopilot"]], "agent": ["shipper, Autopilot. Item 0140", ["shipper"]],
+        "headless": ["nightly, Unattended", ["nightly"]],
+    }
