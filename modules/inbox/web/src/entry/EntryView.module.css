@@ -1,0 +1,23 @@
+.entry {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 24px;
+}
+
+.part {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
+}
+
+/* It is there before anything is in it, so what comes into it is read out. Until then it takes no room. */
+.part > div[role='status']:empty {
+	position: absolute;
+}
+
+.review {
+	margin: 0;
+	color: var(--mute);
+	font-size: var(--text-meta);
+	overflow-wrap: anywhere;
+}

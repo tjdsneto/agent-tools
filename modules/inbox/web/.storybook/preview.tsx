@@ -38,10 +38,13 @@ const preview: Preview = {
 		},
 	},
 	decorators: [
-		(Story, { globals }) => {
+		(Story, { globals, parameters }) => {
 			document.documentElement.lang = 'en'
 			document.documentElement.dataset.theme = globals.theme
-			return (
+			// A page brings the room around it itself.
+			return parameters.isPage ? (
+				<Story />
+			) : (
 				<main className="page">
 					<Story />
 				</main>
