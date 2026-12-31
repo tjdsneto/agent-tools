@@ -4,7 +4,8 @@ import styles from './HarnessIcon.module.css'
 // The logos of the programs an agent runs in. Their colours are the brands' own, the same in light and
 // in dark, so they are here and not in theme.css. A mark with no colour of its own takes the text's.
 // Codex is from LobeHub's icons (MIT, LICENSE-LobeHub.txt); Claude, Cursor and DeepSeek from Simple
-// Icons (CC0); Antigravity is traced from its app's icon.
+// Icons (CC0); Antigravity is traced from its app's icon. Hermes's own logo is a portrait, which is a
+// blur at this size, so it has the caduceus that its README and its terminal show.
 const plain: Record<string, { fill: string; d: string } | undefined> = {
 	claude: {
 		fill: '#d97757',
@@ -55,11 +56,31 @@ function AntigravityLogo() {
 	)
 }
 
+function HermesLogo() {
+	const id = useId()
+	const wing = 'M10.8 6.2C7.6 6.6 4 5.6.8 2.8c.3 2 1.2 3.4 2.4 4.4l-.9.1c.7 1.6 2 2.6 3.5 3.1l-.7.4c1.7 1.2 3.9 1 5.7-.2Z'
+	return (
+		<svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true">
+			<linearGradient id={id} x1="12" x2="12" y1="2" y2="22" gradientUnits="userSpaceOnUse">
+				<stop stopColor="#dd9a00" />
+				<stop offset="1" stopColor="#b8690f" />
+			</linearGradient>
+			<g fill={`url(#${id})`}>
+				<path d={wing} />
+				<path d={wing} transform="matrix(-1 0 0 1 24 0)" />
+				<circle cx="12" cy="3.4" r="1.9" />
+			</g>
+			<path fill="none" stroke={`url(#${id})`} strokeWidth="2.1" strokeLinecap="round" d="M12 5v18M7.8 13.2c3-1.7 8.4-.6 8.4 1.6 0 2.5-8 2-8 4.5 0 1 1 1.6 2.2 1.9" />
+		</svg>
+	)
+}
+
 // A harness with no logo here shows its first letter.
 export function HarnessIcon({ harness }: { harness: string }) {
 	const name = harness.toLowerCase()
 	if (name === 'codex') return <CodexLogo />
 	if (name === 'agy') return <AntigravityLogo />
+	if (name === 'hermes') return <HermesLogo />
 	const logo = plain[name]
 	if (!logo) return <span className={styles.letter} data-letter={harness.charAt(0).toUpperCase()} aria-hidden="true" />
 	return (

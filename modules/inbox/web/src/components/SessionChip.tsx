@@ -21,7 +21,7 @@ const modes = {
 	autopilot: { word: 'Autopilot', Icon: RobotIcon },
 }
 
-const harnesses: Record<string, string> = { agy: 'Antigravity', claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', deepseek: 'DeepSeek' }
+const harnesses: Record<string, string> = { agy: 'Antigravity', claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', deepseek: 'DeepSeek', hermes: 'Hermes' }
 
 // Who asked: how it was running, its name, and what it runs in. The words for the icons are in the
 // chip's own name and its tooltip, and the rest is one click away.

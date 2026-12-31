@@ -43,7 +43,7 @@ export const EveryKind: Story = {
 				</tr>
 			</thead>
 			<tbody>
-				{['claude', 'codex', 'cursor', 'agy', 'deepseek', 'hermes'].map((harness) => (
+				{['claude', 'codex', 'cursor', 'agy', 'deepseek', 'hermes', 'another'].map((harness) => (
 					<tr key={harness}>
 						<th scope="row" style={{ fontWeight: 400 }}>
 							{harness}
@@ -68,7 +68,7 @@ export const EveryKind: Story = {
 		await expect(drawings.map(({ size }) => size)).toEqual([1, 1, 1])
 		await expect(new Set(drawings.flatMap((set) => [...set])).size).toBe(3)
 		// The only letter is of the one with no logo.
-		await expect([...canvasElement.querySelectorAll('tr')].filter((row) => row.querySelector('[data-letter]')).map((row) => row.querySelector('th')?.textContent)).toEqual(['hermes'])
+		await expect([...canvasElement.querySelectorAll('tr')].filter((row) => row.querySelector('[data-letter]')).map((row) => row.querySelector('th')?.textContent)).toEqual(['another'])
 	},
 }
 
