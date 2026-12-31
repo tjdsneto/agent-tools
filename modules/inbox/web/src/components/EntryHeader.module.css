@@ -56,8 +56,11 @@
 	flex-wrap: wrap;
 }
 
+/* A long name gives way with the one who asked, and the session stays in sight. */
 .project {
-	flex: none;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 

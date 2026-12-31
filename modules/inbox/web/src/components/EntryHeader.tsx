@@ -41,7 +41,9 @@ export function EntryHeader({ id, title, project, asker, session, when, ago, at,
 			<div className={styles.line}>
 				<div className={styles.who}>
 					<Avatar project={project} small />
-					<span className={styles.project}>{project.name}</span>
+					<span className={styles.project} title={project.name}>
+						{project.name}
+					</span>
 					{asker && (
 						<b className={styles.asker} title={asker}>
 							{asker}

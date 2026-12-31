@@ -39,7 +39,7 @@ export const LongWords: Story = {
 	args: {
 		id: 'weather-readings-q1031',
 		title: 'Should `import_readings_from_every_station_that_reported_twice()` keep the first copy of a reading, the second one, or whichever of the two arrived closer to the hour it was measured at?',
-		project: { name: 'weather-app-station-firmware', initials: 'WS' },
+		project: { name: 'weather-app-station-firmware-and-bench-tools', initials: 'WS' },
 		asker: 'Look into why the nightly import stops, then fix it and load the three missing nights',
 		priority: 'urgent',
 	},

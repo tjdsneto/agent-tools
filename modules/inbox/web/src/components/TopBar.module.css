@@ -60,6 +60,13 @@
 	visibility: hidden;
 }
 
+/* The narrowest phones: the pills come nearer, so none is under Back. */
+@media (max-width: 359px) {
+	.tools {
+		gap: 4px;
+	}
+}
+
 @media (min-width: 480px) {
 	.picker {
 		display: flex;
