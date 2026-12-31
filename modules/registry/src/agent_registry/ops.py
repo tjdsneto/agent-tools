@@ -380,14 +380,20 @@ def unregister(registry_id: str) -> None:
 
 def delete(registry_id: str) -> None:
     """Remove a session from the live board with no archive record."""
+    from agent_registry import session_state
 
-    def _do_delete(reg: RegistryFile) -> None:
+    def _do_delete(reg: RegistryFile) -> Session:
         sess = _find_by_registry_id(reg, registry_id)
         if not sess:
             raise UnknownRegistryIdError(registry_id)
         reg.sessions = [s for s in reg.sessions if s.registry_id != registry_id]
+        return sess
 
-    store.transact(_do_delete)
+    removed = store.transact(_do_delete)
+    try:
+        session_state.delete_state(removed.agent_type, removed.session_id)
+    except Exception:
+        pass
 
 
 def list_split(*, now: datetime | None = None) -> tuple[list[dict], list[dict]]:
@@ -506,6 +512,8 @@ def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = No
             suggestions[s.registry_id] = line
             budget -= 1
 
+    from agent_registry import session_state
+
     def _do_prune(reg: RegistryFile) -> list[dict]:
         removed_sessions = [s for s in reg.sessions if doomed(s)]
         remove_ids = {s.registry_id for s in removed_sessions}
@@ -515,6 +523,10 @@ def prune(*, dry_run: bool = False, yes: bool = False, now: datetime | None = No
                 s.summary = line
             _apply_claude_model_before_archive(s, claude_models)
             archive.append_session(s, reason="prune")
+            try:
+                session_state.delete_state(s.agent_type, s.session_id)
+            except Exception:
+                pass
         removed = [public_view(s) for s in removed_sessions]
         reg.sessions = [s for s in reg.sessions if s.registry_id not in remove_ids]
         return removed

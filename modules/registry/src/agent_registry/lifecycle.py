@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timezone
 
 import uuid
@@ -8,6 +9,18 @@ import uuid
 from agent_registry import archive, cursor_chats, cursor_transcripts, launch, ops, session_state, store, usage
 from agent_registry.constants import END_TOMBSTONE_SECONDS, HEARTBEAT_SECONDS
 from agent_registry.models import Session, normalize_text, now_iso, resolve_provider
+
+_CURSOR_SUFFIX_RE = re.compile(r"^(.+):(\d+)$")
+
+
+def split_cursor_session_id(agent_type: str, session_id: str) -> tuple[str, str | None]:
+    """Strip Cursor background-agent ``:<N>`` turn suffixes to get the chat's base id."""
+    if agent_type != "cursor":
+        return session_id, None
+    match = _CURSOR_SUFFIX_RE.match(session_id)
+    if not match:
+        return session_id, None
+    return match.group(1), match.group(2)
 
 
 def _heartbeat_seconds() -> int:
@@ -251,6 +264,8 @@ def ensure(
     Claude, launch_pid (the codex or cursor process the hook found above itself)
     for Codex and Cursor.
     """
+    raw_session_id = session_id
+    session_id, cursor_suffix = split_cursor_session_id(agent_type, session_id)
     source = {"claude": pid, "codex": launch_pid, "cursor": launch_pid}.get(agent_type)
     if record_launch and source:
         try:
@@ -280,7 +295,8 @@ def ensure(
     if agent_type == "cursor":
         discovered_parent = cursor_chats.parent_agent_id(session_id)
         parent_session = _cursor_parent(session_id, parent_session)
-        if _recently_ended(agent_type, session_id):
+        tombstone_target = raw_session_id if cursor_suffix is not None else session_id
+        if _recently_ended(agent_type, tombstone_target):
             return {
                 "created": False,
                 "skipped": True,
@@ -302,7 +318,13 @@ def ensure(
                 "session": {"session_id": session_id, "agent_type": agent_type},
             }
         session_state.clear_tombstone(agent_type, session_id)
+        if cursor_suffix is not None:
+            session_state.clear_tombstone(agent_type, raw_session_id)
     existing = session_state.read_state(agent_type, session_id)
+    if agent_type == "cursor" and cursor_suffix is not None:
+        if existing is not None and not _session_is_live(session_id):
+            session_state.clear_cursor_suffixes(session_id)
+        session_state.add_cursor_suffix(session_id, cursor_suffix)
 
     if existing:
         registry_id = existing.get("registry_id")
@@ -379,6 +401,7 @@ def heartbeat(
     transcript_path: str | None = None,
 ) -> dict:
     """Throttled ping. Changed model, title, status, provider, conversation_id, or harness address bypasses the throttle."""
+    session_id, _ = split_cursor_session_id(agent_type, session_id)
     model = _resolve_model(agent_type, session_id, model)
     title = _resolve_title(agent_type, session_id, title)
     peer_name = normalize_text(peer_name)
@@ -600,6 +623,21 @@ def end(
     cursor_version: str | None = None,
     transcript_path: str | None = None,
 ) -> dict:
+    raw_session_id = session_id
+    session_id, cursor_suffix = split_cursor_session_id(agent_type, session_id)
+    if agent_type == "cursor" and cursor_suffix is not None:
+        session_state.write_tombstone(agent_type, raw_session_id, ended_at=now_iso())
+        remaining = session_state.remove_cursor_suffix(session_id, cursor_suffix)
+        if remaining:
+            if _session_is_live(session_id):
+                return {
+                    "ok": True,
+                    "reason": "suffix_ended",
+                    "remaining_suffixes": remaining,
+                }
+            session_state.clear_cursor_suffixes(session_id)
+    elif agent_type == "cursor":
+        session_state.clear_cursor_suffixes(session_id)
     if cascade:
         for child_type, child_id in _child_session_ids(session_id):
             end(child_type, child_id, cascade=True)

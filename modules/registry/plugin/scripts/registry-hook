@@ -468,13 +468,18 @@ PY
 fi
 
 # This session's intent and topic as one line. Empty when the topic log can't be read.
+TOPIC_SESSION_ID="$SESSION_ID"
+if [[ "$HOST" == "cursor" ]]; then
+  TOPIC_SESSION_ID=$(printf '%s' "$SESSION_ID" | python3 -c 'import re, sys; print(re.sub(r":\d+$", "", sys.stdin.read()))' 2>/dev/null || printf '%s' "$SESSION_ID")
+fi
+
 topic_line() {
-  "$BIN" topic-context --type "$HOST" --session-id "$SESSION_ID" 2>/dev/null || true
+  "$BIN" topic-context --type "$HOST" --session-id "$TOPIC_SESSION_ID" 2>/dev/null || true
 }
 
 # The conversation core plus that line, for session start. Empty when the registry can't be read.
 session_context() {
-  "$BIN" session-context --type "$HOST" --session-id "$SESSION_ID" 2>/dev/null || true
+  "$BIN" session-context --type "$HOST" --session-id "$TOPIC_SESSION_ID" 2>/dev/null || true
 }
 
 emit_prompt_context() {
@@ -661,13 +666,13 @@ print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "addit
       fi
     fi
     beat "$HB_STATUS"
-    SUM_ARGS=(summarize --type "$HOST" --session-id "$SESSION_ID")
+    SUM_ARGS=(summarize --type "$HOST" --session-id "$TOPIC_SESSION_ID")
     [[ -n "$TRANSCRIPT" ]] && SUM_ARGS+=(--transcript "$TRANSCRIPT")
     ("$BIN" "${SUM_ARGS[@]}" >/dev/null 2>&1 &) || true
     ;;
   end)
     [[ -z "$SESSION_ID" ]] && exit 0
-    SUM_ARGS=(summarize --type "$HOST" --session-id "$SESSION_ID")
+    SUM_ARGS=(summarize --type "$HOST" --session-id "$TOPIC_SESSION_ID")
     [[ -n "$TRANSCRIPT" ]] && SUM_ARGS+=(--transcript "$TRANSCRIPT")
     "$BIN" "${SUM_ARGS[@]}" >/dev/null 2>&1 || true
     END_ARGS=(end --type "$HOST" --session-id "$SESSION_ID")

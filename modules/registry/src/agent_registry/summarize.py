@@ -290,6 +290,9 @@ def summarize_sidecar(
     force: bool = False,
     timeout: float | None = None,
 ) -> dict[str, Any]:
+    from agent_registry.lifecycle import split_cursor_session_id
+
+    session_id, _ = split_cursor_session_id(agent_type, session_id)
     st = session_state.read_state(agent_type, session_id)
     if not st or not st.get("registry_id"):
         return {"ok": False, "skipped": True, "reason": "no_sidecar"}

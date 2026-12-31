@@ -126,3 +126,90 @@ def test_cursor_heartbeat_ends_child_after_parent_ended(
     assert beat.get("skipped") is True
     assert beat.get("reason") == "parent_ended"
     assert store.load().sessions == []
+
+
+def test_cursor_suffixed_session_single_row_and_ends_on_end(tmp_registry):
+    from agent_registry import archive
+
+    ensured = lifecycle.ensure("cursor", "x:1", "/proj", model="unknown")
+    assert ensured["created"] is True
+    assert ensured["session"]["session_id"] == "x"
+    assert [s.session_id for s in store.load().sessions] == ["x"]
+
+    beat = lifecycle.heartbeat("cursor", "x", status="working", model="default")
+    assert beat["skipped"] is False
+    assert beat["session"]["status"] == "working"
+    assert beat["session"]["model"] == "default"
+    assert [s.session_id for s in store.load().sessions] == ["x"]
+
+    stop = lifecycle.heartbeat("cursor", "x", status="idle")
+    assert stop["skipped"] is False
+    assert stop["session"]["status"] == "idle"
+
+    ended = lifecycle.end("cursor", "x:1")
+    assert ended["ok"] is True
+    assert store.load().sessions == []
+    events = [e for e in archive.read_events() if (e.get("session") or {}).get("session_id") == "x"]
+    assert len(events) == 1
+
+
+def test_cursor_overlapping_suffixes_stay_live_until_last_end(tmp_registry):
+    lifecycle.ensure("cursor", "x:7", "/proj")
+    lifecycle.ensure("cursor", "x:8", "/proj")
+    assert [s.session_id for s in store.load().sessions] == ["x"]
+
+    end_first = lifecycle.end("cursor", "x:8")
+    assert end_first["ok"] is True
+    assert end_first["reason"] == "suffix_ended"
+    assert [s.session_id for s in store.load().sessions] == ["x"]
+
+    beat = lifecycle.heartbeat("cursor", "x", status="working")
+    assert beat["skipped"] is False
+
+    # Duplicate end of :8 while :7 is still live must keep x alive.
+    dup = lifecycle.end("cursor", "x:8")
+    assert dup["reason"] == "suffix_ended"
+    assert [s.session_id for s in store.load().sessions] == ["x"]
+
+    end_last = lifecycle.end("cursor", "x:7")
+    assert end_last["ok"] is True
+    assert store.load().sessions == []
+
+
+def test_cursor_sequential_suffixes_clear_base_tombstone_and_block_bare_race(tmp_registry, monkeypatch):
+    monkeypatch.setenv("AGENT_REGISTRY_END_TOMBSTONE_SECONDS", "5")
+    lifecycle.ensure("cursor", "x:1", "/proj")
+    lifecycle.end("cursor", "x:1")
+    assert store.load().sessions == []
+
+    # Same raw suffix within tombstone window is still blocked.
+    dup_start = lifecycle.ensure("cursor", "x:1", "/proj")
+    assert dup_start.get("skipped") is True
+    assert dup_start.get("reason") == "recently_ended"
+
+    # A new :2 turn within the window registers the single bare row cleanly.
+    next_turn = lifecycle.ensure("cursor", "x:2", "/proj")
+    assert next_turn.get("created") is True
+    assert next_turn["session"]["session_id"] == "x"
+
+    lifecycle.end("cursor", "x:2")
+    assert store.load().sessions == []
+
+    # A bare ping/ensure racing the last end is still blocked by the base tombstone.
+    bare_race = lifecycle.ensure("cursor", "x", "/proj")
+    assert bare_race.get("skipped") is True
+    assert bare_race.get("reason") == "recently_ended"
+    assert store.load().sessions == []
+
+
+def test_cursor_missed_start_ends_on_suffixed_end(tmp_registry):
+    lifecycle.ensure("cursor", "x", "/proj")
+    assert [s.session_id for s in store.load().sessions] == ["x"]
+    lifecycle.end("cursor", "x:1")
+    assert store.load().sessions == []
+
+
+def test_non_cursor_colon_suffix_is_not_stripped(tmp_registry):
+    out = lifecycle.ensure("claude", "c:1", "/proj")
+    assert out["session"]["session_id"] == "c:1"
+    assert [s.session_id for s in store.load().sessions] == ["c:1"]
