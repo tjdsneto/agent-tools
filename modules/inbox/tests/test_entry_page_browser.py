@@ -188,5 +188,5 @@ def test_dismiss_is_in_the_bar_menu_and_e_presses_it(conn, app, size):
         assert m["before"] == 0 and m["box"]["height"] >= 44 and m["box"]["x"] + m["box"]["width"] <= size[0], m
         # A question that waits is only withdrawn when he says so.
         assert m["asked"] == ["Withdraw this question? The agent stops waiting for an answer."] * 2 and m["stayed"] == page.path, m
-        assert m["at"] == f"/next/e/{after['id']}"
+        assert m["at"] == f"/e/{after['id']}"
     assert store.get_entry(conn, entry["id"])["state"] == "withdrawn"

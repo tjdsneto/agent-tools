@@ -4,7 +4,7 @@ const keys = ['activity', 'kind', 'state', 'history', 'engine', 'intent', 'group
 
 export type View = Partial<Record<(typeof keys)[number], string>>
 
-// `base` is where the Inbox serves the page: "/e/", or "/next/e/" while both pages are there.
+// `base` is where the Inbox serves the page: "/e/", or "/next/e/", where it was before it took over.
 export type Place = { base: string; id: string; view: View }
 
 export function placeAt({ pathname, search }: Pick<Location, 'pathname' | 'search'>): Place | null {
@@ -55,7 +55,7 @@ const addressOf = ({ base, id, view }: Place) => `${base}${encodeURIComponent(id
 // Every link the page draws. They keep the list he is going through.
 export function linksFrom(place: Place) {
 	const { base, view } = place
-	// The diff and the commits are pages the Inbox writes itself, always at the old address.
+	// The diff and the commits are pages the Inbox writes itself, and those have one address.
 	const page = (id: string) => `/e/${encodeURIComponent(id)}`
 	return {
 		feed: `/${queryOf(view)}`,

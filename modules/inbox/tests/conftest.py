@@ -7,7 +7,7 @@ import psycopg
 from psycopg import sql
 import pytest
 
-from agent_inbox import db, store as inbox_store, topics
+from agent_inbox import db, store as inbox_store, topics, webapp
 from agent_inbox.reach import Reach
 
 
@@ -33,6 +33,13 @@ def no_telegram(monkeypatch):
     monkeypatch.setattr("agent_inbox.notify.hermes_card", lambda to, text, pairs: False)
     # Urgent pushes also notify the Mac; a test run must not pop real notifications.
     monkeypatch.setattr("agent_inbox.notify.notify_mac", lambda title, body: None)
+
+
+@pytest.fixture(autouse=True)
+def no_build(monkeypatch, tmp_path_factory):
+    """The entry pages are the ones web.py writes, whether or not this machine has built the React app.
+    A test of the React page brings the build back (`app` in react_page.py)."""
+    monkeypatch.setattr(webapp, "DIST", tmp_path_factory.getbasetemp() / "not-built")
 
 
 class FakeRegistry:

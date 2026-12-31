@@ -87,7 +87,7 @@ class App:
 
     def open(self, entry: str | dict, size=DESKTOP, *, query="", ready="main h1", errors=(), **how):
         """An entry's page, once its title shows. `errors`: what it may log, in part."""
-        path = f"/next/e/{entry if isinstance(entry, str) else entry['id']}{query}"
+        path = f"/e/{entry if isinstance(entry, str) else entry['id']}{query}"
         width, height = size
         return _Open(self, path, {"width": width, "height": height, "scheme": "light", "touch": width < 600, **how}, ready, errors)
 
@@ -123,6 +123,8 @@ def app(conn, monkeypatch, chrome):
     monkeypatch.setenv("INBOX_UI_ORIGIN", origin)
     monkeypatch.setenv("INBOX_FRAME_ORIGIN", frame_origin)
     monkeypatch.setattr(webapp, "DIST", BUILT)
+    # These tests open many pages, and each holds a database connection until the server notices it closed.
+    monkeypatch.setattr(web, "STREAM_BEAT", 1)
     yield App(chrome, origin, frame_origin)
     for server in (ui, pic):
         server.shutdown()

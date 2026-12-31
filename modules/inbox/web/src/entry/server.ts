@@ -58,7 +58,7 @@ export const inbox: Server = {
 		const query = new URLSearchParams()
 		if (project !== undefined) query.set('project', project ?? 'all')
 		if (sort) query.set('sort', sort)
-		await fetch(`/next/e/${at(id)}?${query}`)
+		await fetch(`/e/${at(id)}?${query}`)
 	},
 	watch: (changed) => {
 		let stream: EventSource | null = null

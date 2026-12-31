@@ -51,7 +51,8 @@ def _send(http, method, path, body=None, headers=None):
 
 
 def test_the_page_is_the_same_for_every_entry_and_asked_again_each_time(http, built):
-    for path in ("/next/e/ib-one", "/next/e/ib-two?kind=post"):
+    # /next/e/ is where the page was before /e/ served it. An address kept from then still opens it.
+    for path in ("/e/ib-one", "/e/ib-two?kind=post", "/next/e/ib-one"):
         status, headers, body = _send(http, "GET", path)
         assert (status, body) == (200, "<!doctype html><title>Built</title>")
         assert headers["Content-Type"].startswith("text/html") and headers["Cache-Control"] == "no-cache"
@@ -69,7 +70,7 @@ def test_nothing_else_is_served(http, built, name):
 
 
 def test_without_a_build_the_address_says_so_and_the_entry_page_still_works(conn, http, monkeypatch, tmp_path):
-    monkeypatch.setattr(webapp, "DIST", tmp_path / "none")
+    monkeypatch.setattr(webapp, "DIST", tmp_path / "none")  # as on a machine that never ran the build
     entry = _add(conn)
     status, _, body = _send(http, "GET", f"/next/e/{entry}")
     assert status == 503 and "not built" in body and f"/e/{entry}" in body
@@ -78,9 +79,9 @@ def test_without_a_build_the_address_says_so_and_the_entry_page_still_works(conn
 
 
 def test_the_picked_project_and_order_are_remembered_from_the_page(http, built):
-    status, headers, _ = _send(http, "GET", "/next/e/ib-one?project=weather&kind=post")
-    assert status == 303 and headers["Location"] == "/next/e/ib-one?kind=post" and "ib_project=weather" in headers["Set-Cookie"]
-    assert "ib_sort=newest" in _send(http, "GET", "/next/e/ib-one?sort=newest")[1]["Set-Cookie"]
+    status, headers, _ = _send(http, "GET", "/e/ib-one?project=weather&kind=post")
+    assert status == 303 and headers["Location"] == "/e/ib-one?kind=post" and "ib_project=weather" in headers["Set-Cookie"]
+    assert "ib_sort=newest" in _send(http, "GET", "/e/ib-one?sort=newest")[1]["Set-Cookie"]
 
 
 def test_an_answer_asked_for_in_json_says_which_questions_it_answered(conn, http):

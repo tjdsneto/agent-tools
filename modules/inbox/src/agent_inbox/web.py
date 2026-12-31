@@ -4007,17 +4007,17 @@ class InboxHandler(BaseHTTPRequestHandler):
                 since_info = (new_n, _hour(since)) if (since and new_n > 0) else None
                 self._html(200, _topics_page(views, finished, counts=tab_counts(conn, project), since=since_info), cookie=cookie)
             return
-        match = re.fullmatch(r"/next/e/([^/]+)", path)
+        match = re.fullmatch(r"(/next)?/e/([^/]+)", path)
         if method == "GET" and match:
-            self._app(match.group(1), qs)
+            page = webapp.page()
+            if page is None and not match.group(1):
+                self._show(match.group(2), 200, None, _query_value(qs, "next"), qs)
+            else:
+                self._app(page, match.group(2), qs)
             return
         art = re.fullmatch(r"/e/([^/]+)/a/([^/]+)", path)
         if method == "GET" and art:
             self._artifact_text(unquote(art.group(1)), unquote(art.group(2)))
-            return
-        match = re.fullmatch(r"/e/([^/]+)", path)
-        if method == "GET" and match:
-            self._show(match.group(1), 200, None, _query_value(qs, "next"), qs)
             return
         match = re.fullmatch(r"/e/([^/]+)/(change|commits)", path)
         if method == "GET" and match:
@@ -4060,10 +4060,10 @@ class InboxHandler(BaseHTTPRequestHandler):
         else:
             self._fail(404, "not found")
 
-    def _app(self, entry_id: str, qs: dict) -> None:
-        """The React page. It reads the entry from /api by the address it is at, so the page itself is the
-        same for every entry, and says there when the entry does not exist."""
-        page = webapp.page()
+    def _app(self, page: bytes | None, entry_id: str, qs: dict) -> None:
+        """An entry's page, the React app. It reads the entry from /api by the address it is at, so the page
+        itself is the same for every entry, and says there when the entry does not exist.
+        With no build, /e/<id> is the page that _show writes, and /next/e/<id> says what is missing."""
         if page is None:
             self._bytes(503, webapp.NOT_BUILT.format(entry=f"/e/{entry_id}").encode(), "text/plain; charset=utf-8")
             return
@@ -4080,8 +4080,8 @@ class InboxHandler(BaseHTTPRequestHandler):
         self._bytes(200, *found, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     def _mark_read(self, entry_id: str) -> None:
-        """Mark a report read, as opening /e/<id> does: the React page reads the entry from /api, which
-        changes nothing. Anything but a report he can still read is left as it is."""
+        """Mark a report read, for the React page: it reads the entry from /api, which changes nothing.
+        Anything but a report he can still read is left as it is."""
         self._form()
         with db.connect() as conn:
             entry = store.get_entry(conn, entry_id)
@@ -4118,7 +4118,8 @@ class InboxHandler(BaseHTTPRequestHandler):
         self, entry_id: str, status: int, error: str | None, after: str | None = None, qs: dict | None = None,
         tab: str = "entry",
     ) -> None:
-        """An entry page, on its Entry tab or, for an entry with a change, its Changes tab
+        """An entry page written here: a change's Commits and Changes tabs, the page that says why a form was
+        refused, and the Entry tab while the React app is not built. The Changes tab
         (/e/<id>/change: the whole branch against its target, or ?commit= one of its commits)."""
         view = {key: values for key, values in (qs or {}).items() if key in VIEW_KEYS}
         sort, cookie = _sort_choice(qs or {}, self.headers.get("Cookie"))

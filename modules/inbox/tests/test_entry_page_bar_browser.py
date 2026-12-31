@@ -71,7 +71,7 @@ def test_going_to_the_next_entry_and_back_keeps_the_page_the_place_and_his_words
             await page.waitForFunction((left) => scrollY === left, left)
             return { next, words: await page.getByRole('textbox', { name: /answer/i }).inputValue(), at: await page.evaluate(() => location.pathname), same: await page.evaluate(() => window.same) }
         """)
-        assert m["next"] == {"at": f"/next/e/{second['id']}", "top": 0, "tab": "The second one", "focus": "The second one"}, m
+        assert m["next"] == {"at": f"/e/{second['id']}", "top": 0, "tab": "The second one", "focus": "The second one"}, m
         assert m["words"] == "half an answer" and m["at"] == page.path and m["same"], m
 
 
@@ -93,9 +93,9 @@ def test_an_entry_opens_from_the_list_beside_or_over_the_page(conn, app, size):
             return { after, pressed, escaped: await button.getAttribute('aria-expanded') }
         """, phone=size == PHONE)
         if size == PHONE:
-            assert m == {"after": {"at": f"/next/e/{third['id']}", "open": "false", "current": None}, "pressed": "true", "escaped": "false"}
+            assert m == {"after": {"at": f"/e/{third['id']}", "open": "false", "current": None}, "pressed": "true", "escaped": "false"}
         else:
-            assert m == {"after": {"at": f"/next/e/{third['id']}", "open": "true", "current": "The third one"}, "pressed": "false"}
+            assert m == {"after": {"at": f"/e/{third['id']}", "open": "true", "current": "The third one"}, "pressed": "false"}
 
 
 def test_a_row_shows_the_pointer_across_its_width_and_the_open_one_keeps_its_own(conn, app):

@@ -56,7 +56,7 @@ def test_another_entrys_change_leaves_a_paused_clip_alone(conn, app, clip, size)
         """, stays=stays["id"])
         assert before["paused"] and m["after"] == before, (before, m)  # still paused, on the same picture
         assert m["toast"] == 0, m  # nothing on this page changed
-        assert stepped == f"/next/e/{gone['id']}" and m["next"] == f"/next/e/{stays['id']}", (stepped, m)
+        assert stepped == f"/e/{gone['id']}" and m["next"] == f"/e/{stays['id']}", (stepped, m)
 
 
 def test_another_entrys_change_shows_in_the_list_and_loads_nothing_again(conn, app):

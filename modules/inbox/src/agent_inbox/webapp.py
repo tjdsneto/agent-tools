@@ -1,6 +1,7 @@
 """The built React app (modules/inbox/web/dist): its one page, and the files that page loads.
 
-The build is made by `npm run build` and is not in the repository, so it can be missing."""
+The build is made by `npm run build` and is not in the repository, so it can be missing. The entry pages
+are then the ones web.py writes."""
 from __future__ import annotations
 
 import mimetypes
