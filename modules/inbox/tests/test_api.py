@@ -541,6 +541,25 @@ def test_show_more_goes_on_where_the_page_does(conn, http, monkeypatch):
 # --- what the routes refuse and never do -------------------------------------------------------
 
 
+def test_the_list_beside_an_entry_reaches_it_and_what_follows(conn, http, monkeypatch):
+    monkeypatch.setattr(web, "FEED_PAGE_SIZE", 2)
+    made = [_add(conn, title=f"Question {n}?") for n in range(6)]
+
+    def listed(at: str) -> tuple[list[str], bool]:
+        feed = _json(http, f"/api/feed?group=none&at={at}")
+        return [row["id"] for section in feed["sections"] for row in section["rows"]], feed["next"] is not None
+
+    assert listed(made[0]) == (made[:2], True)
+    # The last of a page: the next one comes along, so what follows it is known.
+    assert listed(made[1]) == (made[:4], True)
+    # Past the first page: the list starts at it.
+    assert listed(made[3]) == (made[3:6], False)
+    assert listed(made[5]) == (made[5:], False)
+    # Not in this view, or nowhere: the first page, as with no entry named.
+    report = _add(conn, "post", title="It ran")
+    assert listed(report) == listed("ib-nope") == (made[:2], True)
+
+
 def test_another_origin_gets_no_leave_to_read(conn, http):
     for path, expected in (("/api/feed", 200), (f"/api/e/{_add(conn)}", 200), ("/api/e/none", 404)):
         status, headers, _ = _ask(http, path, Origin="http://other.test", Sec_Fetch_Site="cross-site")

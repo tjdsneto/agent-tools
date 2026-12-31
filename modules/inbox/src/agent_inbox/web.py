@@ -2035,7 +2035,7 @@ def load_feed(
 
 
 def load_feed_page(
-    conn, qs: dict, sort: str = "needs", *, after: str | None = None, limit: int | None = None,
+    conn, qs: dict, sort: str = "needs", *, after: str | dict | None = None, limit: int | None = None,
 ) -> tuple[list[dict], str | None]:
     """One page of the feed and, when more rows follow, the cursor for Show more."""
     spec = _feed_spec(qs, sort)
