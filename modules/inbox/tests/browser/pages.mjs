@@ -2,6 +2,7 @@
 //
 // Each line on stdin asks for one thing, each line on stdout is what came of it:
 //   {"open": {"url", "width", "height", "scheme", "touch", "init"}}  a page of its own, with nothing kept from another
+//       (in it, window.listening ends once the page hears of changes)
 //   {"run": "<the body of an async function of (page, args)>", "args"}  in Node, with Playwright's page
 //   {"close": true}  what the page logged as an error, and how far it scrolls sideways
 import { createRequire } from "node:module";
@@ -14,6 +15,16 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const patience = Number(process.env.WAIT_MS) || WAIT_LIMIT_MS;
 let context, page, errors;
 
+// Runs before the page's own script. The first message of the stream only says that it is up.
+function hear() {
+	window.EventSource = class extends EventSource {
+		constructor(...how) {
+			super(...how);
+			window.listening = new Promise((resolve) => this.addEventListener("message", () => resolve(true), { once: true }));
+		}
+	};
+}
+
 const acts = {
 	async open({ url, width, height, scheme, touch, init }) {
 		await context?.close();
@@ -23,6 +34,7 @@ const acts = {
 		page = await context.newPage();
 		page.on("pageerror", (error) => errors.push(String(error)));
 		page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+		await page.addInitScript(hear);
 		if (init) await page.addInitScript(init);
 		await page.goto(url);
 	},

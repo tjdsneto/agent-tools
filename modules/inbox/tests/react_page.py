@@ -76,6 +76,10 @@ class Page:
         """What an expression gives inside the page itself."""
         return self.run(f"return page.evaluate((args) => {look}, args)", **args)
 
+    def listens(self):
+        """Waits until the page hears of changes, so that one made from here reaches it."""
+        return self.see("window.listening")
+
 
 class App:
     def __init__(self, chrome: Chrome, origin: str, frame_origin: str):
