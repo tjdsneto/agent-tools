@@ -1878,6 +1878,36 @@ def test_intent_filter_reaches_entries_past_200_rows(conn, http):
     assert late in narrowed
 
 
+def test_a_chat_is_never_called_the_autopilot(conn, http):
+    """The ana commands sign as `autopilot` whoever runs them, and only a run the daemon started is one."""
+
+    def post(title, **asker):
+        req = validate_request({"title": title}, "post")
+        return store.create_entry(conn, "post", req, cwd="/x/demo", **asker)["id"]
+
+    chat = post("From a chat", script="autopilot", asker_identity={"attended": True})
+    agent = post("An agent a chat sent", script="autopilot", asker_identity={"attended": True, "agent": "shipper", "item": "0007"})
+    by_hand = post("A script run by hand", script="nightly", asker_identity={"attended": True})
+    run = post("From a run", script="autopilot", asker_identity={"attended": False, "run": "r1"})
+    daemon = post("From the daemon", script="autopilot", asker_identity={"attended": None})
+    _, feed = _get(http, "/?kind=post")
+    for entry, label, name, script, of_run in (
+        (chat, "Interactive", "", None, None),
+        (agent, "Interactive", "shipper · 0007", None, None),
+        (by_hand, "Interactive", "nightly", "nightly", None),
+        (run, "Unattended", "autopilot", "autopilot", "r1"),
+        (daemon, "Attendance unknown", "autopilot", "autopilot", None),
+    ):
+        row = re.search(rf'<li class="item[^"]*">(?:(?!</li>).)*href="/e/{entry}[^"]*".*?</li>', feed, re.S)[0]
+        _, page = _get(http, f"/e/{entry}")
+        for markup in (row, page):
+            pill = re.search(r'<span class="origin-pill">.*?</svg>((?:<span>[^<]*</span>)*)</span>', markup, re.S)
+            assert f'aria-label="{label}"' in pill[0], entry
+            assert re.sub(r"<[^>]+>", "", pill[1]) == name, entry
+        session = json.loads(_get(http, f"/api/e/{entry}")[1])["session"]
+        assert (session["script"], session["run"]) == (script, of_run), entry
+
+
 def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
     import json
     from subprocess import CompletedProcess

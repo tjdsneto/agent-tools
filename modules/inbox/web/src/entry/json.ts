@@ -13,10 +13,13 @@ export type ProjectJson = { name: string; initials: string; picture: string | nu
 export type SessionJson = {
 	id: string | null
 	engine: string | null
+	// Whether someone was in the chat.
 	attended: boolean | null
 	agent: string | null
 	item: string | null
 	script: string | null
+	// The run of the ana autopilot it was, if it was one.
+	run: string | null
 	state: 'live' | 'idle' | 'ended' | 'unknown' | null
 	url: string | null
 	title: string | null

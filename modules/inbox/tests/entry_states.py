@@ -87,7 +87,8 @@ def make_states(conn, change: dict | None = None) -> dict[str, str]:
     ask("held for now", delivery={"reachability": "held"})
     ask("unreachable", delivery={"reachability": "unreachable"})
     ask("from an agent", asker={"script": "autopilot", "asker_identity": {
-        "attended": False, "agent": "worker", "item": "0042", "agent_project": "demo", "ana_session_id": "session-run"}}, source=SOURCE)
+        "attended": False, "agent": "worker", "item": "0042", "agent_project": "demo", "run": "20261124-worker", "ana_session_id": "session-run"}}, source=SOURCE)
+    ask("from a chat, by an ana command", asker={"script": "autopilot", "cwd": "/x/demo", "asker_identity": {"attended": True}}, source=SOURCE)
     ask("from a script", asker={"script": "nightly", "asker_identity": {"attended": False}}, source={"kind": "file", "ref": "notes/plan.md"})
     for n in ("0080", "0081", "0083"):
         ask(f"blocked {n}", blocker=BLOCKER, source={**SOURCE, "id": n})

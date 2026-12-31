@@ -190,3 +190,23 @@ def test_dismiss_is_in_the_bar_menu_and_e_presses_it(conn, app, size):
         assert m["asked"] == ["Withdraw this question? The agent stops waiting for an answer."] * 2 and m["stayed"] == page.path, m
         assert m["at"] == f"/e/{after['id']}"
     assert store.get_entry(conn, entry["id"])["state"] == "withdrawn"
+
+
+@pytest.mark.parametrize("size", WIDTHS)
+def test_the_header_names_the_autopilot_only_for_its_runs(conn, app, size):
+    """The ana commands sign as `autopilot` from anyone's chat. Beside "Attended", that is impossible."""
+    said = {}
+    for name, script, asker in (
+        ("chat", "autopilot", {"attended": True}),
+        ("run", "autopilot", {"attended": False, "run": "r1"}),
+        ("headless", "nightly", {"attended": False}),
+    ):
+        req = validate_request({"title": "The filters shipped", "summary": "Nothing to do."}, "post")
+        entry = store.create_entry(conn, "post", req, script=script, cwd="/x/demo", asker_identity=asker)
+        with app.open(entry, size) as page:
+            said[name] = page.run("""
+                const header = page.locator('main header').filter({ has: page.getByRole('heading', { level: 1 }) })
+                const chip = header.getByRole('img', { name: /attended|autopilot/i })
+                return [await chip.getAttribute('aria-label'), /autopilot|nightly/i.exec(await header.innerText())?.[0].toLowerCase() ?? null]
+            """)
+    assert said == {"chat": ["Attended", None], "run": ["Autopilot", "autopilot"], "headless": ["Unattended", "nightly"]}

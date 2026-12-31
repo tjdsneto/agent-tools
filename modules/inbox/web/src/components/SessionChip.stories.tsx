@@ -16,6 +16,14 @@ export const Attended: Story = {}
 
 export const Autopilot: Story = { args: { mode: 'autopilot' } }
 
+// Nobody was in the chat, and it was not the autopilot: the same clock, another word.
+export const Unattended: Story = {
+	args: { mode: 'unattended' },
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole('link', { name: 'Unattended, Claude Code: open the session in the Agent Registry' })).toBeVisible()
+	},
+}
+
 export const EveryKind: Story = {
 	render: () => (
 		<table style={{ borderSpacing: '8px 16px', margin: '0 -8px', textAlign: 'left' }}>
@@ -59,9 +67,9 @@ export const WithDetails: Story = {
 
 // A script has no session to open, so this is not a link.
 export const NoSession: Story = {
-	args: { mode: 'autopilot', harness: undefined, href: undefined },
+	args: { mode: 'unattended', harness: undefined, href: undefined },
 	play: async ({ canvas }) => {
-		await expect(canvas.getByRole('img', { name: 'Autopilot' })).toBeVisible()
+		await expect(canvas.getByRole('img', { name: 'Unattended' })).toBeVisible()
 		await expect(canvas.queryByRole('link')).toBeNull()
 	},
 }
