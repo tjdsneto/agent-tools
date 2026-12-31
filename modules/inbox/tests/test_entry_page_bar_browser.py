@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from agent_inbox import reach, store
+from agent_inbox import reach, store, web
 from agent_inbox.validate import validate_request
 from change_fixture import make_change
 from page_probe import ask
@@ -266,3 +266,33 @@ def test_comments_on_lines_of_a_change_go_with_the_request_for_changes(conn, app
         """)
     answer = store.get_entry(conn, entry["id"])["answer"]
     assert answer["value"] == "revise" and answer["comment"] is None and [comment["text"] for comment in answer["comments"]] == ["why this?"], answer
+
+
+def test_jumping_to_an_unlisted_report_places_it_in_the_list_before_marking_read(conn, app, monkeypatch):
+    monkeypatch.setattr(web, "FEED_PAGE_SIZE", 2)
+    topic = store._jsonb([{"id": "tp-1", "title": "React entry", "kind": "topic"}])
+    reports = [
+        store.create_entry(
+            conn, "post", validate_request({"title": f"Report {n}", "summary": "Done."}, "post"),
+            engine="claude", session_id="s-1",
+        )
+        for n in range(5)
+    ]
+    conn.execute("UPDATE entries SET topic_path = %s WHERE id = ANY(%s)", (topic, [r["id"] for r in reports]))
+    # Oldest first: page 1 has reports[1..2] once reports[0] is read; reports[3..4] sit on page 2.
+    with app.open(reports[0], query="?kind=post") as page:
+        m = page.run(TITLE + LIST + """
+            await page.locator('header').getByRole('link', { name: 'Next' }).waitFor()
+            await page.getByRole('main').getByRole('link', { name: /Report 3/ }).click()
+            await title('Report 3').waitFor()
+            await row('Report 4').waitFor()
+            await row('Report 3').getByText('Unread:').waitFor({ state: 'detached' })
+            return {
+                next: await page.locator('header').getByRole('link', { name: 'Next' }).getAttribute('href'),
+                list: await list.getByRole('link').allInnerTexts(),
+                at: new URL(page.url()).pathname,
+            }
+        """)
+        assert m["at"] == f"/e/{reports[3]['id']}" and m["next"] == f"/e/{reports[4]['id']}?kind=post", m
+        assert any("Report 4" in text for text in m["list"]), m
+    assert store.get_entry(conn, reports[3]["id"])["state"] == "read"

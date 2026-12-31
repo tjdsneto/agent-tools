@@ -99,22 +99,11 @@ export function EntryPage({ place, top = 0, onGo, server = inbox }: EntryPagePro
 	}, [openId])
 
 	// The list is asked first: a report leaves the unread ones once it is marked, and its place with it.
-	const listed = Boolean(list.rows) || list.failed
 	const unread = entry && !waiting && entry.kind === 'post' && entry.state === 'unread' && !isRun ? entry.id : null
 	const mark = useEffectEvent(markRead)
 	useEffect(() => {
-		if (unread && listed) void mark()
-	}, [unread, listed])
-
-	// He is at the end of the part of the list that is here, and it goes on.
-	const reached = useRef('')
-	const reach = useEffectEvent(() => void list.refresh())
-	const atEnd = rows !== null && !waiting && next === undefined
-	useEffect(() => {
-		if (!atEnd || reached.current === id) return
-		reached.current = id
-		reach()
-	}, [atEnd, id])
+		if (unread && list.settled) void mark()
+	}, [unread, list.settled])
 
 	// Where an answer or a dismissal leads: the entry after this one, or back to the list. `list` is the one
 	// from before he sent it, which still has this entry.
@@ -176,12 +165,12 @@ export function EntryPage({ place, top = 0, onGo, server = inbox }: EntryPagePro
 	}, [])
 
 	function filter(key: string, value: string) {
-		if (key === 'sort') void server.remember(id, { sort: value })
+		if (key === 'sort') void server.remember(id, { sort: value }).catch(() => {})
 		onGo(linksFrom({ ...place, view: { ...view, [key]: value || undefined } }).entry(id), true)
 	}
 
 	async function pickProject(project: string | null) {
-		await server.remember(id, { project })
+		await server.remember(id, { project }).catch(() => {})
 		void list.refresh(true)
 	}
 

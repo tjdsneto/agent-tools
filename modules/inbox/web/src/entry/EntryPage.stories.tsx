@@ -14,16 +14,24 @@ const at = (id: string) => placeAt(new URL(`/e/${id}`, base))!
 // The page goes where it says it goes, as in the app.
 function Kept({ place: first, onGo, ...props }: EntryPageProps) {
 	const [place, setPlace] = useState(first)
+	function go(...way: Parameters<EntryPageProps['onGo']>) {
+		onGo(...way)
+		const next = placeAt(new URL(way[0], base))
+		if (next) setPlace(next)
+	}
 	return (
-		<EntryPage
-			{...props}
-			place={place}
-			onGo={(...way) => {
-				onGo(...way)
-				const next = placeAt(new URL(way[0], base))
-				if (next) setPlace(next)
+		<div
+			onClick={(event) => {
+				const link = (event.target as Element).closest('a')
+				if (!link || link.target) return
+				const next = placeAt(new URL(link.getAttribute('href') ?? '', base))
+				if (!next || next.base !== place.base) return
+				event.preventDefault()
+				go(link.getAttribute('href')!)
 			}}
-		/>
+		>
+			<EntryPage {...props} place={place} onGo={go} />
+		</div>
 	)
 }
 
@@ -323,5 +331,55 @@ export const LastOfItsList: Story = {
 	play: async ({ canvas }) => {
 		await shows(canvas)
 		await expect(await canvas.findByRole('link', { name: /Finish/ })).toHaveAttribute('href', '/')
+	},
+}
+
+const unlistedReport: EntryJson = { ...report, id: 'bk-r99', title: 'Later report', state: 'unread', state_text: 'Unread' }
+const firstReadReport: EntryJson = {
+	...report,
+	id: 'wx-r1',
+	state: 'read',
+	state_text: 'Read',
+	related: { label: 'On this topic', entries: [{ id: unlistedReport.id, title: unlistedReport.title, state: 'unread', state_text: 'Unread', created: report.created }] },
+}
+
+export const JumpToUnlistedReport: Story = {
+	args: {
+		place: at(firstReadReport.id),
+		server: madeUpInbox(firstReadReport, {
+			entry: fn(async (id) => (id === unlistedReport.id ? unlistedReport : firstReadReport)),
+		}),
+	},
+	play: async ({ canvas, args }) => {
+		const server = inboxOf(args)
+		await shows(canvas, firstReadReport)
+		await waitFor(() => expect(server.feed).toHaveBeenCalledTimes(1))
+		let release!: () => void
+		const gate = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		;(server.feed as ReturnType<typeof fn>).mockImplementationOnce(async () => {
+			await gate
+			return feed([...rows(firstReadReport), ...rows(unlistedReport)], 'updates')
+		})
+		await userEvent.click(canvas.getByRole('link', { name: /Later report/ }))
+		await shows(canvas, unlistedReport)
+		await waitFor(() => expect(server.feed).toHaveBeenCalledWith(expect.anything(), [unlistedReport.id]))
+		await expect(server.post).not.toHaveBeenCalled()
+		release()
+		await waitFor(() => expect(server.post).toHaveBeenCalledWith(unlistedReport.id, 'read'))
+	},
+}
+
+export const ProjectPickWithNoNetwork: Story = {
+	args: { server: madeUpInbox(question, { remember: fn(async () => Promise.reject(new TypeError('Failed to fetch'))) }) },
+	play: async ({ canvas, args }) => {
+		const server = inboxOf(args)
+		await shows(canvas)
+		await waitFor(() => expect(server.feed).toHaveBeenCalledTimes(1))
+		if (window.innerWidth < 480) return
+		await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Project' }), 'weather')
+		await waitFor(() => expect(server.remember).toHaveBeenCalledWith(question.id, { project: 'weather' }))
+		await waitFor(() => expect(server.feed).toHaveBeenCalledTimes(2))
 	},
 }
