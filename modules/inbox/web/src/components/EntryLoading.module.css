@@ -1,0 +1,50 @@
+.loading {
+	display: grid;
+	gap: 14px;
+	animation: appear 160ms ease-out;
+}
+
+.loading i {
+	height: 16px;
+	border-radius: 6px;
+	background: var(--line);
+	animation: wait 1.6s ease-in-out infinite;
+}
+
+.loading .title {
+	width: min(100%, 36rem);
+	height: 30px;
+}
+
+.loading .line {
+	width: min(70%, 20rem);
+}
+
+.loading .summary {
+	height: 92px;
+	margin: 6px 0;
+	border-radius: var(--radius-panel);
+}
+
+.loading .short {
+	width: 60%;
+}
+
+@keyframes appear {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes wait {
+	50% {
+		opacity: 0.45;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.loading,
+	.loading i {
+		animation: none;
+	}
+}

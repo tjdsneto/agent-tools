@@ -1,0 +1,54 @@
+.toast {
+	position: fixed;
+	bottom: calc(20px + env(safe-area-inset-bottom));
+	left: 50%;
+	z-index: 6;
+	display: flex;
+	align-items: center;
+	padding-left: 18px;
+	border-radius: 22px;
+	background: var(--ink);
+	color: var(--bg);
+	box-shadow: var(--float);
+	white-space: nowrap;
+	transform: translateX(-50%);
+	animation: rise 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.toast button {
+	min-height: 44px;
+	padding: 0 18px 0 8px;
+	border: 0;
+	border-radius: 22px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: 650;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
+.toast button:focus-visible {
+	outline-color: var(--bg);
+	outline-offset: -5px;
+}
+
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translate(-50%, 8px);
+	}
+}
+
+@media (max-width: 759px) {
+	.raised {
+		bottom: calc(90px + env(safe-area-inset-bottom));
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.toast {
+		animation: none;
+	}
+}
