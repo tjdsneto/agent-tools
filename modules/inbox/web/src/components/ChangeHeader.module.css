@@ -1,0 +1,64 @@
+.change {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+	padding: 12px 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius-panel);
+	overflow-wrap: anywhere;
+}
+
+.change p {
+	margin: 0;
+}
+
+.change a {
+	color: var(--link);
+}
+
+.change p > code {
+	font: 14px / 1.4 var(--mono);
+}
+
+.item {
+	font-weight: 600;
+}
+
+.item span,
+.tree span {
+	color: var(--mute);
+	font-weight: 400;
+}
+
+.tree {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+}
+
+.tree code {
+	min-width: 0;
+}
+
+.tree a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 32px;
+	font-size: var(--text-meta);
+	font-weight: 550;
+}
+
+.size {
+	color: var(--mute);
+	font-size: var(--text-meta);
+	font-variant-numeric: tabular-nums;
+}
+
+.added {
+	color: var(--green-i);
+}
+
+.removed {
+	color: var(--red-i);
+}

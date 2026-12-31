@@ -1,0 +1,101 @@
+.header {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+}
+
+.title {
+	font-size: 22px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+}
+
+.title h1 {
+	display: inline;
+	margin: 0;
+	font: inherit;
+}
+
+/* The focus comes here from the page, to start reading. Nothing can be done with it, so it shows no ring. */
+.title h1:focus {
+	outline: none;
+}
+
+/* The id starts where the text under it starts. */
+.title button {
+	margin: -4px 0 -4px -6px;
+	vertical-align: 0.1em;
+	letter-spacing: 0;
+}
+
+.line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	color: var(--mute);
+	font-size: var(--text-meta);
+}
+
+.who,
+.facts {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.who {
+	flex: 0 1 auto;
+}
+
+.facts {
+	flex-wrap: wrap;
+}
+
+.project {
+	flex: none;
+	white-space: nowrap;
+}
+
+.asker {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--ink);
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.asker::first-letter {
+	text-transform: uppercase;
+}
+
+.when {
+	font-variant-numeric: tabular-nums;
+}
+
+.action {
+	margin-left: auto;
+}
+
+@media (min-width: 760px) {
+	.title {
+		font-size: 26px;
+		line-height: 1.25;
+	}
+}
+
+/* Two lines: who, then the rest with the action at its end. */
+@media (max-width: 599px) {
+	.who {
+		flex-basis: 100%;
+	}
+
+	.facts {
+		flex: 1 1 0;
+	}
+}
