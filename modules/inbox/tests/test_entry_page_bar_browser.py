@@ -135,8 +135,10 @@ def test_an_id_copies_itself_in_the_header_and_in_the_list(conn, app, size, secu
             const seen = []
             const press = async (place, id) => {
                 const button = place.getByRole('button', { name: `Copy ${id}` })
-                await button.click()
-                await page.getByRole('status').filter({ hasText: `${id} copied` }).first().waitFor({ state: 'attached' })
+                await Promise.all([
+                    page.getByRole('status').filter({ hasText: `${id} copied` }).first().waitFor({ state: 'attached' }),
+                    button.click(),
+                ])
                 seen.push(await button.evaluate((button) => {
                     const { x, y, width, height } = button.getBoundingClientRect(), middle = x + width / 2
                     // The part that takes a press can be taller than what shows.
