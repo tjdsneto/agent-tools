@@ -45,14 +45,15 @@ export function wordsAnswer(control: Control, draft: Draft): boolean {
 	return control.type === 'text' || (control.type === 'choice' && draft.picks[0] === other)
 }
 
-// The answer a draft makes, or what it still needs. `pressed` is the button that sent it.
-export function answerOf(control: Control, draft: Draft, pressed?: 'approve' | 'revise'): Answer | Missing {
+// The answer a draft makes, or what it still needs. `pressed` is the button that sent it. `said`: he
+// wrote what to change elsewhere, on lines of the diff, so asking for changes needs no words here.
+export function answerOf(control: Control, draft: Draft, pressed?: 'approve' | 'revise', said = false): Answer | Missing {
 	const words = draft.words.trim() || null
 	switch (control.type) {
 		case 'text':
 			return words ? { value: words, comment: null } : { field: 'words', message: 'Write your answer, then send it.' }
 		case 'approve':
-			if (pressed === 'revise' && !words) return { field: 'words', message: `Say what to change here, then press ${reviseLabel(control)}.` }
+			if (pressed === 'revise' && !words && !said) return { field: 'words', message: `Say what to change here, then press ${reviseLabel(control)}.` }
 			return { value: pressed ?? 'approve', comment: words }
 		case 'multi':
 			if (!draft.picks.length) return { field: 'picks', message: 'Pick at least one, then send it.' }

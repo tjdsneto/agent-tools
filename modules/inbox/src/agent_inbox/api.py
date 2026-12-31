@@ -62,6 +62,13 @@ def _blocker(questions: list[dict]) -> dict:
 # --- the feed ----------------------------------------------------------------------------------
 
 
+def _words(entry: dict, value) -> list[str]:
+    """What was answered, in the words of what he pressed."""
+    if (entry.get("control") or {}).get("type") == "approve":
+        return [web._revise_label(bool(entry.get("change"))) if value == "revise" else "Approve"]
+    return web._answer_words(entry, value)
+
+
 def _row(row: dict, initials: dict[str, str], members: list[dict] = ()) -> dict:
     ask = row["kind"] == "ask"
     source, answer = row.get("source") if ask else None, row.get("answer") if ask else None
@@ -74,7 +81,7 @@ def _row(row: dict, initials: dict[str, str], members: list[dict] = ()) -> dict:
         "session": _session(row),
         "trouble": _trouble(row),
         "suggested": web._recommended(row) or None,
-        "answer": web._shown(row, answer.get("value")) if answer else None,
+        "answer": ", ".join(_words(row, answer.get("value"))) if answer else None,
         "blocker": _blocker(members) if len(members) > 1 else None,
     }
 
@@ -114,9 +121,30 @@ def _runs(rows: list[dict], projects: list[str]) -> list[dict]:
     ]
 
 
+def _page_with(conn, qs: dict, sort: str, reach: list[str]) -> tuple[list[dict], str | None]:
+    """The first page of the view, going on for as long as it takes to have the first entry of reach that is
+    in the view, and what follows it. One past the first page starts the list, as beside an entry."""
+    rows, following = web.load_feed_page(conn, qs, sort)
+    if following is None:
+        return rows, None
+    ids = [row["id"] for row in rows]
+    for at in reach:
+        if at in ids[:-1]:
+            return rows, following
+        if at == ids[-1]:
+            more, following = web.load_feed_page(conn, qs, sort, after=following)
+            return rows + more, following
+        if store.entry_in_feed(conn, at, **web._feed_spec(qs, sort)["where"]):
+            row = store.get_entry(conn, at)
+            more, following = web.load_feed_page(conn, qs, sort, after=row)
+            return [row, *more], following
+    return rows, following
+
+
 def feed(qs: dict, cookies: str | None) -> dict:
     """The list / shows for the same parameters and cookies. project narrows this request alone, where /
-    remembers it. The Runs view has `runs` in place of the entries."""
+    remembers it. The Runs view has `runs` in place of the entries. Each at names an entry the list must
+    reach (_page_with), for the page of that entry."""
     group, _ = web._group_choice(qs, cookies)
     sort, _ = web._sort_choice(qs, cookies)
     since, _ = web._seen_choice(cookies)
@@ -129,7 +157,11 @@ def feed(qs: dict, cookies: str | None) -> dict:
         qs = web._scoped(qs, project)
         activity = store.activity_runs(conn, project) if web._query_value(qs, "activity") == "1" else None
         if activity is None:
-            rows, next_cursor = web.load_feed_page(conn, qs, sort, after=web._query_value(qs, "after"))
+            after = web._query_value(qs, "after")
+            if after:
+                rows, next_cursor = web.load_feed_page(conn, qs, sort, after=after)
+            else:
+                rows, next_cursor = _page_with(conn, qs, sort, qs.get("at") or [])
             intents = web.load_feed_intents(conn, qs, sort)
         banner = urgent_counts(conn, project)
         to_answer, updates = web.tab_counts(conn, project)
@@ -200,7 +232,7 @@ def _answer(entry: dict) -> dict | None:
     if delivery["is"] == "held":
         delivery["command"] = web._get_command(entry["id"])
     return {
-        "value": answer.get("value"), "words": web._answer_words(entry, answer.get("value")),
+        "value": answer.get("value"), "words": _words(entry, answer.get("value")),
         "comment": answer.get("comment") or None, "comments": [_comment(c) for c in answer.get("comments") or []],
         "from": web.VIA.get(answer.get("via"), answer.get("via")), "sent": _when(answer.get("at")), "delivery": delivery,
     }

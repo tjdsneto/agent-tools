@@ -1,0 +1,35 @@
+.problem {
+	display: grid;
+	justify-items: start;
+	gap: 12px;
+	max-width: 36rem;
+	overflow-wrap: anywhere;
+}
+
+.problem h1 {
+	margin: 0;
+	font-size: 22px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	line-height: 1.3;
+}
+
+.problem h1:focus {
+	outline: none;
+}
+
+.problem p {
+	margin: 0;
+}
+
+.problem code {
+	font: 14px / 1.4 var(--mono);
+}
+
+.problem a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	color: var(--link);
+	font-weight: 550;
+}

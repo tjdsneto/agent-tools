@@ -1,0 +1,154 @@
+/* The HTML is made elsewhere, so the rules here name its elements and the few classes the Inbox gives them. */
+.markdown {
+	--fill: var(--surf);
+	overflow-wrap: anywhere;
+}
+
+.onPanel {
+	--fill: var(--code);
+}
+
+.markdown > :first-child {
+	margin-top: 0;
+}
+
+.markdown > :last-child {
+	margin-bottom: 0;
+}
+
+.markdown a {
+	color: var(--link);
+}
+
+.markdown :is(img, video, table, pre) {
+	max-width: 100%;
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+	margin: 24px 0 6px;
+	font-size: var(--text-heading);
+	font-weight: 650;
+	line-height: 1.35;
+}
+
+.markdown :is(ul, ol) {
+	padding-left: 24px;
+}
+
+.markdown li + li {
+	margin-top: 4px;
+}
+
+.markdown code {
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--fill);
+	font: 14px / 1.4 var(--mono);
+}
+
+.markdown pre {
+	padding: 12px;
+	border-radius: 10px;
+	background: var(--fill);
+	white-space: pre-wrap;
+}
+
+.markdown pre code {
+	padding: 0;
+	background: none;
+}
+
+.markdown table {
+	display: block;
+	overflow-x: auto;
+	border-collapse: collapse;
+	overflow-wrap: normal;
+}
+
+.markdown :is(th, td) {
+	padding: 6px 10px;
+	border: 1px solid var(--line);
+	text-align: left;
+}
+
+.onPanel :is(th, td) {
+	border-color: var(--field);
+}
+
+/* A picture, clip or sound where the text puts it, its caption under it. */
+.markdown :global(.inline-media) {
+	margin: 12px 0 18px;
+}
+
+.markdown :global(.inline-media) > a {
+	display: block;
+	cursor: zoom-in;
+}
+
+.markdown :global(.inline-media) :is(img, video) {
+	display: block;
+	width: 100%;
+	height: auto;
+	max-height: min(80vh, 720px);
+	border-radius: 8px;
+	background: var(--fill);
+	object-fit: contain;
+}
+
+.markdown :global(.inline-media) video {
+	background: #000000;
+}
+
+.markdown :global(.inline-media) audio {
+	display: block;
+	width: 100%;
+}
+
+.markdown :global(.inline-media) figcaption {
+	margin: 6px 2px 0;
+	color: var(--mute);
+	font-size: var(--text-meta);
+	line-height: 1.4;
+}
+
+/* A link to a file on its own. */
+.markdown :global(.art-chip) {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	min-height: 44px;
+	padding: 6px 12px;
+	border-radius: 10px;
+	background: var(--fill);
+	color: var(--ink);
+	font-weight: 550;
+	text-decoration: none;
+}
+
+.markdown :global(.art-chip):hover {
+	background: var(--line);
+}
+
+.markdown :global(.art-chip) svg {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	color: var(--link);
+}
+
+.markdown :global(.art-chip) span {
+	min-width: 0;
+}
+
+.markdown :global(.art-chip) small {
+	flex: none;
+	color: var(--mute);
+	font-size: var(--text-label);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.markdown :global(.art-missing) {
+	color: var(--mute);
+}

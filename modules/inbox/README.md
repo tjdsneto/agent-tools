@@ -151,11 +151,12 @@ Two routes give the React pages what the HTML pages show, as JSON. They are read
 
 | Route | What it gives |
 |---|---|
-| `GET /api/feed` | What `/` lists for the same parameters (`kind`, `activity`, `history`, `project`, `sort`, `group`, `engine`, `state`, `intent`) and the same cookies: the view, the counts, the projects to pick from and the entries in their sections. The Runs view (`activity=1`) has `runs` in place of the entries. `next` is what to send back as `after` for the next page. |
+| `GET /api/feed` | What `/` lists for the same parameters (`kind`, `activity`, `history`, `project`, `sort`, `group`, `engine`, `state`, `intent`) and the same cookies: the view, the counts, the projects to pick from and the entries in their sections. The Runs view (`activity=1`) has `runs` in place of the entries. `next` is what to send back as `after` for the next page. `at=<id>`, which can be given more than once, is for the list beside an entry: the first page goes on until it has the first of those entries that is in the list and the one after it. An entry far down starts the list instead. |
 | `GET /api/e/<id>` | What `/e/<id>` shows of the entry itself, by its id or an old one. The list beside it, and what comes next in it, are the feed's. |
 
-- A read changes nothing: no cookie is set, and a report stays unread, where opening its HTML page marks it read. `project=` narrows that one request, where `/` remembers it.
+- A read changes nothing: no cookie is set, and a report stays unread until `POST /e/<id>/read`, which the React page sends when it shows one. `project=` narrows that one request, where `/` remembers it.
 - A field whose name ends in `_html` holds HTML the server made, with any HTML the agent wrote shown as text. Every other string is plain text, so the page has to escape it. The agent's own page is never in the JSON: `frame` has its address on the frame's origin and the sandbox to give it.
+- The posts are the HTML pages' own (`/e/<id>/answer`, `dismiss`, `followup`, `improve`, `review`, `rating`), with the same same-site check. Sent with `Accept: application/json`, one answers in JSON instead of sending the browser to a page: what it did, or `{"error": "…"}` with why not.
 - The access rules are the HTML pages' own. No CORS header is sent, so a page on another origin cannot read an answer. A refusal is `{"error": "…"}` with its status: 403, 404, 405 for anything but a GET, or 503 when the store cannot be reached or the server is still starting.
 
 ## Delivery
@@ -186,7 +187,13 @@ Topics is no longer a tab in the navigation bar; grouping entries by topic in th
 
 ## Components (React)
 
-The new pages are being built in React in `web/`. No page there is served yet: the live inbox is still the HTML that `src/agent_inbox/web.py` writes. The components are ready to look at before the pages exist, in Storybook, with made-up entries and no database.
+The Inbox moves to React one page at a time, in `web/`. An entry's page (`/e/<id>`) is React. The feed, Runs, Topics and the Commits and Changes tabs of an entry are still the HTML that `src/agent_inbox/web.py` writes.
+
+**The entry page needs a build.** `npm run build` writes it to `web/dist`, which is not in the repository, and the service serves it from there: `/e/<id>` is `dist/index.html`, whatever the entry, and its files are at `/next/assets/`. A new build is served at once, with no restart. With no build, `/e/<id>` is the page `web.py` writes, and `/next/e/<id>`, where the React page was before it took over, says what to run.
+
+**Its code** is in `web/src/entry/`. `EntryPage.tsx` is the one place that knows the address and the JSON, and `server.ts` has everything it asks of the service: it reads `/api`, posts to the same routes as the HTML pages, and hears of changes from `/events`. `shown.ts` turns the JSON into the plain values the components take. The page's stories bring a service of their own, so each hard state has one: loading, failed, held, unreachable, not delivered, deleted while open, sent with no network.
+
+Everything it draws is a component, seen in Storybook with made-up entries and no database.
 
     cd modules/inbox/web && npm install      # once per checkout or worktree
     npm run storybook                        # http://127.0.0.1:6017
@@ -196,7 +203,7 @@ The new pages are being built in React in `web/`. No page there is served yet: t
 
 `npm test` opens each story at 390 and 1280 px, light and dark. It fails, naming the story, when one throws, when its own check fails, when axe finds an accessibility problem, or when the page scrolls sideways. It needs the Chromium of the Playwright version in `package.json` (`npx playwright install chromium` when it is missing).
 
-**A component** gets plain values and says what the person did (`onAnswer`, `onSelectedChange`). It does not fetch, and does not know the store or the address: `npm run lint` fails, naming the component, when it imports anything but React, another component or an icon, or uses `fetch`, the address or the browser's storage. It lives in `web/src/components/`, with its stories beside it, one for each state it can be in and for the hard cases: a very long text, nothing, many. Colours and sizes come from `web/src/theme.css` by name. Where the look differs from the live pages is in `DESIGN.md`, under "The React version".
+**A component** gets plain values and says what the person did (`onAnswer`, `onSelectedChange`). It does not fetch, and does not know the store or the address: `npm run lint` fails, naming the component, when it imports anything but React, another component or an icon, or uses `fetch`, the address or the browser's storage. Only `Markdown` puts HTML on the page, and it takes only what the service has already made safe: the lint fails anything else that does. A component lives in `web/src/components/`, with its stories beside it, one for each state it can be in and for the hard cases: a very long text, nothing, many. Colours and sizes come from `web/src/theme.css` by name. Where the look differs from the live pages is in `DESIGN.md`, under "The React version".
 
 **Every entry in a story is made up.** This repository is public. No real question, answer, title or session id goes into it.
 
@@ -205,7 +212,7 @@ The new pages are being built in React in `web/`. No page there is served yet: t
 In this order, for whoever makes the change and again for whoever reviews it:
 
 1. **In Storybook, on its own.** Run `npm test`, then `npm run storybook` and look at every story of the component: phone width and desktop, light and dark (both are in the toolbar). Use it with the keyboard alone. Read the Accessibility panel, its "Inconclusive" list too.
-2. **On the page that uses it,** once there is one.
+2. **On the page that uses it:** its stories (`entry/EntryPage` in Storybook), then the built page on a server of your own (`tests/visual/README.md`).
 
 The report names the stories and shows them. The reviewer opens them, and does not go by the report's pictures. A component without a story does not pass, and neither does a new state without one.
 
@@ -214,3 +221,5 @@ The report names the stories and shows them. The reviewer opens them, and does n
     cd modules/inbox && .venv/bin/python -m pytest -q
 
 Each run makes its own database on `localhost:5433` (`agent_inbox_test_run_<pid>_<random>`), drops its tables before every test, and drops the database at the end of the run (cleaning up any leftover `agent_inbox_test_run_*` databases from earlier killed runs that have no open connection). Set `AGENT_INBOX_TEST_DSN` only when pointing the suite at a fixed database, which the suite will not drop.
+
+The tests run as if the React app were not built, so they see the pages that `web.py` writes whatever this checkout has. The React entry page has its own, `tests/test_entry_page*_browser.py`: they open the built page in Google Chrome at 390 and 1280 px, on a server and a database of their own (`tests/react_page.py`), and are skipped when there is no build, no Node or no Chrome. Build again before you run them: they test `web/dist`, not the source.

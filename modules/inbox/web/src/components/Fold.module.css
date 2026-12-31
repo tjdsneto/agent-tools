@@ -1,0 +1,51 @@
+.fold {
+	border: 1px solid var(--line);
+	border-radius: var(--radius-control);
+}
+
+.fold summary {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 48px;
+	padding: 10px 14px;
+	border-radius: 9px;
+	font-weight: 600;
+	list-style: none;
+	cursor: pointer;
+}
+
+.fold summary::-webkit-details-marker {
+	display: none;
+}
+
+.fold summary:hover {
+	background: var(--surf);
+}
+
+.fold summary svg {
+	flex: none;
+	color: var(--mute);
+	font-size: 15px;
+	transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fold[open] summary svg {
+	transform: rotate(90deg);
+}
+
+.fold > :not(summary) {
+	margin: 0 14px;
+	padding: 4px 0 14px;
+}
+
+.fold > :not(summary) + :not(summary) {
+	padding-top: 14px;
+	border-top: 1px solid var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.fold summary svg {
+		transition: none;
+	}
+}

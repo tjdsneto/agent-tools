@@ -49,6 +49,14 @@ export const EveryKind: Story = {
 	),
 }
 
+// The rest about the session is in the tooltip, and read after the name.
+export const WithDetails: Story = {
+	args: { mode: 'autopilot', details: ['Nightly import fixes', 'Working on: Make the nightly import finish', 'Last seen 20 min ago'] },
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole('link')).toHaveAccessibleDescription('Nightly import fixes. Working on: Make the nightly import finish. Last seen 20 min ago')
+	},
+}
+
 // A script has no session to open, so this is not a link.
 export const NoSession: Story = {
 	args: { mode: 'autopilot', harness: undefined, href: undefined },

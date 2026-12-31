@@ -1,0 +1,50 @@
+/* What can be pressed in the bar: 36 px tall to the eye, 44 to the thumb. */
+.pill {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-width: 40px;
+	height: 36px;
+	padding: 0 11px;
+	border: 0;
+	border-radius: 18px;
+	background: var(--surf);
+	color: var(--ink);
+	font: 550 15px / 1 var(--sans);
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.pill::after {
+	content: '';
+	position: absolute;
+	inset: -4px 0;
+}
+
+.pill svg {
+	flex: none;
+	font-size: 18px;
+}
+
+.pill:hover {
+	background: var(--line);
+}
+
+.pill:active {
+	transform: translateY(1px);
+}
+
+.pill[data-on] {
+	background: var(--blue-t);
+	color: var(--blue-i);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pill:active {
+		transform: none;
+	}
+}

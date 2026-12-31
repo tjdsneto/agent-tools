@@ -60,6 +60,17 @@ export const NotSentAgain: Story = { args: { ...NotDelivered.args, failure: 'It 
 
 export const Several: Story = { args: { lines: ['North harbour', 'Old railway bridge'], comment: 'The lake shore one after it reports again.', delivery: { is: 'delivered' } } }
 
+export const WithLineComments: Story = {
+	args: {
+		lines: ['Request changes'],
+		lineComments: [
+			{ id: '1', place: 'src/import.py:12–14', text: 'Count these before they are skipped.' },
+			{ id: '2', place: 'src/import.py:41', text: 'This name says “duplicate”; the log says “repeated”.' },
+		],
+		delivery: { is: 'delivered' },
+	},
+}
+
 export const LongWords: Story = {
 	args: {
 		...NotDelivered.args,

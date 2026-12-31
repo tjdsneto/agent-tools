@@ -67,16 +67,20 @@ code=$(curl --retry 10 --retry-connrefused --retry-delay 1 -s -o /dev/null -w '%
 # The four-node ask: its breadcrumb is the longest, and "Window targeting notes" shares its topic.
 ASK=$(.venv/bin/python -c 'import json, sys; print(json.load(open(sys.argv[1]))["Is the Cursor tab opening in the right project window?"])' "$WORK/seed.json")
 
+# An entry page is the React app when it is built: it loads first, then asks for the entry and, on a desktop, the list.
+SHOWN='(async () => { const title = await until(() => document.querySelector("main h1")?.textContent); const next = await until(() => document.querySelector("a[rel=next]")?.getAttribute("href")); const rows = innerWidth < 1100 ? null : await until(() => document.querySelectorAll("nav[aria-label=\"Inbox entries\"] li, #inbox-pane .row").length); return { title, next, rows }; })()'
+[ -f "$INBOX/web/dist/index.html" ] && echo "entry pages: the React app" || echo "entry pages: the ones web.py writes (the React app is not built)"
+
 failed=0
 shot() { # <name> <path> <width> <scheme> [PROBE expression]
 	PROBE="${5:-}" node "$HERE/cdpshot.mjs" "$OUT/$1.png" "$BASE$2" "$3" 844 "$4" || failed=1
 }
 for w in 390 1280; do
 	for g in none intent tree; do shot "feed-$g-$w" "/?group=$g" "$w" light; done
-	shot "entry-$w" "/e/$ASK" "$w" light
+	shot "entry-$w" "/e/$ASK" "$w" light "$SHOWN"
 done
 shot feed-tree-390-dark "/?group=tree" 390 dark
-shot entry-390-dark "/e/$ASK" 390 dark
+shot entry-390-dark "/e/$ASK" 390 dark "$SHOWN"
 OPEN='(() => { const f = document.querySelector(".filt"); f.open = true; return [...f.querySelectorAll("select")].map((s) => s.name + ":" + Math.round(s.getBoundingClientRect().height) + "px"); })()'
 shot filter-open-390-light "/?group=tree" 390 light "$OPEN"
 shot filter-open-390-dark "/?group=tree" 390 dark "$OPEN"

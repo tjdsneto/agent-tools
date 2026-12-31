@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from './Button'
 import { Chip } from './Chip'
+import { LineComments, type LineComment } from './LineComments'
 import { Notice } from './Notice'
 import { Ticks } from '../icons'
 import styles from './AnsweredCard.module.css'
@@ -21,6 +22,8 @@ export type AnsweredCardProps = {
 	// What was answered, in the words of the options: a line for each one picked. See inWords.
 	lines: string[]
 	comment?: string | null
+	// What he wrote on lines of the change under review.
+	lineComments?: LineComment[]
 	delivery: Delivery
 	// "Telegram", "the web", "the chat".
 	from: string
@@ -69,7 +72,7 @@ const marks: { [Is in Delivery['is']]: (delivery: Extract<Delivery, { is: Is }>)
 }
 
 // The receipt of an answer: what was said, and whether the session has it.
-export function AnsweredCard({ lines, comment, delivery, from, when, at, onSendAgain, onDismiss, doing, failure, justSent }: AnsweredCardProps) {
+export function AnsweredCard({ lines, comment, lineComments = [], delivery, from, when, at, onSendAgain, onDismiss, doing, failure, justSent }: AnsweredCardProps) {
 	const card = useRef<HTMLElement>(null)
 	const [last, setLast] = useState(delivery.is)
 	const [landed, setLanded] = useState(false)
@@ -109,6 +112,7 @@ export function AnsweredCard({ lines, comment, delivery, from, when, at, onSendA
 				</ul>
 			)}
 			{comment && <p className={styles.comment}>{comment}</p>}
+			{lineComments.length > 0 && <LineComments comments={lineComments} />}
 
 			<div className={styles.status}>
 				<span role="status">{mark(delivery)}</span>

@@ -1,0 +1,58 @@
+.summary {
+	position: relative;
+	padding: 14px 16px;
+	border-radius: var(--radius-panel);
+	background: var(--surf);
+}
+
+/* The thumbs sit at the end of the last line, which keeps room for them; under it when the text does not
+   end in a paragraph. */
+.summary > :first-child > p:last-child::after {
+	content: '';
+	display: inline-block;
+	width: 88px;
+}
+
+.summary > :first-child > :not(p):last-child {
+	margin-bottom: 36px;
+}
+
+.rate {
+	position: absolute;
+	right: 4px;
+	bottom: 4px;
+	display: flex;
+}
+
+.rate button {
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border: 0;
+	border-radius: 22px;
+	background: transparent;
+	color: var(--mute);
+	font-size: 19px;
+	cursor: pointer;
+}
+
+.rate button:hover {
+	color: var(--ink);
+}
+
+.rate button[aria-pressed='true'] {
+	color: var(--link);
+}
+
+.rate button[aria-pressed='true'] svg {
+	fill: currentColor;
+}
+
+.failure {
+	margin: 6px 0 0;
+	color: var(--red-i);
+	font-size: var(--text-meta);
+	font-weight: 600;
+}

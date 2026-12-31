@@ -16,6 +16,8 @@ const looks = [
 ]
 
 export default defineConfig({
+	// Where the Inbox serves the built files (ASSETS in ../src/agent_inbox/webapp.py).
+	base: '/next/',
 	plugins: [react()],
 	server: { host: '127.0.0.1' },
 	test: {

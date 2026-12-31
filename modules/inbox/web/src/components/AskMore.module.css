@@ -1,0 +1,24 @@
+.asks {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+}
+
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.buttons button {
+	flex: 1 1 auto;
+	padding: 0 10px;
+	white-space: nowrap;
+}
+
+@media (min-width: 600px) {
+	.alone button {
+		flex: none;
+		min-width: 200px;
+	}
+}

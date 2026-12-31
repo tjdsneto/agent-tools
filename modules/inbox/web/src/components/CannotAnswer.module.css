@@ -25,13 +25,13 @@
 	color: var(--mute);
 }
 
-.panel > p {
+.panel > [role='alert'] {
 	flex: 1 0 100%;
 }
 
 /* An error comes over the button, as in the form. Where the button is on the right it goes under both. */
 @media (min-width: 760px) {
-	.panel > p {
+	.panel > [role='alert'] {
 		order: 1;
 	}
 }

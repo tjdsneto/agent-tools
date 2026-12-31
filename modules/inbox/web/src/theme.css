@@ -28,6 +28,10 @@
 	--grey-t: light-dark(#f3f4f6, #23272e);
 	--grey-i: light-dark(#4b5563, #c3c8cf);
 
+	/* His own messages, and code on a grey panel. */
+	--me: light-dark(#dbeafe, #1e3a5f);
+	--code: light-dark(#ffffff, #111418);
+
 	--av0-t: light-dark(#fde2e1, #4a1d1f);
 	--av0-i: light-dark(#9f1c1c, #fecaca);
 	--av1-t: light-dark(#feebc8, #45290d);
@@ -56,6 +60,17 @@
 
 	--gutter: 16px;
 	--column: 1040px;
+	/* The height of the bar at the top of a page, for what sticks or stops under it. */
+	--bar-h: 57px;
+	/* What floats over the page: a menu, a panel. */
+	--float: 0 10px 30px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.08);
+}
+
+/* The bar takes a second row for the views on a screen that is neither narrow nor wide. */
+@media (min-width: 760px) and (max-width: 1099px) {
+	:root {
+		--bar-h: 109px;
+	}
 }
 
 /* A page can hold one theme; without this it follows the system. */

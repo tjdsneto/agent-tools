@@ -259,3 +259,18 @@ export const ReviseWithoutWords: Story = {
 		await expect(args.onAnswer).toHaveBeenCalledWith({ value: 'revise', comment: 'Start it after midnight.' })
 	},
 }
+
+const lineComments = [
+	{ id: '1', place: 'src/import.py:12–14', text: 'Count these before they are skipped.', href: '#c-1' },
+	{ id: '2', place: 'src/import.py:41', text: 'This name says “duplicate”; the log says “repeated”.', href: '#c-2' },
+]
+
+// What to change is already said on the lines, so no words are asked for.
+export const ChangesAskedForOnLines: Story = {
+	args: { ...ReviseWithoutWords.args, lineComments },
+	play: async ({ canvas, args }) => {
+		await expect(canvas.getByRole('textbox', { name: 'Comment' })).toHaveAccessibleDescription('Optional')
+		await userEvent.click(canvas.getByRole('button', { name: 'Request changes' }))
+		await expect(args.onAnswer).toHaveBeenCalledWith({ value: 'revise', comment: null })
+	},
+}

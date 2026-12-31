@@ -220,7 +220,10 @@ def test_the_answer_and_its_delivery_are_the_pages(pairs):
         if not answer:
             continue
         answered[name] = {k: v for k, v in answer["delivery"].items() if k != "command"}
-        assert ", ".join(answer["words"]) == _text(_part(card, "<b>", "</b>")), name
+        # That page says "revise" where its button said "Request changes".
+        said = {"approve": "Approve", "revise": "Request changes"} if got["control"]["type"] == "approve" else {}
+        there = _text(_part(card, "<b>", "</b>"))
+        assert ", ".join(answer["words"]) == said.get(there, there), name
         assert (answer["comment"] or "") == _text(_part(card, '<p class="said">', "</p>")), name
         assert [(c["label"], c["text"]) for c in answer["comments"]] == [
             (_text(where), _text(said)) for where, said in re.findall(r"<li><code>(.*?)</code> (.*?)</li>", card)
@@ -417,6 +420,8 @@ def _shown_rows(listing: str) -> list[dict]:
 
 def _said_rows(rows: list[dict], *, by_day: bool) -> list[dict]:
     """The rows of the JSON in the words of the page."""
+    # The page has no words of its own for what was pressed under a question to approve.
+    pressed = {"Approve": "approve", "Request changes": "revise", "Revise": "revise"}
     out = []
     for row in rows:
         trouble, source, blocker = row["trouble"] or {}, row["source"], row["blocker"]
@@ -430,7 +435,7 @@ def _said_rows(rows: list[dict], *, by_day: bool) -> list[dict]:
         out.append({
             "id": row["id"], "title": row["title"], "unread": row["state"] == "unread",
             "time": row["created"]["hour" if by_day else "text"], "suggested": row["suggested"] or "",
-            "answer": f"You: {row['answer']}" if row["answer"] else "",
+            "answer": f"You: {pressed.get(row['answer'], row['answer'])}" if row["answer"] else "",
             "context": f"{source['label']} {source['title']}".strip() if source else " › ".join(n["title"] for n in row["topic_path"]),
             "chips": chips, "blocks": [q["item"] for q in blocker["questions"]] if blocker else [],
             "session": (row["session"] or {}).get("url") or "",
@@ -539,6 +544,27 @@ def test_show_more_goes_on_where_the_page_does(conn, http, monkeypatch):
 
 
 # --- what the routes refuse and never do -------------------------------------------------------
+
+
+def test_the_list_beside_an_entry_reaches_it_and_what_follows(conn, http, monkeypatch):
+    monkeypatch.setattr(web, "FEED_PAGE_SIZE", 2)
+    made = [_add(conn, title=f"Question {n}?") for n in range(6)]
+
+    def listed(*reach: str) -> tuple[list[str], bool]:
+        feed = _json(http, "/api/feed?group=none" + "".join(f"&at={at}" for at in reach))
+        return [row["id"] for section in feed["sections"] for row in section["rows"]], feed["next"] is not None
+
+    assert listed(made[0]) == (made[:2], True)
+    # The last of a page: the next one comes along, so what follows it is known.
+    assert listed(made[1]) == (made[:4], True)
+    # Past the first page: the list starts at it.
+    assert listed(made[3]) == (made[3:6], False)
+    assert listed(made[5]) == (made[5:], False)
+    # Not in this view, or nowhere: the first page, as with no entry named.
+    report = _add(conn, "post", title="It ran")
+    assert listed(report) == listed("ib-nope") == (made[:2], True)
+    # One that has left the view as he opened it: the list goes on from the one after it.
+    assert listed(report, made[3]) == listed(made[3])
 
 
 def test_another_origin_gets_no_leave_to_read(conn, http):

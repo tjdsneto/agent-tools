@@ -2544,3 +2544,29 @@ def test_a_change_right_after_the_first_live_message_reaches_the_page(http, conn
     # A socket timeout here is the lost change. It names its entry, so another entry's page stays put.
     assert stream.readline() == f"data: {made['id']}\n".encode()
     client.close()
+
+
+def test_a_closed_page_gives_its_database_connection_back(http, conn, monkeypatch):
+    """Every open page holds one of the store's connections, which all the inbox's programs share.
+    A closed page used to hold its own until the next change, so a quiet inbox ran out of them."""
+    monkeypatch.setattr("agent_inbox.web.STREAM_BEAT", 0.1)
+
+    def listening() -> set[int]:
+        rows = conn.execute("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'LISTEN%'")
+        return {row["pid"] for row in rows}
+
+    before = listening()
+    client = HTTPConnection(http[0], http[1], timeout=PATIENCE)
+    client.request("GET", "/events")
+    stream = client.getresponse()
+    assert [stream.readline(), stream.readline()] == [b"data: refresh\n", b"\n"]
+    # While it is open, the stream shows it is alive with a comment, which the page does not see as a change.
+    assert [stream.readline(), stream.readline()] == [b": open\n", b"\n"]
+    held = listening() - before
+    assert len(held) == 1
+    stream.close()
+    client.close()
+    give_up = time.monotonic() + PATIENCE
+    while held & listening() and time.monotonic() < give_up:
+        time.sleep(0.05)
+    assert not held & listening()

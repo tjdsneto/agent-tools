@@ -1,0 +1,35 @@
+.field {
+	display: block;
+	width: 100%;
+	min-height: 112px;
+	max-height: 50dvh;
+	padding: 12px 14px;
+	border: 1px solid light-dark(#868d99, #6b7280);
+	border-radius: var(--radius-control);
+	background: var(--bg);
+	color: var(--ink);
+	font: inherit;
+	resize: vertical;
+	field-sizing: content;
+}
+
+.field::placeholder {
+	color: var(--mute);
+	opacity: 1;
+}
+
+.field:focus-visible {
+	border-color: var(--link);
+	outline-offset: -1px;
+}
+
+.field[aria-invalid] {
+	border-color: var(--red-d);
+}
+
+.error {
+	margin: 6px 0 0;
+	color: var(--red-i);
+	font-size: var(--text-meta);
+	font-weight: 600;
+}

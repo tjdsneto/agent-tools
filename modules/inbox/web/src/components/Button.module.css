@@ -48,28 +48,8 @@
 	background: var(--accent);
 }
 
-.spinner {
-	flex: none;
-	width: 16px;
-	height: 16px;
-	border: 2px solid currentColor;
-	border-right-color: transparent;
-	border-radius: 50%;
-	animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin {
-	to {
-		transform: rotate(360deg);
-	}
-}
-
 @media (prefers-reduced-motion: reduce) {
 	.button:active {
 		transform: none;
-	}
-
-	.spinner {
-		animation-duration: 2s;
 	}
 }
