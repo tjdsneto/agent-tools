@@ -26,6 +26,8 @@ DONE_STATES = {"answered", "delivered", "read"}
 HIDDEN_STATES = {"archived", "withdrawn", "superseded"}
 ACTIVE_STATES = ("open", "unread", "undelivered", "expired")
 FEED_PAGE_SIZE = 100
+# Seconds between two signs of life on /events. Writing one is how the server finds out that a page was closed.
+STREAM_BEAT = 10
 FRAME_ORIGIN = f"http://127.0.0.1:{FRAME_PORT}"
 # The ana panel serves every item at <panel>/#/issues/<project>/<id>. The tailnet name, so the link opens on the phone too.
 ANA_PANEL_URL = "https://ana.home"
@@ -4354,10 +4356,13 @@ class InboxHandler(BaseHTTPRequestHandler):
             self.wfile.write(b"data: refresh\n\n")
             self.wfile.flush()
             while True:
-                for note in conn.notifies(timeout=25, stop_after=1):
+                for note in conn.notifies(timeout=STREAM_BEAT, stop_after=1):
                     # The id lets an entry page tell its own change from another entry's.
                     self.wfile.write(f"data: {json.loads(note.payload)['id']}\n\n".encode())
-                    self.wfile.flush()
+                # A comment, which the page does not hear. Without it a page closed in a quiet hour kept
+                # its database connection until the next change, and enough of them left none for anyone.
+                self.wfile.write(b": open\n\n")
+                self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
         finally:
