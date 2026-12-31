@@ -1,0 +1,97 @@
+.files {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 18px;
+}
+
+.files figure {
+	margin: 0;
+}
+
+.files figure > a {
+	display: block;
+	border-radius: 8px;
+	cursor: zoom-in;
+}
+
+.files :is(img, video) {
+	display: block;
+	width: 100%;
+	height: auto;
+	max-height: min(80vh, 720px);
+	border-radius: 8px;
+	background: var(--surf);
+	object-fit: contain;
+}
+
+.files video {
+	background: #000000;
+}
+
+.files audio {
+	display: block;
+	width: 100%;
+}
+
+.files figcaption {
+	margin: 6px 2px 0;
+	color: var(--mute);
+	font-size: var(--text-meta);
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+.files ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.files li {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.files li :is(a, button) {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	min-height: 44px;
+	padding: 6px 12px;
+	border: 0;
+	border-radius: var(--radius-control);
+	background: var(--surf);
+	color: var(--ink);
+	font: inherit;
+	font-weight: 550;
+	line-height: 1.35;
+	text-align: left;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.files li :is(a, button):hover {
+	background: var(--line);
+}
+
+.files li svg {
+	flex: none;
+	color: var(--link);
+}
+
+.files li span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.files li small {
+	flex: none;
+	color: var(--mute);
+	font-size: var(--text-label);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,24 @@
+/* It has no edge and no ground of its own: what the agent built is part of the page. */
+.frame iframe {
+	display: block;
+	width: 100%;
+	overflow: hidden;
+	border: 0;
+	background: transparent;
+	scroll-margin-top: calc(var(--bar-h) + 12px);
+}
+
+.silent {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.silent a {
+	color: var(--link);
+}
+
+.note {
+	margin: 6px 0 0;
+	color: var(--mute);
+	font-size: var(--text-meta);
+}
