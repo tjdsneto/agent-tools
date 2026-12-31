@@ -18,24 +18,16 @@ export function projectOf({ name, initials, emoji, picture }: ProjectJson): Proj
 	return { name, initials, emoji: emoji ?? undefined, picture: picture ?? undefined }
 }
 
-function modeOf({ attended, run }: SessionJson): Session['mode'] {
-	if (attended === null) return undefined
-	if (attended) return 'attended'
-	return run ? 'autopilot' : 'unattended'
-}
-
-// Who asked, by the name it has in the project, and the chip that says how to reach it.
-export function askerOf(session: SessionJson | null, workingOn?: string | null): { name?: string; session?: Session } {
-	if (!session) return {}
-	const { agent, item, script, title, last_seen } = session
+// Who asked, for the chip that says it.
+export function chipOf(session: SessionJson | null, workingOn?: string | null): Session | undefined {
+	if (!session) return undefined
+	const { agent, script, mode, engine, url, item, title, last_seen } = session
 	return {
-		name: agent ? (item ? `${agent} on ${item}` : agent) : (script ?? undefined),
-		session: {
-			mode: modeOf(session),
-			harness: session.engine ?? undefined,
-			href: session.url ?? undefined,
-			details: [title, workingOn && `Working on: ${workingOn}`, last_seen && `Last seen ${last_seen.ago}`].filter((line) => typeof line === 'string'),
-		},
+		name: agent ?? script ?? undefined,
+		mode: mode ?? undefined,
+		harness: engine ?? undefined,
+		href: url ?? undefined,
+		details: [item && `Item ${item}`, title, workingOn && `Working on: ${workingOn}`, last_seen && `Last seen ${last_seen.ago}`].filter((line) => typeof line === 'string'),
 	}
 }
 
@@ -43,16 +35,15 @@ const questionsOf = (blocker: NonNullable<RowJson['blocker']>, links: Links) =>
 	blocker.questions.map(({ id, title, item }) => ({ id, title, task: item, href: links.entry(id) }))
 
 export function feedRow(row: RowJson, open: string, links: Links, mixed: boolean): FeedRowProps {
-	const { trouble } = row
-	const { name, session } = askerOf(row.session)
+	const { trouble, session } = row
 	return {
 		id: row.id,
 		kind: row.kind === 'ask' ? 'question' : 'report',
 		title: row.title,
 		href: links.entry(row.id),
 		project: projectOf(row.project),
-		asker: name,
-		session,
+		item: session?.item ?? undefined,
+		session: chipOf(session),
 		when: row.created.text,
 		at: row.created.at,
 		urgent: row.priority === 'urgent',
@@ -70,13 +61,13 @@ export function feedRow(row: RowJson, open: string, links: Links, mixed: boolean
 const ended: State[] = ['expired', 'withdrawn', 'superseded', 'archived']
 
 export function headerOf(entry: EntryJson, project: ProjectJson) {
-	const { name, session } = askerOf(entry.session, entry.working_on)
 	const { created, priority } = entry
+	const session = chipOf(entry.session, entry.working_on)
 	return {
 		id: entry.id,
 		title: entry.title,
 		project: projectOf(project),
-		asker: name ?? entry.session?.title ?? undefined,
+		chat: session?.name ? undefined : (entry.session?.title ?? undefined),
 		session,
 		when: created.text,
 		ago: created.ago,

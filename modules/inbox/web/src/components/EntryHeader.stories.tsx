@@ -30,26 +30,39 @@ export const CannotBeAnswered: Story = { args: { action: undefined } }
 export const Withdrawn: Story = { args: { ended: 'Withdrawn', action: undefined } }
 
 export const FromAScript: Story = {
-	args: { id: 'wx-r52', title: 'The nightly import ran: 1,204 new readings, none skipped', asker: 'nightly-import', session: { mode: 'unattended' }, when: '06:02', ago: '3 h ago' },
+	args: { id: 'wx-r52', title: 'The nightly import ran: 1,204 new readings, none skipped', session: { name: 'nightly-import', mode: 'unattended' }, when: '06:02', ago: '3 h ago' },
 }
 
 // All that is known of who asked is that someone was in the chat.
 export const FromAChat: Story = {
-	args: { asker: undefined, session: { mode: 'attended' } },
+	args: { session: { mode: 'attended' } },
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole('img', { name: 'Attended' })).toBeVisible()
 		await expect(canvas.queryByText(/autopilot/i)).toBeNull()
 	},
 }
 
-export const NobodyKnown: Story = { args: { asker: undefined, session: undefined } }
+// Somebody's chat goes by its title.
+export const FromAKnownChat: Story = {
+	args: { chat: 'Look into the nightly import', session: { mode: 'attended', harness: 'claude', href: '#session' } },
+}
+
+export const NobodyKnown: Story = { args: { session: undefined } }
 
 export const LongWords: Story = {
 	args: {
 		id: 'weather-readings-q1031',
 		title: 'Should `import_readings_from_every_station_that_reported_twice()` keep the first copy of a reading, the second one, or whichever of the two arrived closer to the hour it was measured at?',
 		project: { name: 'weather-app-station-firmware-and-bench-tools', initials: 'WS' },
-		asker: 'Look into why the nightly import stops, then fix it and load the three missing nights',
+		chat: 'Look into why the nightly import stops, then fix it and load the three missing nights',
+		session: { mode: 'attended', harness: 'claude', href: '#session' },
 		priority: 'urgent',
+	},
+}
+
+export const LongAgentName: Story = {
+	args: {
+		project: { name: 'weather-app-station-firmware-and-bench-tools', initials: 'WS' },
+		session: { name: 'catalogue-and-translations-mismatch-finder', mode: 'autopilot', harness: 'agy', href: '#session' },
 	},
 }

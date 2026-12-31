@@ -2287,9 +2287,22 @@ def _who(row: dict) -> str:
     return _mapped_project_name(project) if project else (_script(asker) or "")
 
 
+def _mode(asker: dict) -> str | None:
+    """How the asker was running. Only what the ana daemon started is the autopilot. None when nothing says."""
+    if asker.get("attended"):
+        return "attended"
+    if asker.get("run") or asker.get("script") == "autopilot":
+        return "autopilot"
+    return None if asker.get("attended") is None else "unattended"
+
+
+# The same three drawings as in web/src/icons.
 _ORIGIN_ICON = {
-    True: ("Interactive", '<circle cx="8" cy="5" r="2.5"/><path d="M3 14v-1a5 5 0 0 1 10 0v1"/>'),
-    False: ("Unattended", '<circle cx="8" cy="8" r="5.5"/><path d="M8 4.5V8l2 1.5"/>'),
+    "attended": ("Attended", '<circle cx="8" cy="5" r="2.5"/><path d="M3 14v-1a5 5 0 0 1 10 0v1"/>'),
+    "unattended": ("Unattended", '<circle cx="8.5" cy="4.5" r="2.25"/>'
+                   '<path d="M3.5 14v-1a5 5 0 0 1 .7-2.6M7.9 8a5 5 0 0 1 5.6 5v1M2 5l9.5 9.5"/>'),
+    "autopilot": ("Autopilot", '<rect x="3.5" y="5" width="9" height="8" rx="2.25"/>'
+                  '<path d="M8 5V2.25M6.25 8.5v1M9.75 8.5v1M1.25 8.25v2M14.75 8.25v2"/>'),
     None: ("Attendance unknown", '<circle cx="8" cy="8" r="5.5"/><path d="M6 8h4"/>'),
 }
 
@@ -2303,8 +2316,8 @@ def _session_facts(entry: dict) -> dict | None:
     if not (sid or asker.get("agent") or asker.get("script") or asker.get("engine")):
         return None
     facts = {
-        "id": sid, "engine": session.get("agent_type") or asker.get("engine"), "attended": asker.get("attended"),
-        "agent": asker.get("agent"), "item": asker.get("item"), "script": _script(asker), "run": asker.get("run"),
+        "id": sid, "engine": session.get("agent_type") or asker.get("engine"), "mode": _mode(asker),
+        "agent": asker.get("agent"), "item": asker.get("item"), "script": _script(asker),
         "state": None, "url": None, "title": None, "project": None, "last_seen": None,
     }
     if not sid:
@@ -2326,7 +2339,7 @@ def _session_pill(entry: dict, *, detail: bool = False) -> str:
     if session is None:
         return ""
     sid = session["id"]
-    label, path = _ORIGIN_ICON[session["attended"]]
+    label, path = _ORIGIN_ICON[session["mode"]]
     icon = (f'<svg role="img" aria-label="{label}" viewBox="0 0 16 16" fill="none" '
             f'stroke="currentColor" stroke-width="1.4" stroke-linecap="round">{path}</svg>')
     identity = " · ".join(str(bit) for bit in (session["agent"], session["item"]) if bit) or session["script"]

@@ -1,0 +1,74 @@
+.page {
+	display: grid;
+	gap: 32px;
+}
+
+.page h2 {
+	margin: 0 0 4px;
+	font-size: 17px;
+}
+
+.list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.list > li {
+	display: grid;
+	grid-template-columns: 32px 9rem 1fr;
+	align-items: center;
+	gap: 8px 16px;
+	padding: 12px 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.drawing {
+	display: grid;
+	place-items: center;
+	font-size: 28px;
+}
+
+.names > * {
+	display: block;
+}
+
+.names code,
+.what {
+	color: var(--mute);
+	font-size: 14px;
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+	gap: 24px 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 14px;
+	text-align: center;
+}
+
+.grid svg {
+	display: block;
+	margin: 0 auto 8px;
+	font-size: 24px;
+}
+
+@media (max-width: 480px) {
+	.list > li {
+		grid-template-columns: 32px 1fr;
+	}
+
+	.chips,
+	.what {
+		grid-column: 2;
+	}
+}

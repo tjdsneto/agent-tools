@@ -65,9 +65,9 @@ export const OpenedBesideTheList: Story = {
 
 export const Selected: Story = { args: { selected: true } }
 
-export const UnreadReport: Story = { args: { ...importReport, onSelectedChange: fn() } }
+export const UnreadReport: Story = { args: { ...importReport, item: undefined, onSelectedChange: fn() } }
 
-export const ReadReport: Story = { args: { ...importReport, unread: false, onSelectedChange: fn() } }
+export const ReadReport: Story = { args: { ...importReport, item: undefined, unread: false, onSelectedChange: fn() } }
 
 // Done holds both kinds, so each row says which it is.
 export const Mixed: Story = {
@@ -94,7 +94,8 @@ export const LongWords: Story = {
 		trouble: { is: 'held', until: '14:30' },
 		title: 'Should the cooperative-weather-station-registration-confirmation-message keep the old wording for the stations that joined before the move, or change for everyone at once?',
 		project: { name: 'cooperative-weather-station-network', initials: 'Co' },
-		asker: 'catalogue-and-translations-reviewer on 1140',
+		item: '1140',
+		session: { name: 'catalogue-and-translations-reviewer', mode: 'autopilot', harness: 'agy', href: '#session' },
 		suggested: 'Change it for everyone at once, and tell the older stations by e-mail a week before it happens',
 		when: 'Nov 22, 2025',
 	},
@@ -112,7 +113,7 @@ export const Keyboard: Story = {
 		await userEvent.tab()
 		await expect(canvas.getByRole('link', { name: nightlyImport.title })).toHaveFocus()
 		await userEvent.tab()
-		await expect(canvas.getByRole('link', { name: 'Autopilot, Claude Code: open the session in the Agent Registry' })).toHaveFocus()
+		await expect(canvas.getByRole('link', { name: 'shipper, Autopilot, Claude Code: open the session in the Agent Registry' })).toHaveFocus()
 		await userEvent.tab()
 		await expect(canvas.getByRole('button', { name: 'Copy wx-q31' })).toHaveFocus()
 	},
@@ -151,7 +152,14 @@ export const PhoneWidths: Story = {
 		</>
 	),
 	play: async ({ canvas }) => {
-		for (const project of canvas.getAllByTitle(/^weather-app/)) await expect(project.scrollWidth).toBeLessThanOrEqual(project.clientWidth)
+		const whole = (words: HTMLElement) => expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth)
+		for (const project of canvas.getAllByTitle(/^weather-app/)) await whole(project)
+		for (const agent of canvas.getAllByText('shipper')) await whole(agent)
+		// The id starts where the project does, and is on the last line with the date.
+		const starts = (element: Element) => element.getBoundingClientRect().left
+		await expect(Math.abs(starts(canvas.getAllByText('wx-q1031')[0]) - starts(canvas.getAllByTitle(/^weather-app/)[0]))).toBeLessThan(1)
+		const lines = canvas.getAllByRole('button', { name: 'Copy wx-q1031' }).map((id, index) => id.getBoundingClientRect().bottom - canvas.getAllByText('Dec 30')[index].getBoundingClientRect().bottom)
+		for (const apart of lines) await expect(Math.abs(apart)).toBeLessThan(2)
 	},
 }
 

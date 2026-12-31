@@ -1890,13 +1890,18 @@ def test_a_chat_is_never_called_the_autopilot(conn, http):
     by_hand = post("A script run by hand", script="nightly", asker_identity={"attended": True})
     run = post("From a run", script="autopilot", asker_identity={"attended": False, "run": "r1"})
     daemon = post("From the daemon", script="autopilot", asker_identity={"attended": None})
+    alone = post("A script on its own", script="nightly", asker_identity={"attended": False})
+    unknown = post("A script nobody knows more of", script="nightly", asker_identity={"attended": None})
     _, feed = _get(http, "/?kind=post")
-    for entry, label, name, script, of_run in (
-        (chat, "Interactive", "", None, None),
-        (agent, "Interactive", "shipper · 0007", None, None),
-        (by_hand, "Interactive", "nightly", "nightly", None),
-        (run, "Unattended", "autopilot", "autopilot", "r1"),
-        (daemon, "Attendance unknown", "autopilot", "autopilot", None),
+    drawings = {}
+    for entry, label, name, script in (
+        (chat, "Attended", "", None),
+        (agent, "Attended", "shipper · 0007", None),
+        (by_hand, "Attended", "nightly", "nightly"),
+        (alone, "Unattended", "nightly", "nightly"),
+        (run, "Autopilot", "autopilot", "autopilot"),
+        (daemon, "Autopilot", "autopilot", "autopilot"),
+        (unknown, "Attendance unknown", "nightly", "nightly"),
     ):
         row = re.search(rf'<li class="item[^"]*">(?:(?!</li>).)*href="/e/{entry}[^"]*".*?</li>', feed, re.S)[0]
         _, page = _get(http, f"/e/{entry}")
@@ -1904,8 +1909,11 @@ def test_a_chat_is_never_called_the_autopilot(conn, http):
             pill = re.search(r'<span class="origin-pill">.*?</svg>((?:<span>[^<]*</span>)*)</span>', markup, re.S)
             assert f'aria-label="{label}"' in pill[0], entry
             assert re.sub(r"<[^>]+>", "", pill[1]) == name, entry
+            drawings.setdefault(label, set()).add(re.search(r"<svg[^>]*>(.*?)</svg>", pill[0])[1])
         session = json.loads(_get(http, f"/api/e/{entry}")[1])["session"]
-        assert (session["script"], session["run"]) == (script, of_run), entry
+        assert (session["script"], (session["mode"] or "Attendance unknown").capitalize()) == (script, label), entry
+    # One drawing for each way of running, and no two share one.
+    assert [len(paths) for paths in drawings.values()] == [1] * 4 and len(set.union(*drawings.values())) == 4
 
 
 def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
@@ -1945,8 +1953,8 @@ def test_session_origins_in_feed_and_entry(conn, http, monkeypatch):
     assert calls == [["interactive-session", "legacy-session", "unattended-session"]]
     assert body.count('class="origin-pill"') == 5
     for entry, state, attendance, text, sid in (
-        (interactive, "live", "Interactive", "<span>claude</span><span>interact</span>", "interactive-session"),
-        (unattended, "idle", "Unattended", "<span>codex</span><span>unattend</span><span>worker · 0006</span>", "unattended-session"),
+        (interactive, "live", "Attended", "<span>claude</span><span>interact</span>", "interactive-session"),
+        (unattended, "idle", "Autopilot", "<span>codex</span><span>unattend</span><span>worker · 0006</span>", "unattended-session"),
         (legacy, "ended", "Attendance unknown", "<span>cursor</span><span>legacy-s</span>", "legacy-session"),
         (script, None, "Attendance unknown", "<span>nightly</span>", None),
     ):
