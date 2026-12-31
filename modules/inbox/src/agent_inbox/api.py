@@ -114,27 +114,30 @@ def _runs(rows: list[dict], projects: list[str]) -> list[dict]:
     ]
 
 
-def _page_with(conn, qs: dict, sort: str, at: str) -> tuple[list[dict], str | None]:
-    """The first page of the view when the entry at is on it with one after it, or there is none after it.
-    One further on starts the page, as the list beside an entry does, so what follows it is there too."""
+def _page_with(conn, qs: dict, sort: str, reach: list[str]) -> tuple[list[dict], str | None]:
+    """The first page of the view, going on for as long as it takes to have the first entry of reach that is
+    in the view, and what follows it. One past the first page starts the list, as beside an entry."""
     rows, following = web.load_feed_page(conn, qs, sort)
+    if following is None:
+        return rows, None
     ids = [row["id"] for row in rows]
-    if following is None or at in ids[:-1]:
-        return rows, following
-    if at in ids:
-        more, following = web.load_feed_page(conn, qs, sort, after=following)
-        return rows + more, following
-    if not store.entry_in_feed(conn, at, **web._feed_spec(qs, sort)["where"]):
-        return rows, following
-    row = store.get_entry(conn, at)
-    more, following = web.load_feed_page(conn, qs, sort, after=row)
-    return [row, *more], following
+    for at in reach:
+        if at in ids[:-1]:
+            return rows, following
+        if at == ids[-1]:
+            more, following = web.load_feed_page(conn, qs, sort, after=following)
+            return rows + more, following
+        if store.entry_in_feed(conn, at, **web._feed_spec(qs, sort)["where"]):
+            row = store.get_entry(conn, at)
+            more, following = web.load_feed_page(conn, qs, sort, after=row)
+            return [row, *more], following
+    return rows, following
 
 
 def feed(qs: dict, cookies: str | None) -> dict:
     """The list / shows for the same parameters and cookies. project narrows this request alone, where /
-    remembers it. The Runs view has `runs` in place of the entries. at names an entry the list must reach
-    (_page_with), for the page of that entry."""
+    remembers it. The Runs view has `runs` in place of the entries. Each at names an entry the list must
+    reach (_page_with), for the page of that entry."""
     group, _ = web._group_choice(qs, cookies)
     sort, _ = web._sort_choice(qs, cookies)
     since, _ = web._seen_choice(cookies)
@@ -147,11 +150,11 @@ def feed(qs: dict, cookies: str | None) -> dict:
         qs = web._scoped(qs, project)
         activity = store.activity_runs(conn, project) if web._query_value(qs, "activity") == "1" else None
         if activity is None:
-            after, at = web._query_value(qs, "after"), web._query_value(qs, "at")
-            if at and not after:
-                rows, next_cursor = _page_with(conn, qs, sort, at)
-            else:
+            after = web._query_value(qs, "after")
+            if after:
                 rows, next_cursor = web.load_feed_page(conn, qs, sort, after=after)
+            else:
+                rows, next_cursor = _page_with(conn, qs, sort, qs.get("at") or [])
             intents = web.load_feed_intents(conn, qs, sort)
         banner = urgent_counts(conn, project)
         to_answer, updates = web.tab_counts(conn, project)

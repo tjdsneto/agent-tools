@@ -545,8 +545,8 @@ def test_the_list_beside_an_entry_reaches_it_and_what_follows(conn, http, monkey
     monkeypatch.setattr(web, "FEED_PAGE_SIZE", 2)
     made = [_add(conn, title=f"Question {n}?") for n in range(6)]
 
-    def listed(at: str) -> tuple[list[str], bool]:
-        feed = _json(http, f"/api/feed?group=none&at={at}")
+    def listed(*reach: str) -> tuple[list[str], bool]:
+        feed = _json(http, "/api/feed?group=none" + "".join(f"&at={at}" for at in reach))
         return [row["id"] for section in feed["sections"] for row in section["rows"]], feed["next"] is not None
 
     assert listed(made[0]) == (made[:2], True)
@@ -558,6 +558,8 @@ def test_the_list_beside_an_entry_reaches_it_and_what_follows(conn, http, monkey
     # Not in this view, or nowhere: the first page, as with no entry named.
     report = _add(conn, "post", title="It ran")
     assert listed(report) == listed("ib-nope") == (made[:2], True)
+    # One that has left the view as he opened it: the list goes on from the one after it.
+    assert listed(report, made[3]) == listed(made[3])
 
 
 def test_another_origin_gets_no_leave_to_read(conn, http):
