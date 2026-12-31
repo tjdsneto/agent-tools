@@ -62,6 +62,13 @@ def _blocker(questions: list[dict]) -> dict:
 # --- the feed ----------------------------------------------------------------------------------
 
 
+def _words(entry: dict, value) -> list[str]:
+    """What was answered, in the words of what he pressed."""
+    if (entry.get("control") or {}).get("type") == "approve":
+        return [web._revise_label(bool(entry.get("change"))) if value == "revise" else "Approve"]
+    return web._answer_words(entry, value)
+
+
 def _row(row: dict, initials: dict[str, str], members: list[dict] = ()) -> dict:
     ask = row["kind"] == "ask"
     source, answer = row.get("source") if ask else None, row.get("answer") if ask else None
@@ -74,7 +81,7 @@ def _row(row: dict, initials: dict[str, str], members: list[dict] = ()) -> dict:
         "session": _session(row),
         "trouble": _trouble(row),
         "suggested": web._recommended(row) or None,
-        "answer": web._shown(row, answer.get("value")) if answer else None,
+        "answer": ", ".join(_words(row, answer.get("value"))) if answer else None,
         "blocker": _blocker(members) if len(members) > 1 else None,
     }
 
@@ -225,7 +232,7 @@ def _answer(entry: dict) -> dict | None:
     if delivery["is"] == "held":
         delivery["command"] = web._get_command(entry["id"])
     return {
-        "value": answer.get("value"), "words": web._answer_words(entry, answer.get("value")),
+        "value": answer.get("value"), "words": _words(entry, answer.get("value")),
         "comment": answer.get("comment") or None, "comments": [_comment(c) for c in answer.get("comments") or []],
         "from": web.VIA.get(answer.get("via"), answer.get("via")), "sent": _when(answer.get("at")), "delivery": delivery,
     }

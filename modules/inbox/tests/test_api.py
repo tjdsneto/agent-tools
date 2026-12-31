@@ -220,7 +220,10 @@ def test_the_answer_and_its_delivery_are_the_pages(pairs):
         if not answer:
             continue
         answered[name] = {k: v for k, v in answer["delivery"].items() if k != "command"}
-        assert ", ".join(answer["words"]) == _text(_part(card, "<b>", "</b>")), name
+        # That page says "revise" where its button said "Request changes".
+        said = {"approve": "Approve", "revise": "Request changes"} if got["control"]["type"] == "approve" else {}
+        there = _text(_part(card, "<b>", "</b>"))
+        assert ", ".join(answer["words"]) == said.get(there, there), name
         assert (answer["comment"] or "") == _text(_part(card, '<p class="said">', "</p>")), name
         assert [(c["label"], c["text"]) for c in answer["comments"]] == [
             (_text(where), _text(said)) for where, said in re.findall(r"<li><code>(.*?)</code> (.*?)</li>", card)
@@ -417,6 +420,8 @@ def _shown_rows(listing: str) -> list[dict]:
 
 def _said_rows(rows: list[dict], *, by_day: bool) -> list[dict]:
     """The rows of the JSON in the words of the page."""
+    # The page has no words of its own for what was pressed under a question to approve.
+    pressed = {"Approve": "approve", "Request changes": "revise", "Revise": "revise"}
     out = []
     for row in rows:
         trouble, source, blocker = row["trouble"] or {}, row["source"], row["blocker"]
@@ -430,7 +435,7 @@ def _said_rows(rows: list[dict], *, by_day: bool) -> list[dict]:
         out.append({
             "id": row["id"], "title": row["title"], "unread": row["state"] == "unread",
             "time": row["created"]["hour" if by_day else "text"], "suggested": row["suggested"] or "",
-            "answer": f"You: {row['answer']}" if row["answer"] else "",
+            "answer": f"You: {pressed.get(row['answer'], row['answer'])}" if row["answer"] else "",
             "context": f"{source['label']} {source['title']}".strip() if source else " › ".join(n["title"] for n in row["topic_path"]),
             "chips": chips, "blocks": [q["item"] for q in blocker["questions"]] if blocker else [],
             "session": (row["session"] or {}).get("url") or "",
