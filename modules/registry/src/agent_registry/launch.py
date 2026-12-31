@@ -249,6 +249,7 @@ def cursor_args(argv: list[str]) -> list[str] | None:
     out: list[str] = []
     first_positional = True
     passed_entrypoint = False
+    saw_print = False
     i = 0
     while i < len(argv):
         arg = argv[i]
@@ -261,12 +262,14 @@ def cursor_args(argv: list[str]) -> list[str] | None:
                 passed_entrypoint = True
                 i += 1
                 continue
-            if first_positional and arg in CURSOR_NOT_A_SESSION:
+            if first_positional and not saw_print and arg in CURSOR_NOT_A_SESSION:
                 return None
             first_positional = False
             i += 1
             continue
         name, eq, inline = arg.partition("=")
+        if name in ("-p", "--print"):
+            saw_print = True
         if name in CURSOR_SWITCHES:
             out.append(CURSOR_SWITCHES[name])
         elif name in CURSOR_SINGLE:
@@ -285,16 +288,27 @@ def cursor_args(argv: list[str]) -> list[str] | None:
 CURSOR_BINARIES = frozenset({"cursor-agent", "agent"})
 
 
-def find_cursor_pid(start: int, *, ancestors_of=None, argv_of=None) -> int | None:
-    """The nearest headless `cursor-agent` process above start. The hook runs under it.
+def is_cursor_non_session_pid(pid: int, *, argv_of=None) -> bool:
+    """True when pid is a live Cursor binary running a non-session command (e.g. worker start)."""
+    argv = (argv_of or process_argv)(pid)
+    if not argv or Path(argv[0]).name not in CURSOR_BINARIES:
+        return False
+    return cursor_args(argv[1:]) is None
 
-    The IDE (`Cursor`) is deliberately not matched: its permission mode lives in
-    config, not argv, so there is nothing to record from it.
+
+def find_cursor_pid(start: int, *, ancestors_of=None, argv_of=None) -> int | None:
+    """The nearest headless `cursor-agent` session process above start.
+
+    The IDE (`Cursor`) and non-session `cursor-agent` processes (such as Cursor's
+    shared ``worker start`` daemon or ``acp``) are skipped so their pids are not
+    recorded as a single chat's lifetime process.
     """
     argv_of = argv_of or process_argv
     for pid in (ancestors_of or ancestor_pids)(start):
         argv = argv_of(pid)
         if argv and Path(argv[0]).name in CURSOR_BINARIES:
+            if cursor_args(argv[1:]) is None:
+                continue
             return pid
     return None
 

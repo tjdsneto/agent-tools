@@ -148,7 +148,8 @@ def is_expired(session: Session, *, now: datetime | None = None) -> bool:
 
     A quiet row is a session waiting for its user, so it stays listed through the day it was used, and a
     session whose recorded pid is still alive stays listed across midnight until it unregisters or exits
-    (`dead_pid`). Rows with no recorded pid (Cursor chats, older rows) still expire at day's end.
+    (`dead_pid`). Rows with no recorded pid (Cursor chats, older rows) — or Cursor rows whose recorded
+    pid is Cursor's shared non-session worker rather than a chat process — still expire at day's end.
     """
     now = now or datetime.now().astimezone()
     if not is_stale(session, now=now):
@@ -162,6 +163,11 @@ def is_expired(session: Session, *, now: datetime | None = None) -> bool:
         from agent_registry.transport import pid_alive
 
         if pid_alive(session.pid):
+            if session.agent_type == "cursor":
+                from agent_registry.launch import is_cursor_non_session_pid
+
+                if is_cursor_non_session_pid(session.pid):
+                    return True
             return False
     return True
 

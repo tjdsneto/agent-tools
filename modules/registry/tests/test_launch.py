@@ -352,6 +352,25 @@ def test_find_cursor_pid_takes_nearest_cursor_agent_ancestor():
     assert launch.find_cursor_pid(9, ancestors_of=lambda pid: [10, 11], argv_of=argvs.get) is None
 
 
+def test_find_cursor_pid_skips_worker_start_and_keeps_print_sessions():
+    argvs = {
+        10: ["/bin/bash", "registry-hook"],
+        11: CURSOR_WORKER,
+        12: ["/Users/tjdsneto/.local/bin/agent", "--print", "fix bug"],
+        13: ["/Users/tjdsneto/.local/bin/cursor-agent", "--print", "fix bug"],
+        14: ["/Users/tjdsneto/.local/bin/cursor-agent", "acp"],
+        15: ["/Users/tjdsneto/.local/bin/cursor-agent", "-p", "worker"],
+    }
+    # Cursor's shared `worker start` daemon is not a single chat's process.
+    assert launch.find_cursor_pid(9, ancestors_of=lambda pid: [10, 11], argv_of=argvs.get) is None
+    assert launch.find_cursor_pid(9, ancestors_of=lambda pid: [10, 14], argv_of=argvs.get) is None
+    # Headless `--print` runs keep their pid, even if `worker start` sits higher in the tree.
+    assert launch.find_cursor_pid(9, ancestors_of=lambda pid: [10, 12, 11], argv_of=argvs.get) == 12
+    assert launch.find_cursor_pid(9, ancestors_of=lambda pid: [10, 13], argv_of=argvs.get) == 13
+    # `-p worker` is a print prompt, not the `worker` subcommand.
+    assert launch.find_cursor_pid(9, ancestors_of=lambda pid: [10, 15], argv_of=argvs.get) == 15
+
+
 def test_cursor_record_and_load_kept_apart_from_claude(tmp_registry):
     launch.record("t1", 7, argv_of=lambda pid: CURSOR_NARROW, agent_type="cursor")
     assert launch.load("t1", "cursor") == ["--mode", "plan", "--sandbox", "enabled"]

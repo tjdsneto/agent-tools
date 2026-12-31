@@ -201,6 +201,64 @@ def test_is_expired_respects_live_pid(monkeypatch):
     assert is_expired(_sess(pid=None, last_ping=before_midnight), now=after_midnight) is True
 
 
+def test_is_expired_expires_cursor_worker_pid_but_keeps_headless_cursor(monkeypatch):
+    brt = timezone(timedelta(hours=-3))
+    after_midnight = datetime(2026, 12, 31, 8, 0, tzinfo=brt)
+    before_midnight = "2026-12-21T20:56:57+00:00"
+    argvs = {
+        27988: [
+            "/Users/tjdsneto/Library/Application Support/Cursor/User/globalStorage/anysphere.cursor-agent-worker/agent-cli/.local/bin/cursor-agent",
+            "--disable-sigusr1",
+            "--use-system-ca",
+            "/Users/tjdsneto/index.js",
+            "--endpoint",
+            "https://api2.cursor.sh",
+            "worker",
+            "start",
+            "--worker-dir",
+            "/Users/tjdsneto/projects/agent-tools",
+        ],
+        27989: ["/Users/tjdsneto/.local/bin/cursor-agent", "--print", "run checks"],
+    }
+    monkeypatch.setattr("agent_registry.transport.pid_alive", lambda pid: pid in argvs)
+    monkeypatch.setattr("agent_registry.launch.process_argv", argvs.get)
+
+    assert is_expired(_sess(agent_type="cursor", pid=27988, last_ping=before_midnight), now=after_midnight) is True
+    assert is_expired(_sess(agent_type="cursor", pid=27989, last_ping=before_midnight), now=after_midnight) is False
+    assert is_expired(_sess(agent_type="claude", pid=27988, last_ping=before_midnight), now=after_midnight) is False
+
+
+def test_evict_stale_prunes_existing_cursor_worker_row(tmp_registry, monkeypatch):
+    from agent_registry import archive, ops, store
+
+    brt = timezone(timedelta(hours=-3))
+    after_midnight = datetime(2026, 12, 31, 8, 0, tzinfo=brt)
+    argvs = {
+        27988: [
+            "cursor-agent", "--endpoint", "https://api2.cursor.sh", "worker", "start",
+        ],
+    }
+    monkeypatch.setattr("agent_registry.transport.pid_alive", lambda pid: pid == 27988)
+    monkeypatch.setattr("agent_registry.launch.process_argv", argvs.get)
+
+    sess = ops.register(
+        agent_type="cursor",
+        session_id="bc-b0fc5864-e71d-5671-8e2c-71c989336bbe",
+        directory="/Users/tjdsneto/projects/agent-tools",
+        pid=27988,
+    )
+
+    def _backdate(reg):
+        reg.sessions[0].last_ping = "2026-12-21T20:56:57.436954+00:00"
+
+    store.transact(_backdate)
+    removed = ops.evict_stale(now=after_midnight)
+    assert [r["session_id"] for r in removed] == [sess.session_id]
+    assert store.load().sessions == []
+    events = archive.list_events(reason="prune", limit=10)
+    assert any(e["session"]["session_id"] == sess.session_id for e in events)
+
+
 def test_is_stale_keeps_waiting_row_with_live_pid_active(monkeypatch):
     now = datetime(2026, 9, 24, 14, 0, tzinfo=timezone.utc)  # 2h after last_ping
     alive = {1001: True, 1002: False}
