@@ -642,7 +642,9 @@ A blue inbox tray with a white outline and opening, drawn on a 16 px grid so it 
 
 ## The React version
 
-Everything above describes the live pages. The components in `web/` follow it, except for what is here, which Tiago chose on 2026-12-30 by voting on each change. When a page switches to React, its part of this section replaces the text above.
+An entry's page is React since 2026-12-31. The feed, Runs, Topics and the Commits and Changes tabs are still the pages that `web.py` writes, and share their header, rows and answer form with the text above. React follows that text too, except for what is here, which Tiago chose on 2026-12-30 by voting on each change. When the last page that needs a part of the text above has moved, its part of this section replaces it.
+
+### Every page
 
 - **Grey Meta** is `#5b6270` in light, not `#6b7280`, which reads at 3.9:1 on the open row and 4.4:1 on a grey panel. Dark is unchanged.
 - **A row's parts keep one order:** the title and the date; where it stands (a chip, then "Suggested: …" or "You: …"); where it came from (project and who asked, session chip, id). A part with nothing to say is left out, and the others keep their order. The second line is as tall with words as with a chip, so rows whose titles take the same lines are the same height.
@@ -651,6 +653,19 @@ Everything above describes the live pages. The components in `web/` follow it, e
 - **Can't be answered:** the row steps back: regular grey title, grey avatar, no suggestion. It has no chip (Tiago, 2026-12-30, once he had seen it with one); a screen reader hears "Can't be answered" before the title.
 - **Kind badge:** only in a list that mixes questions and reports. A speech bubble for a question, a page for a report.
 - **The open row** has a 3px blue bar on its left edge as well as the grey.
+
+### An entry's page
+
+- **Header:** the copyable id stands in front of the title, outside the heading, so a screen reader hears only what is asked. Under it, one line: small avatar, project, who asked, session chip, then the date and age, with Improve at its end. On a phone it takes two. The priority shows only when it is not normal, and what became of the entry only when it ended with no answer (Withdrawn, Superseded, Expired, Archived). The session's title, its task and when it was last seen are in the chip's tooltip, not on the page. A long project name is cut with an ellipsis before anything leaves the screen.
+- **Under the header,** in this order: the panel of a question that can't be answered any more, the links row, the topic breadcrumb, the last feedback he saved, then what Improve is doing.
+- **From one entry to the next** the page stays and only the entry changes: the list keeps its place and the bar does not blink. The new entry starts at its top, with the focus on its title. Back returns to the entry before, where he had left it. What he typed and did not send stays with its entry, in the form and in each dialog, until he sends it or leaves the page.
+- **After an answer or a Dismiss** it goes to the next entry, or to the feed after the last one. Next skips the questions that the same answer went to.
+- **Filters and the project** are picked on the page: the panel stays open, the list changes beside the entry, and Back does not go through each pick. The open entry stays in the list whatever narrows it.
+- **The list:** a column from 1100px, whose edge can be dragged, or moved with the arrow keys. Below that it is a drawer over the page, which takes the focus to the open row, gives it back when it closes, and closes when he picks an entry.
+- **A change to this entry** shows at once, with no reload. When he has typed, opened the fold, played a clip or used the frame, the stale-page toast offers it instead. What he does himself never brings up the toast.
+- **When something does not work,** the page says so where he did it, and why. The entry that was there stays when a refresh fails.
+- **More info, Simplify and Ask follow up** are 44px, under the form. A report, and a question already answered, have Ask follow up alone.
+- **The "…" menu** is on every entry that has something to put in it: Dismiss, unless it is on the page, and Leave feedback, when there is no Improve.
 - **Recommended** is a blue tint-and-ink tag right after the option's words.
 - **Comment** has a visible label, and says when it is optional. Its field's edge is dark enough to see (3:1); Field Stroke is not.
 - **A question answered in words** has one field, the answer. It has no comment under it: a second field asks him to split what he has to say.
