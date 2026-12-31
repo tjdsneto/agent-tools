@@ -1,10 +1,57 @@
 import json
 import os
+import struct
 import threading
 import urllib.error
 import urllib.request
+import zlib
+
+import pytest
+
 from agent_registry import ops
 from agent_registry.dashboard import _warn_if_non_loopback, make_server
+
+
+@pytest.fixture
+def board_url():
+    httpd = make_server("127.0.0.1", 0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    httpd.shutdown()
+    httpd.server_close()
+
+
+@pytest.mark.parametrize("page", ["/", "/session/s-1", "/inspect"])
+def test_every_page_links_the_app_icon(board_url, page):
+    head = urllib.request.urlopen(board_url + page).read().decode().split("</head>")[0]
+    assert '<link rel="icon" type="image/svg+xml" href="/favicon.svg">' in head
+    assert '<link rel="apple-touch-icon" href="/apple-touch-icon.png">' in head
+
+
+@pytest.mark.parametrize(("path", "media_type", "signature"), [
+    ("/favicon.svg", "image/svg+xml", b"<svg"),
+    ("/favicon.ico", "image/x-icon", b"\x00\x00\x01\x00"),
+    ("/apple-touch-icon.png", "image/png", b"\x89PNG\r\n\x1a\n"),
+])
+def test_icon_addresses_answer_with_an_image(board_url, path, media_type, signature):
+    with urllib.request.urlopen(board_url + path) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"] == media_type
+        assert response.read().startswith(signature)
+
+
+def test_apple_touch_icon_is_a_full_opaque_square(board_url):
+    # The phone and the Cockpit round the corners themselves.
+    png = urllib.request.urlopen(board_url + "/apple-touch-icon.png").read()
+    width, height, depth, color_type = struct.unpack(">IIBB", png[16:26])
+    assert width == height >= 180
+    assert (depth, color_type) == (8, 2), "8-bit RGB: no alpha channel"
+    assert b"tRNS" not in png
+    start = png.index(b"IDAT")
+    size = struct.unpack(">I", png[start - 4:start])[0]
+    # Bytes 1-3 are the top-left pixel: nothing precedes it, so no PNG filter changes it.
+    corner = zlib.decompressobj().decompress(png[start + 4:start + 4 + size], 4)[1:]
+    assert corner == b"\x24\x30\x48", "the tile's blue reaches the corner"
 
 
 def test_board_listens_for_writes_and_polls_slowly():
