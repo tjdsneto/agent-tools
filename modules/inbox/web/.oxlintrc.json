@@ -3,9 +3,14 @@
   "plugins": ["react", "typescript", "oxc"],
   "rules": {
     "react/rules-of-hooks": "error",
+    "react/no-danger": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
   },
   "overrides": [
+    {
+      "files": ["src/components/Markdown.tsx"],
+      "rules": { "react/no-danger": "off" }
+    },
     {
       "files": ["src/components/**"],
       "excludeFiles": ["**/*.stories.tsx", "**/*.test.ts"],

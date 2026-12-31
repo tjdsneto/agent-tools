@@ -5,6 +5,18 @@
 	overflow-wrap: anywhere;
 }
 
+.notice code {
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.1));
+	font: 14px / 1.4 var(--mono);
+}
+
+.blue {
+	background: var(--blue-t);
+	color: var(--blue-i);
+}
+
 .amber {
 	background: var(--amber-t);
 	color: var(--amber-i);

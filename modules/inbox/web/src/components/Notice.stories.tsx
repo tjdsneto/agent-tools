@@ -15,3 +15,14 @@ export const Failed: Story = {
 		await expect(canvas.getByRole('alert')).toBeVisible()
 	},
 }
+
+export const ToKnow: Story = {
+	args: {
+		tone: 'blue',
+		children: (
+			<>
+				The blocker is <code>nightly-import-stops</code>.
+			</>
+		),
+	},
+}

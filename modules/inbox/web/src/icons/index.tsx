@@ -62,6 +62,69 @@ export function DocumentIcon() {
 	)
 }
 
+export function ChevronIcon({ to }: { to: 'left' | 'right' | 'down' }) {
+	return (
+		<Line>
+			<path d={{ left: 'M10 3.5 5.5 8l4.5 4.5', right: 'M6 3.5 10.5 8 6 12.5', down: 'M3.5 6 8 10.5 12.5 6' }[to]} />
+		</Line>
+	)
+}
+
+export function ListIcon() {
+	return (
+		<Line>
+			<path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+		</Line>
+	)
+}
+
+export function FilterIcon() {
+	return (
+		<Line>
+			<path d="M2.5 4.5h11M4.75 8h6.5M6.75 11.5h2.5" />
+		</Line>
+	)
+}
+
+export function MoreIcon() {
+	return (
+		<svg viewBox="0 0 16 16" width="1em" height="1em" fill="currentColor" aria-hidden="true">
+			<circle cx="3.25" cy="8" r="1.35" />
+			<circle cx="8" cy="8" r="1.35" />
+			<circle cx="12.75" cy="8" r="1.35" />
+		</svg>
+	)
+}
+
+// The link opens somewhere else.
+export function OpenIcon() {
+	return (
+		<Line>
+			<path d="M6.5 3.25H3.25v9.5h9.5V9.5" />
+			<path d="M9 2.75h4.25V7M13.25 2.75 7.5 8.5" />
+		</Line>
+	)
+}
+
+export function ThumbIcon({ down }: { down?: boolean }) {
+	return (
+		<svg
+			viewBox="0 0 20 20"
+			width="1em"
+			height="1em"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.6"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+			style={down ? { transform: 'rotate(180deg)' } : undefined}
+		>
+			<path d="M6.2 8.6v8H3.4v-8zM6.2 8.6l3.3-5.8c1.2 0 2 .9 2 2.1v2.9h4a1.5 1.5 0 0 1 1.5 1.8l-1.1 5.7a1.6 1.6 0 0 1-1.6 1.3H6.2" />
+		</svg>
+	)
+}
+
 // One tick: the Inbox has the answer. Two: the session has it.
 export function Ticks({ both }: { both?: boolean }) {
 	return (

@@ -1,0 +1,29 @@
+.box {
+	position: relative;
+	display: inline-flex;
+	flex: none;
+}
+
+.panel {
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	z-index: 3;
+	border-radius: 14px;
+	background: light-dark(var(--bg), var(--surf));
+	box-shadow: var(--float);
+	animation: open 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes open {
+	from {
+		opacity: 0;
+		transform: translateY(-4px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.panel {
+		animation: none;
+	}
+}

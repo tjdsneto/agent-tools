@@ -16,6 +16,8 @@ type AvatarProps = {
 	kind?: 'question' | 'report'
 	// Nothing can be done with the entry any more.
 	faded?: boolean
+	// Beside a line of text, and not a row's own mark.
+	small?: boolean
 }
 
 const kinds = {
@@ -28,13 +30,13 @@ function tone(name: string): number {
 	return new TextEncoder().encode(name).reduce((sum, byte) => sum + byte, 0) % 7
 }
 
-export function Avatar({ project, kind, faded }: AvatarProps) {
+export function Avatar({ project, kind, faded, small }: AvatarProps) {
 	const Kind = kind && kinds[kind].Icon
 	const n = tone(project.name)
 	const plain = project.emoji || project.picture || faded
 	return (
 		<span
-			className={`${styles.avatar} ${faded ? styles.faded : ''}`}
+			className={`${styles.avatar} ${small ? styles.small : ''} ${faded ? styles.faded : ''}`}
 			style={plain ? undefined : { background: `var(--av${n}-t)`, color: `var(--av${n}-i)` }}
 			{...(kind ? { role: 'img', 'aria-label': kinds[kind].word } : { 'aria-hidden': true })}
 		>
