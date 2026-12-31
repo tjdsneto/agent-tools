@@ -16,7 +16,7 @@ import styles from './EntryPage.module.css'
 import { EntryView } from './EntryView'
 import type { RowJson } from './json'
 import { nextOf, withOpen } from './list'
-import { inbox, type Fields, type Server } from './server'
+import { inbox, sentence, type Fields, type Server } from './server'
 import { canImprove, feedRow, filtersOf, isDead, narrowedBy, reviewOf, startOf, tabsOf, touched } from './shown'
 import { useEntry } from './useEntry'
 import { useList } from './useList'
@@ -116,26 +116,30 @@ export function EntryPage({ place, top = 0, onGo, server = inbox }: EntryPagePro
 		reach()
 	}, [atEnd, id])
 
-	// Where an answer or a dismissal leads: the entry after this one, or back to the list.
-	function goOn(done: string[]) {
-		const to = rows ? nextOf(rows, id, false, done) : 'end'
+	// Where an answer or a dismissal leads: the entry after this one, or back to the list. `list` is the one
+	// from before he sent it, which still has this entry.
+	function goOn(list: RowJson[] | null, done: string[]) {
+		const to = list ? nextOf(list, id, false, done) : 'end'
 		onGo(to && to !== 'end' ? links.entry(to.id) : links.feed)
 	}
 
 	async function answer({ value, comment }: Answer) {
 		const fields: Fields = [value].flat().map((one) => ['value', one])
 		if (comment) fields.push(['comment', comment])
+		// He can be faster than the list.
+		const before = rows ?? list.coming()
 		const done = await send('answer', 'answer', fields, { value, comment })
 		if (!done) return
 		write({ answer: undefined })
-		goOn(done)
+		goOn(await before, done)
 	}
 
 	async function dismiss() {
 		if (!entry || waiting || busy || !entry.can.dismiss) return
 		// It ends the wait of whoever asked, and there is no way back.
 		if (entry.kind === 'ask' && entry.state === 'open' && !isDead(entry) && !window.confirm(withdraw)) return
-		if (await send('dismiss', 'dismiss')) goOn([entry.id])
+		const before = rows ?? list.coming()
+		if (await send('dismiss', 'dismiss')) goOn(await before, [entry.id])
 	}
 
 	const keyed = useEffectEvent((event: KeyboardEvent) => {
@@ -243,7 +247,7 @@ export function EntryPage({ place, top = 0, onGo, server = inbox }: EntryPagePro
 						problem.is === 'missing' ? (
 							<EntryProblem is="missing" id={id} back={links.feed} />
 						) : (
-							<EntryProblem is="failed" why={problem.why} onRetry={() => void retry()} retrying={trying} />
+							<EntryProblem is="failed" why={sentence(problem.why)} onRetry={() => void retry()} retrying={trying} />
 						)
 					) : (
 						<>

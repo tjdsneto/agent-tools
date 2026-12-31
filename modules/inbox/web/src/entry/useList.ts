@@ -18,26 +18,32 @@ export function useList(view: View, id: string, server: Server, held: (rows: Row
 	})
 
 	// `fresh`: it is another list now, so nothing in it keeps its place.
-	const refresh = useCallback(
-		async (fresh = false) => {
+	const ask = useCallback(
+		async (fresh = false): Promise<RowJson[] | null> => {
 			const mine = ++turn.current
 			const { got, id } = here.current
 			const before = !fresh && got?.list === list ? got.rows : []
 			const next = nextOf(before, id, false)
 			const feed = await server.feed(Object.fromEntries(new URLSearchParams(list)), next && next !== 'end' ? [id, next.id] : [id]).catch(() => null)
-			if (mine !== turn.current) return
+			const came = feed && rowsOf(feed)
+			if (mine !== turn.current) return came
 			setFailed(!feed)
-			if (!feed) return
+			if (!feed || !came) return null
 			const { id: open, held } = here.current
-			setGot({ list, feed, rows: kept(rowsOf(feed), before, [open, held(before)]) })
+			setGot({ list, feed, rows: kept(came, before, [open, held(before)]) })
+			return came
 		},
 		[list, server],
 	)
+	const asked = useRef<Promise<RowJson[] | null>>(Promise.resolve(null))
+	const refresh = useCallback((fresh?: boolean) => (asked.current = ask(fresh)), [ask])
 
 	useEffect(() => {
 		void refresh()
 	}, [refresh])
 
 	// Another list's rows are not this one's. What is said about the whole Inbox still holds.
-	return { feed: got?.feed ?? null, rows: got?.list === list ? got.rows : null, failed, refresh }
+	const rows = got?.list === list ? got.rows : null
+	// `coming`: the rows, once they are here.
+	return { feed: got?.feed ?? null, rows, failed, refresh, coming: () => asked.current }
 }

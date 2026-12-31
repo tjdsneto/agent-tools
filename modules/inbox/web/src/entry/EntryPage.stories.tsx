@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
 import { longSummary } from '../stories/madeUpEntry'
-import { after, change, delivered, feed, held, madeUpInbox, never, question, report, sharedBlocker, undelivered, unreachable, withPage, withPictures, type MadeUpInbox } from '../stories/madeUpInbox'
+import { after, change, delivered, feed, held, madeUpInbox, never, question, report, rows, sharedBlocker, undelivered, unreachable, withPage, withPictures, type MadeUpInbox } from '../stories/madeUpInbox'
 import { placeAt } from './address'
 import { EntryPage, type EntryPageProps } from './EntryPage'
 import { Refused } from './server'
@@ -225,6 +225,24 @@ export const ListDidNotLoad: Story = {
 		await shows(canvas)
 		// The answer still gets there; the list is only beside it.
 		await expect(canvas.getByRole('button', { name: 'Send answer' })).toBeEnabled()
+	},
+}
+
+// The list comes after he has already answered: it still leads to the next one.
+export const FasterThanTheList: Story = {
+	args: {
+		server: madeUpInbox(question, {
+			feed: fn(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 400))
+				return feed(rows(question))
+			}),
+		}),
+	},
+	play: async ({ canvas, args }) => {
+		await shows(canvas)
+		await userEvent.click(canvas.getByRole('radio', { name: /Skip the rows/ }))
+		await userEvent.click(canvas.getByRole('button', { name: 'Send answer' }))
+		await waitFor(() => expect(args.onGo).toHaveBeenCalledWith(`/e/${after.id}`))
 	},
 }
 

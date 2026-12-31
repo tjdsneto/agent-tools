@@ -93,3 +93,5 @@ export const inbox: Server = {
 export function reasonOf(error: unknown): string {
 	return error instanceof Refused ? error.message : 'the Inbox did not reply'
 }
+
+export const sentence = (reason: string) => `${reason[0].toUpperCase()}${reason.slice(1).replace(/\.$/, '')}.`
