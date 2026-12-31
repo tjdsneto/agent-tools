@@ -227,18 +227,19 @@ def test_the_frame_is_as_tall_as_its_page_and_a_picture_opens_at_a_size_he_can_r
         m = page.run(FRAME + """
             await frame.waitForFunction(() => [...document.images].every((image) => image.complete && image.naturalWidth))
             // The frame's own height, once two looks in a row give the same.
-            const tall = async () => {
-                await page.waitForFunction(() => {
+            const tall = async (was = 0) => {
+                await page.evaluate(() => { window.tallBefore = 0 })
+                await page.waitForFunction((was) => {
                     const now = document.querySelector('main iframe').offsetHeight
-                    const same = now > 0 && now === window.tallBefore
+                    const same = now > 0 && now !== was && now === window.tallBefore
                     window.tallBefore = now
                     return same
-                }, null, { polling: 300 })
+                }, was, { polling: 300 })
                 return { box: await box.evaluate((box) => box.offsetHeight), inside: await frame.evaluate(() => document.documentElement.scrollHeight) }
             }
             const wide = await tall()
             await page.setViewportSize({ width: 390, height: 844 })
-            const narrow = await tall()
+            const narrow = await tall(wide.box)
             await frame.locator('img').first().click()
             const viewer = page.getByRole('dialog', { name: 'one.png' }), image = viewer.getByRole('img', { name: 'one.png' })
             await viewer.getByText('Actual size · tap to fit').waitFor()
@@ -249,7 +250,7 @@ def test_the_frame_is_as_tall_as_its_page_and_a_picture_opens_at_a_size_he_can_r
             await page.keyboard.press('Escape')
             await viewer.waitFor({ state: 'detached' })
             await page.setViewportSize({ width: 1280, height: 800 })
-            const wideAgain = await tall()
+            const wideAgain = await tall(narrow.box)
             await frame.locator('img').first().click()
             await viewer.getByText('Fitted · tap for actual size').waitFor()
             return { wide, narrow, own, fitted, wideAgain, desktop: await image.evaluate((image) => image.offsetWidth), note: await page.getByText('The picture did not load.').count(), link: await viewer.getByRole('link', { name: 'Open in new tab' }).getAttribute('href') }
