@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { expect, fireEvent, fn, userEvent } from 'storybook/test'
 import { nightlyImport, stationNames, toAnswer } from '../stories/madeUp'
 import { Button } from './Button'
@@ -58,10 +58,11 @@ export const WideColumn: Story = { args: { width: 480 } }
 function Opened(props: SideListProps) {
 	const [open, setOpen] = useState(false)
 	return (
-		<>
+		// The links lead nowhere from here.
+		<div onClick={(event) => event.preventDefault()}>
 			<Button onClick={() => setOpen(true)}>List</Button>
 			{open && <SideList {...props} onClose={() => setOpen(false)} />}
-		</>
+		</div>
 	)
 }
 
@@ -84,6 +85,9 @@ export const DrawerClosed: Story = {
 		await expect(button).toHaveFocus()
 		await userEvent.click(button)
 		await fireEvent.click(canvasElement.querySelector('nav')!.previousElementSibling!)
+		await expect(canvas.queryByRole('navigation')).toBeNull()
+		await userEvent.click(button)
+		await userEvent.click(canvas.getByRole('link', { current: 'page' }))
 		await expect(canvas.queryByRole('navigation')).toBeNull()
 	},
 }
@@ -111,21 +115,42 @@ export const DidNotLoad: Story = {
 	},
 }
 
+const manyRows = (
+	<ul>
+		{Array.from({ length: 14 }, (_, index) => (
+			<FeedRow key={index} {...stationNames} id={`wx-q${60 + index}`} />
+		))}
+		<FeedRow {...nightlyImport} id="last" current />
+	</ul>
+)
+
+async function openRowIsInSight(canvas: Parameters<NonNullable<Story['play']>>[0]['canvas']) {
+	const { bottom } = canvas.getByRole('link', { current: 'page' }).closest('li')!.getBoundingClientRect()
+	await expect(bottom).toBeLessThanOrEqual(window.innerHeight + 1)
+}
+
 // More rows than fit: the open one is brought into sight.
 export const LongList: Story = {
-	args: {
-		current: 'last',
-		children: (
-			<ul>
-				{Array.from({ length: 14 }, (_, index) => (
-					<FeedRow key={index} {...stationNames} id={`wx-q${60 + index}`} />
-				))}
-				<FeedRow {...nightlyImport} id="last" current />
-			</ul>
-		),
-	},
-	play: async ({ canvas }) => {
-		const { bottom } = canvas.getByRole('link', { current: 'page' }).closest('li')!.getBoundingClientRect()
-		await expect(bottom).toBeLessThanOrEqual(window.innerHeight + 1)
+	args: { current: 'last', children: manyRows },
+	play: ({ canvas }) => openRowIsInSight(canvas),
+}
+
+function Late(props: SideListProps) {
+	const [rows, setRows] = useState<ReactNode>(<SideLoading />)
+	return (
+		<>
+			<Kept {...props}>{rows}</Kept>
+			<button type="button" hidden onClick={() => setRows(props.children)} />
+		</>
+	)
+}
+
+// The rows come after the list.
+export const LongListLater: Story = {
+	args: { current: 'last', children: manyRows },
+	render: (args) => <Late {...args} />,
+	play: async ({ canvas, canvasElement }) => {
+		await fireEvent.click(canvasElement.querySelector('button[hidden]')!)
+		await openRowIsInSight(canvas)
 	},
 }

@@ -20,16 +20,19 @@ export function SideList({ as, current, width, onWidthChange, onClose, children 
 	const pane = useRef<HTMLElement>(null)
 	const drawer = as === 'drawer'
 
-	// Only the list scrolls to the row, never the page.
+	// Once for each entry, as soon as its row is here: the rows can come after the list. Only the list
+	// scrolls to it, never the page.
+	const seen = useRef('')
 	useEffect(() => {
 		const box = pane.current!
-		const row = box.querySelector('[aria-current="page"]')?.closest('li')
+		const row = seen.current !== current && box.querySelector('[aria-current="page"]')?.closest('li')
 		if (!row) return
+		seen.current = current
 		const { top, bottom } = row.getBoundingClientRect()
 		const room = box.getBoundingClientRect()
 		if (top < room.top) box.scrollTop += top - room.top
 		else if (bottom > room.bottom) box.scrollTop += bottom - room.bottom
-	}, [current])
+	})
 
 	// A drawer takes the focus while it is open, and gives it back.
 	useEffect(() => {
@@ -62,6 +65,10 @@ export function SideList({ as, current, width, onWidthChange, onClose, children 
 				if (event.key !== 'Escape' || !drawer) return
 				event.stopPropagation()
 				onClose()
+			}}
+			// The entry he picks may be the one under the drawer.
+			onClick={(event) => {
+				if (drawer && (event.target as Element).closest('[aria-current="page"]')) onClose()
 			}}
 		>
 			{drawer && <div className={styles.scrim} onClick={onClose} />}
