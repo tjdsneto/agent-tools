@@ -5,6 +5,12 @@
 	overflow-wrap: anywhere;
 }
 
+.busy {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
 .notice code {
 	padding: 1px 5px;
 	border-radius: 4px;

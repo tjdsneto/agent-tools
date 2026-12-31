@@ -118,7 +118,11 @@ export function AnswerForm({ question, control, draft, onDraftChange, onAnswer, 
 					</div>
 				)}
 
-				{commented && <LineComments comments={lineComments} />}
+				{commented && (
+					<div className={styles.said}>
+						<LineComments comments={lineComments} />
+					</div>
+				)}
 
 				<div className={styles.words}>
 					{control.type !== 'text' && <label htmlFor={field.id}>{isAnswer ? 'In your own words' : 'Comment'}</label>}

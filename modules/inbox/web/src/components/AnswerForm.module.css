@@ -40,7 +40,7 @@
 }
 
 /* The options bring their own room under the heading. */
-legend + .words {
+legend + :is(.words, .said) {
 	margin-top: 10px;
 }
 

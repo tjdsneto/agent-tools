@@ -139,8 +139,10 @@ export function EntryView({
 				{lost && <Notice tone="red">{lost}</Notice>}
 				<div role="status">
 					{improve && rewriting.includes(improve.status) && (
-						<Notice tone="blue">
-							Improving… (round {improve.round}){improve.status === 'waiting' && ' — waiting for the original session to reply.'}
+						<Notice tone="blue" busy>
+							<span>
+								Improving… (round {improve.round}){improve.status === 'waiting' && ' — waiting for the original session to reply.'}
+							</span>
 						</Notice>
 					)}
 				</div>
