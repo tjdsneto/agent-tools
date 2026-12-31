@@ -15,6 +15,11 @@ from agent_registry.project import project_key
 from agent_registry.store import CorruptRegistryError
 
 _STATIC_DIR = Path(__file__).parent / "static"
+_ICONS = {
+    "/favicon.svg": "image/svg+xml",
+    "/favicon.ico": "image/x-icon",
+    "/apple-touch-icon.png": "image/png",
+}
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
@@ -69,6 +74,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._serve_static("inspect.html")
         elif path == "/api/inspect":
             self._serve_inspect(parsed.query)
+        elif path in _ICONS:
+            self._serve_static(path.lstrip("/"), _ICONS[path])
         else:
             self.send_error(404, "Not Found")
 
@@ -169,15 +176,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         result["origin"] = origin
         self._json(result)
 
-    def _serve_static(self, name: str) -> None:
-        html_path = _STATIC_DIR / name
+    def _serve_static(self, name: str, content_type: str = "text/html; charset=utf-8") -> None:
         try:
-            body = html_path.read_bytes()
+            body = (_STATIC_DIR / name).read_bytes()
         except OSError as e:
             self.send_error(500, f"{name} missing: {e}")
             return
         self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

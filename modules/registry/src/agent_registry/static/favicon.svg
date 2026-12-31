@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- desktop/src-tauri/icons/dock.png on a 16 px grid, so the three bars stay sharp in a browser tab. -->
+  <rect width="16" height="16" rx="3.5" fill="#243048"/>
+  <rect x="3" y="4" width="10" height="2" rx="1" fill="#3fb950"/>
+  <rect x="3" y="7" width="10" height="2" rx="1" fill="#f2c448"/>
+  <rect x="3" y="10" width="10" height="2" rx="1" fill="#ff7256"/>
+</svg>

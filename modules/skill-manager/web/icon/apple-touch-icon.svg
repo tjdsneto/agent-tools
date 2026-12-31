@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The skills as books on one shelf; the one that leans is the one under review. Source of public/apple-touch-icon.png. -->
+  <rect width="512" height="512" fill="#176b4b"/>
+  <g transform="translate(256 256) scale(1.22) translate(-256 -251)">
+    <rect x="132" y="156" width="46" height="208" rx="7" fill="#f5f4f0"/>
+    <rect x="132" y="190" width="46" height="12" fill="#176b4b"/>
+    <rect x="132" y="318" width="46" height="12" fill="#176b4b"/>
+    <rect x="186" y="120" width="58" height="244" rx="7" fill="#cfe6d6"/>
+    <rect x="186" y="156" width="58" height="14" fill="#176b4b"/>
+    <rect x="186" y="314" width="58" height="14" fill="#176b4b"/>
+    <rect x="252" y="188" width="40" height="176" rx="7" fill="#f5f4f0"/>
+    <rect x="252" y="216" width="40" height="10" fill="#176b4b"/>
+    <g transform="rotate(-14 334 364)">
+      <rect x="334" y="164" width="42" height="200" rx="7" fill="#f5f4f0"/>
+      <rect x="334" y="196" width="42" height="12" fill="#176b4b"/>
+      <rect x="334" y="320" width="42" height="12" fill="#176b4b"/>
+    </g>
+    <rect x="114" y="364" width="284" height="18" rx="9" fill="#f5f4f0"/>
+  </g>
+</svg>

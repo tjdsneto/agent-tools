@@ -399,6 +399,8 @@ agent-registry dashboard --host 0.0.0.0   # prints a loud warning
 
 Binds `127.0.0.1` by default (port `8765`, or next free). Opens a browser unless `--no-open`. If you override `--host` to a non-loopback address, the CLI warns: anyone who can reach the port can read session paths and summaries.
 
+The app icon is the desktop app's Dock icon. Every page links `/apple-touch-icon.png` (`desktop/src-tauri/icons/dock.png` as a full opaque square: a phone and the Cockpit round it) and `/favicon.svg` (the same three bars on a 16 px grid); `/favicon.ico` answers a browser that asks on its own. The files are in `src/agent_registry/static/`.
+
 ### doctor
 
 Health checks for live/archive paths, lock, and sidecar data dir:

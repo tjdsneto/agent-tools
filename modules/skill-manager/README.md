@@ -168,6 +168,14 @@ After editing `serve.py` or the refresh plist, re-run `./install.sh` (or kicksta
 affected agent) so the running process picks up the change. `web/dist` is gitignored —
 build with `(cd web && npm run build)` before expecting UI changes on `:8801`.
 
+## Ícone do app
+
+A estante de livros, escolhida pelo Tiago em 2026-12-31. A página declara os dois arquivos, que ficam em `web/public/`: `apple-touch-icon.png` (quadrado cheio e opaco; o celular e o Cockpit arredondam os cantos) e `favicon.svg` (o mesmo desenho numa grade de 16 px, para a aba do navegador). O PNG sai de `web/icon/apple-touch-icon.svg`:
+
+```bash
+cd web && rsvg-convert -w 512 -h 512 icon/apple-touch-icon.svg | magick - -alpha off -strip PNG24:public/apple-touch-icon.png
+```
+
 ## Multi-harness actions (dry-run default)
 
 ```bash
