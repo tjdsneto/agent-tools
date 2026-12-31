@@ -5,6 +5,7 @@ import { longSummary } from '../stories/madeUpEntry'
 import { after, change, delivered, feed, held, madeUpInbox, never, question, report, rows, sharedBlocker, undelivered, unreachable, withPage, withPictures, type MadeUpInbox } from '../stories/madeUpInbox'
 import { placeAt } from './address'
 import { EntryPage, type EntryPageProps } from './EntryPage'
+import type { EntryJson } from './json'
 import { Refused } from './server'
 
 const base = 'http://inbox.example'
@@ -176,6 +177,26 @@ export const NewerWhileHeReads: Story = {
 		inboxOf(args).becomes({ ...question, title: 'Which rows should the import skip?' })
 		await shows(canvas, { ...question, title: 'Which rows should the import skip?' })
 		await expect(canvas.queryByRole('button', { name: 'Reload' })).toBeNull()
+	},
+}
+
+// The Inbox tells everyone that the entry changed, him too, while the page is already asking for it.
+export const HisOwnChangeWhileHeWrites: Story = {
+	args: { server: madeUpInbox(question) },
+	play: async ({ canvas, args }) => {
+		await shows(canvas)
+		const { becomes, entry, post } = inboxOf(args)
+		await userEvent.type(canvas.getByRole('textbox'), 'Skip them')
+		const improving: EntryJson = { ...question, improve: { status: 'running', round: 1, error: null } }
+		;(entry as ReturnType<typeof fn>).mockImplementation(() => new Promise((give) => setTimeout(() => give(improving), 400)))
+		;(post as ReturnType<typeof fn>).mockImplementationOnce(async () => {
+			becomes(improving)
+			return {}
+		})
+		await userEvent.click(canvas.getByRole('button', { name: 'Improve' }))
+		await canvas.findByText(/Improving… \(round 1\)/, undefined, { timeout: 3000 })
+		await expect(canvas.queryByRole('button', { name: 'Reload' })).toBeNull()
+		await expect(canvas.getByRole('textbox')).toHaveValue('Skip them')
 	},
 }
 

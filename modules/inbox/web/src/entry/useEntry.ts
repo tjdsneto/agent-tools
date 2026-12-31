@@ -12,20 +12,28 @@ export function useEntry(id: string, server: Server) {
 	const [got, setGot] = useState<Got>({ asked: '', entry: null, problem: null })
 	const [trying, setTrying] = useState(false)
 	const turn = useRef(0)
+	const last = useRef<{ id: string; coming: Promise<EntryJson | null> }>(null)
 
-	const refresh = useCallback(async (): Promise<EntryJson | null> => {
+	const refresh = useCallback((): Promise<EntryJson | null> => {
 		const mine = ++turn.current
-		let next: Got
-		try {
-			next = { asked: id, entry: await server.entry(id), problem: null }
-		} catch (error) {
-			next = { asked: id, entry: null, problem: error instanceof Refused && error.status === 404 ? { is: 'missing' } : { is: 'failed', why: reasonOf(error) } }
+		const coming = ask()
+		last.current = { id, coming }
+		return coming
+
+		async function ask() {
+			let next: Got
+			try {
+				next = { asked: id, entry: await server.entry(id), problem: null }
+			} catch (error) {
+				next = { asked: id, entry: null, problem: error instanceof Refused && error.status === 404 ? { is: 'missing' } : { is: 'failed', why: reasonOf(error) } }
+			}
+			// Only the last question counts: an answer that comes late is an old one. Whoever waits for this
+			// one gets the newer.
+			if (mine !== turn.current) return last.current?.id === id ? last.current.coming : null
+			// What is on the page stays when the Inbox is away for a moment.
+			setGot((old) => (next.problem?.is === 'failed' && old.asked === id && old.entry ? old : next))
+			return next.entry
 		}
-		// Only the last question counts: an answer that comes late is an old one.
-		if (mine !== turn.current) return null
-		// What is on the page stays when the Inbox is away for a moment.
-		setGot((old) => (next.problem?.is === 'failed' && old.asked === id && old.entry ? old : next))
-		return next.entry
 	}, [id, server])
 
 	useEffect(() => {
